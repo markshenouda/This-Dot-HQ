@@ -1,0 +1,10 @@
+node_modules
+dist
+client/dist
+.env
+.env.local
+.DS_Store
+*.local
+art/generated
+playwright-report
+test-results
