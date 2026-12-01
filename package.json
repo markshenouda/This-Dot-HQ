@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A co-op HD-2D office life sim set in a Scranton paper company.",
+  "description": "A co-op 3D office life sim set in a Scranton paper company.",
   "scripts": {
     "dev": "concurrently -k -n server,client -c cyan,magenta \"npm:dev:server\" \"npm:dev:client\"",
     "dev:server": "tsx watch server/src/index.ts",
@@ -14,7 +14,7 @@
     "start": "NODE_ENV=production node dist/server/index.js",
     "typecheck": "tsc -p client/tsconfig.json --noEmit && tsc -p server/tsconfig.json --noEmit",
     "test": "vitest run",
-    "assets": "python3 scripts/asset_pipeline.py",
+    "assets": "python3 scripts/build_3d_assets.py",
     "test:e2e": "playwright test"
   },
   "engines": {
@@ -26,9 +26,9 @@
     "@fontsource/special-elite": "^5.3.0",
     "colyseus": "^0.18.12",
     "express": "^5.3.0",
-    "phaser": "^4.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "three": "^0.187.0",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
@@ -37,6 +37,7 @@
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.3.0",
     "concurrently": "^10.0.7",
     "tsup": "^9.0.0",

@@ -73,7 +73,6 @@ export function Lobby() {
 
   return (
     <div className="lobby">
-      <div className="lobby-art" />
       <div className="lobby-shade" />
       <div className="lobby-grain" />
 

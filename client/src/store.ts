@@ -145,7 +145,6 @@ export const useGame = create<GameState>((set, get) => ({
         roomId: result.roomId,
         isPrivate: result.isPrivate,
         selfId: net.selfId,
-        gameReady: false,
         payday: null,
         working: null,
         prompt: null,
@@ -170,7 +169,6 @@ export const useGame = create<GameState>((set, get) => ({
     set({
       screen: "lobby",
       connecting: false,
-      gameReady: false,
       roomId: null,
       isPrivate: false,
       selfId: null,
@@ -365,7 +363,6 @@ bus.on("left", () => {
   if (useGame.getState().screen !== "game") return;
   useGame.setState({
     screen: "lobby",
-    gameReady: false,
     view: null,
     selfId: null,
     roomId: null,

@@ -14,6 +14,7 @@ test("a new hire can clock in, chat, and emote", async ({ page }) => {
 
   await expect(page.locator(".hud")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".loading-screen")).toHaveCount(0, { timeout: 25_000 });
+  await expect(page.locator(".scene-layer canvas")).toBeVisible();
   await expect(page.locator(".timecard")).toContainText("ON THE CLOCK");
   await expect(page.locator(".clock-display")).toContainText("AM");
   await expect(page.locator(".chat-panel")).toBeVisible();

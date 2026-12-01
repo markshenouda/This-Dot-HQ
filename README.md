@@ -1,13 +1,14 @@
 # Clocked In
 
-**A co-op HD-2D office life sim set in a Scranton paper company.**
+**A co-op 3D office life sim set in a Scranton paper company.**
 
 ![Clocked In — the office](docs/screenshots/office.jpg)
 
 Clock in with up to 11 coworkers, take the long way to the copier, clear the
-jam, grab a coffee, and try to look busy until five. A painted 2005 office
-diorama with real-time multiplayer, proximity chat bubbles, office chores, and
-a very serious Dundie ceremony at the end of the day.
+jam, grab a coffee, and try to look busy until five. A cozy low-poly 2005 office
+with a third-person chase camera, real-time multiplayer, proximity chat
+bubbles, office chores, and a very serious Dundie ceremony at the end of the
+day.
 
 > A private, unmonetized fan project. Not affiliated with NBCUniversal.
 > The Office is NBCUniversal IP; please don't sell it.
@@ -16,9 +17,15 @@ a very serious Dundie ceremony at the end of the day.
 
 ## What's in the vertical slice
 
-- **A painted HD-2D office stage** — 1672×941, warm golden-hour light, layered
-  vignette, dust motes, soft contact shadows, and depth-scaled characters that
-  y-sort across the floor.
+- **A walkable 3D office** — a 22 × 18 m bullpen plus Michael's office, the
+  conference room, and the break room. Every wall, desk, plant, and mug is
+  procedural low-poly geometry with generated carpet, wood, wall, and sky
+  textures. Soft shadows, warm afternoon light, dust motes, and a cutaway south
+  wall keep the stage readable.
+- **A third-person chase camera** — follow the player with drag-to-orbit and
+  scroll/pinch zoom. The camera eases from a cinematic lobby flythrough into
+  the follow rig when you clock in, then pulls in when the office shell would
+  otherwise block the view.
 - **Up to 12 coworkers per room** — public matchmaking or a private office with
   an invite link/code. Live movement interpolation, nameplates, presence,
   reconnect support, and automatic away states.
@@ -43,8 +50,10 @@ a very serious Dundie ceremony at the end of the day.
 | ![Lobby](docs/screenshots/lobby.jpg) | ![Two coworkers](docs/screenshots/office.jpg) |
 | **Payday** | **Private office invite** |
 | ![Payday receipt](docs/screenshots/payday.jpg) | ![Invite modal](docs/screenshots/invite.jpg) |
-| **Copier cleared** | **Mobile** |
-| ![Copier cleared](docs/screenshots/copier.jpg) | ![Mobile office](docs/screenshots/mobile.jpg) |
+| **Copier cleared** | **Employee directory** |
+| ![Copier cleared](docs/screenshots/copier.jpg) | ![Employee directory](docs/screenshots/roster.jpg) |
+| **Mobile lobby** | **Mobile office** |
+| ![Mobile lobby](docs/screenshots/mobile-lobby.jpg) | ![Mobile office](docs/screenshots/mobile.jpg) |
 
 ---
 
@@ -59,8 +68,8 @@ npm run dev
 ```
 
 Open **http://localhost:5173**. The Colyseus server runs on
-**http://localhost:2567** and the Vite client proxies nothing — the client talks
-to it directly in development.
+**http://localhost:2567** and the Vite client talks to it directly in
+development.
 
 Open a second browser window, clock in with another name, and you should see
 each other in the same public office. Use **Start a private office** to get an
@@ -94,13 +103,16 @@ is read by both the server (`@colyseus/tools`) and Vite (`envDir`).
 | Action | Desktop | Mobile |
 | --- | --- | --- |
 | Walk | `WASD` / arrow keys | Virtual joystick |
+| Orbit camera | Drag the scene | Drag the scene |
+| Zoom camera | Mouse wheel | Pinch |
 | Interact | `E`, or click the prompt | Gold action button |
 | Chat | `Enter` to focus, `Enter` to send | Chat icon → input |
 | Emotes | `Q` | Emote button |
 | Close panels | `Esc` | Close buttons |
 
 There is no click-to-move. The local player is predicted immediately; remote
-players are interpolated.
+players are interpolated. Movement is camera-relative, so "up" always walks
+away from the camera.
 
 ---
 
@@ -109,11 +121,11 @@ players are interpolated.
 - The workday is **8 real minutes** from 9:00 AM to 5:00 PM. Change
   `DAY_LENGTH_MS` in `shared/constants.ts` to tune it.
 - The **copier jam** task takes 6.5 seconds and three timing-bar hits. It costs
-  14 energy and pays **$120**. The task marker (`!`) sits at the copier on the
-  far right. Only one person can work on it at a time; it returns after a
-  14-second cooldown.
+  14 energy and pays **$120**. The task marker (`!`) floats over the copier on
+  the far east wall. Only one person can work on it at a time; it returns after
+  a 14-second cooldown.
 - **Coffee** restores 32 energy (less if you're nearly full) with a 10-second
-  cooldown. The cart is beside the right-hand cubicles.
+  cooldown. The cart is beside the east cubicles.
 - **The water cooler** gives a gossip line. **Reception/Pam**, **Michael's
   office**, the **conference room**, and each NPC are interactable for flavor.
 - The room shares a **daily quota of 6 jobs**. Hitting it celebrates; the day
@@ -136,7 +148,7 @@ server-authoritative.
   creates one, updates the URL to `?room=<id>`, and the invite modal exposes the
   same link and code.
 - Movement is client-sent at ~20 Hz but **server-validated** against the same
-  walkable union and speed clamp used by the client. Invalid moves get a
+  walkable solids and speed clamp used by the client. Invalid moves get a
   correction.
 - Chat is rate-limited and length-capped; emotes are rate-limited. Everything
   is broadcast to the room.
@@ -149,50 +161,54 @@ server-authoritative.
 ## Architecture
 
 ```
-shared/       constants, network protocol types, painted-world walk mask
+shared/       constants, network protocol types, 3D floor plan + collision
 server/       Colyseus 0.18 room + schema, clock, tasks, movement validation
-client/       Phaser 4.2 game, React 19 HUD, Zustand bridge
-  src/game/   scenes, characters, Colyseus client, input, asset manifest
-  src/ui/     lobby, HUD, chat, task mini-game, payday, roster, invites
-  public/     processed runtime art (WebP/PNG)
-art/          generated source images + prompts + pipeline notes
+client/       Three.js 0.187 scene, React 19 HUD, Zustand bridge
+  src/game/three/  office builder, characters, textures, chase camera, effects
+  src/ui/          lobby, HUD, chat, task mini-game, payday, roster, invites
+  public/          generated portraits + material textures (WebP)
+art/          generated source art + prompts + pipeline notes
 scripts/      art rebuild scripts
 tests/        Vitest unit tests + Playwright smoke test
 ```
 
-The office is a **fixed-camera 2.5D diorama**, not a tilemap. The painted plate
-is the world background; `shared/world.ts` defines overlapping walkable
-rectangles, interaction stations, NPC anchors, the coffee-cart obstacle, and
-depth scaling. Characters are billboards placed at their feet, scaled by vertical
-position, and sorted by depth. The client and server share the exact same
-walkability/station data, so the movement validator and the UI cannot drift.
+`shared/world.ts` is the single source of truth for the office: floor
+materials, wall runs with door gaps and windows, every prop's footprint,
+interaction stations, NPC anchors, spawn points, and the collision rectangles
+the server validates against. Coordinates are in meters, and the network's
+`y` axis is the 3D `z` depth axis.
 
-The React HUD is separated from Phaser by a small typed event bus + Zustand
-store. Phaser owns movement, interpolation, bubbles, emotes, NPC facing, dust,
-confetti, and the task marker; React owns menus, chat, the task card, the roster,
-invites, and the payday receipt. The HUD is refreshed at ~5 Hz, not every frame.
+The 3D office is built once at mount and persists behind both screens. Lobby
+and game each drive the same camera rig instead of mounting a second renderer.
+`buildOffice` turns the shared floor plan into low-poly meshes; `Avatar3D`
+builds characters from boxes with walk bob, idle sway, emotes, chat bubbles,
+and nameplates. The React HUD is separated from Three.js by a small typed event
+bus + Zustand store: Three.js owns movement, interpolation, camera, bubbles,
+emotes, NPC facing, dust, confetti, and the task marker; React owns menus, chat,
+the task card, the roster, invites, and the payday receipt. The HUD is refreshed
+at ~5 Hz, not every frame.
 
-**Stack:** Phaser 4.2.1 · Colyseus 0.18 · React 19 · Vite 8 · TypeScript ·
+**Stack:** Three.js 0.187 · Colyseus 0.18 · React 19 · Vite 8 · TypeScript ·
 Zustand 5 · Vitest · Playwright · @fontsource (Inter, Special Elite).
 
 ---
 
 ## Art pipeline
 
-The office, key art, character sheets, and coffee cart were generated and processed locally.
-Full prompts and directions are in **[art/prompts.md](art/prompts.md)**.
+All environment geometry and characters are **procedural low-poly meshes** —
+there are no external 3D models. The four role portraits and the four surface
+textures were generated and processed locally. Full prompts and
+directions are in **[art/prompts.md](art/prompts.md)**.
 
 ```bash
-python3 scripts/build_character_assets.py   # slice 2×2 turnarounds + portraits
-python3 scripts/build_web_assets.py         # WebP plate/key art, keyed cart, effects
+python3 scripts/build_3d_assets.py   # portraits, tiling textures, sky plate
 ```
 
-Character sheets are 2×2 front/back/profile turnarounds. The processor normalizes
-feet, trims and cleans the alpha fringe, mirrors the clean right profile for the
-left view, and outputs 260×300 directional PNGs plus a 320×320 portrait. The
-in-game walk is a procedural bob/lean on one pose per direction, not a hand-drawn
-walk cycle — a deliberate scope trade-off for the slice. The source sheets and
-prompts are kept so better frames can be dropped in later.
+Portraits become 512×512 WebP busts for the employee-ID UI. Material swatches
+become mirrored, seamless 512 px WebP tiles. The sky becomes a 2:1 window
+plate. The rest — walls, desks, cubicles, the reception sign, the clock, the
+Dundie, plants, chairs, and the copier — is built in code, so signage and
+layout stay editable.
 
 The cast NPCs are **lookalike archetypes**, not actor likenesses; signage is
 rendered in code.
@@ -203,7 +219,7 @@ rendered in code.
 
 ```bash
 npm run typecheck
-npm test          # 11 Vitest tests: walk mask, stations, depth, clock, money
+npm test          # 12 Vitest tests: collision, stations, doors, clock, money
 npm run test:e2e  # Playwright: clock in, chat, emotes
 ```
 
@@ -213,10 +229,9 @@ Chromium/Chrome binary and no headless shell, set
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/path/to/chrome` when running the e2e test.
 
 QA performed manually with two simultaneous browser contexts: shared room code,
-remote interpolation, chat bubbles, emotes, roster, private-room creation and
-join-by-link, a completed copier job, coffee energy restore, payday, day
-rollover, the 1600×900 desktop layout, a 844×390 touch layout, and the portrait
-rotate prompt.
+remote interpolation, chat bubbles, emotes, camera orbit/zoom, the roster, a
+completed copier job, coffee energy restore, reception/NPC interactions, the
+1600×900 desktop layout, a 844×390 touch layout, and the portrait rotate prompt.
 
 ---
 
@@ -247,30 +262,31 @@ If you host the client separately:
 
 Deliberately out of the vertical slice:
 
-- Fixed camera; the manager's office, conference room, and break room are viewed
-  through glass rather than walked into.
 - One chore type (the copier), no persistence/accounts, no audio, no NPC
   schedules, no cubicle decoration, no voice chat.
-- One AI pose per direction for characters; animation is procedural.
+- Characters are box-built with procedural walk, idle, and emote motion; there
+  is no skeletal rig or hand-authored animation.
+- The office is one floor. The camera can orbit a little over the cutaway wall
+  but the outer shell is not a full 360° building.
 - Mobile plays in landscape (a rotate prompt handles portrait).
 
 The natural next pass:
 
-1. A scrolling, tile-based office with a following camera and enterable rooms,
-   reusing the generated prop/character pipeline.
-2. Real walk frames or a small rig for the cast.
-3. Office ambience, keyboard/coffee/printer SFX, a low-key lo-fi loop.
-4. More chores (filing, phones, reception), office events (Pretzel Day, birthday
+1. A skeletal rig and real walk cycles for players and the cast.
+2. Office ambience, keyboard/coffee/printer SFX, a low-key lo-fi loop.
+3. More chores (filing, phones, reception), office events (Pretzel Day, birthday
    parties, Office Olympics), relationship hearts, cubicle decor.
+4. More rooms and a second floor, with the camera fading walls between the
+   player and the lens.
 5. Persistent profiles, a global leaderboard, and seasonal events backed by a DB.
 
 ---
 
 ## Credits & notice
 
-Built with [Phaser](https://phaser.io), [Colyseus](https://colyseus.io), React,
-Vite, Zustand, @fontsource, Vitest, and Playwright. Art generated with the
-OpenCode image tool and processed with Pillow.
+Built with [Three.js](https://threejs.org), [Colyseus](https://colyseus.io),
+React, Vite, Zustand, @fontsource, Vitest, and Playwright. Art generated with
+the OpenCode image tool and processed with Pillow.
 
 **The Office** and **Dunder Mifflin** are the property of NBCUniversal. This is
 a private, non-commercial fan project, not affiliated with or endorsed by

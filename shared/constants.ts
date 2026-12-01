@@ -1,25 +1,21 @@
 /**
- * Shared game constants. Used by the Colyseus server and the Phaser client so
- * movement, map bounds and the workday stay in lockstep.
+ * Shared game constants. Used by the Colyseus server and the Three.js client
+ * so movement, map bounds and the workday stay in lockstep.
+ *
+ * World units are meters in the 3D build.
  */
 
-export const TILE = 64;
-export const MAP_COLS = 40;
-export const MAP_ROWS = 28;
-export const WORLD_W = MAP_COLS * TILE;
-export const WORLD_H = MAP_ROWS * TILE;
-
 export const MAX_PLAYERS = 12;
-export const PLAYER_SPEED = 230; // px / second
-export const PLAYER_RADIUS = 18;
-export const INTERACT_RADIUS = 96;
+export const PLAYER_SPEED = 3.4; // m / second
+export const PLAYER_RADIUS = 0.32;
+export const MAX_NET_SPEED = 5.4; // server validation ceiling
 export const TICK_HZ = 20;
 export const STATE_PATCH_HZ = 15;
 
 export const DAY_START_MINUTES = 9 * 60;
 export const DAY_END_MINUTES = 17 * 60;
 export const DAY_LENGTH_MS = 8 * 60 * 1000; // an 8-minute workday
-export const PAYDAY_PAUSE_MS = 18_000;
+export const PAYDAY_PAUSE_MS = 19_000;
 
 export const START_ENERGY = 100;
 export const MAX_ENERGY = 100;

@@ -12,7 +12,9 @@ import {
   EMOTE_MS,
   EMOTES,
   MAX_ENERGY,
+  MAX_NET_SPEED,
   MAX_PLAYERS,
+  PLAYER_RADIUS,
   START_ENERGY,
   TASK_COOLDOWN_MS,
   TASK_DURATION_MS,
@@ -145,13 +147,13 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
     player.earned = 0;
     player.tasksDone = 0;
     player.taskId = "";
-    player.dir = "down";
+    player.dir = "up";
     player.moving = false;
 
     const spawnIndex = this.state.players.size % SPAWNS.length;
     const spawn = SPAWNS[spawnIndex];
     player.x = spawn.x;
-    player.y = spawn.y;
+    player.y = spawn.z;
 
     this.state.players.set(client.sessionId, player);
     this.lastMove.set(client.sessionId, { x: player.x, y: player.y, at: Date.now() });
@@ -236,7 +238,9 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
       if (!claimer) {
         this.cancelTask("The copier was abandoned.");
       } else {
-        const near = distance(claimer.x, claimer.y, COPY_STATION.x, COPY_STATION.y) <= COPY_STATION.radius + 70;
+        const near =
+          distance(claimer.x, claimer.y, COPY_STATION.x, COPY_STATION.z) <=
+          COPY_STATION.radius + 1.2;
         if (!near) {
           this.cancelTask("You walked away from the copier.");
         } else if (now - this.taskStartedAt > TASK_DURATION_MS + 20_000) {
@@ -268,9 +272,9 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
     };
     const dtSeconds = Math.max(0.01, (now - prev.at) / 1000);
     const moved = distance(prev.x, prev.y, payload.x, payload.y);
-    const allowed = 360 * Math.min(dtSeconds, 0.5) + 46;
+    const allowed = MAX_NET_SPEED * Math.min(dtSeconds, 0.5) + 0.75;
 
-    if (moved > allowed || !isWalkable(payload.x, payload.y)) {
+    if (moved > allowed || !isWalkable(payload.x, payload.y, PLAYER_RADIUS)) {
       client.send("correction", { x: player.x, y: player.y });
       this.lastMove.set(client.sessionId, { x: player.x, y: player.y, at: now });
       return;
@@ -325,7 +329,10 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
   }
 
   private handleCopierInteract(client: Client, player: PlayerStateInstance) {
-    if (distance(player.x, player.y, COPY_STATION.x, COPY_STATION.y) > COPY_STATION.radius + 28) {
+    if (
+      distance(player.x, player.y, COPY_STATION.x, COPY_STATION.z) >
+      COPY_STATION.radius + 0.5
+    ) {
       this.toast(client, "Get a little closer to the copier.", "warn");
       return;
     }
@@ -372,11 +379,14 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
       endsAt: now + TASK_DURATION_MS,
       duration: TASK_DURATION_MS,
     });
-    this.broadcast("fx", { kind: "fix", x: COPY_STATION.x, y: COPY_STATION.y });
+    this.broadcast("fx", { kind: "fix", x: COPY_STATION.x, y: COPY_STATION.z });
   }
 
   private handleCoffee(client: Client, player: PlayerStateInstance) {
-    if (distance(player.x, player.y, COFFEE_STATION.x, COFFEE_STATION.y) > COFFEE_STATION.radius + 28) {
+    if (
+      distance(player.x, player.y, COFFEE_STATION.x, COFFEE_STATION.z) >
+      COFFEE_STATION.radius + 0.5
+    ) {
       this.toast(client, "Get a little closer to the coffee cart.", "warn");
       return;
     }
@@ -393,7 +403,7 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
     player.energy = Math.min(MAX_ENERGY, player.energy + COFFEE_ENERGY);
     this.lastCoffeeAt.set(client.sessionId, now);
     client.send("toast", { text: `+${gained} energy.`, tone: "success" });
-    this.broadcast("fx", { kind: "coffee", x: COFFEE_STATION.x, y: COFFEE_STATION.y, playerId: client.sessionId });
+    this.broadcast("fx", { kind: "coffee", x: COFFEE_STATION.x, y: COFFEE_STATION.z, playerId: client.sessionId });
     this.systemChat(`${player.name} grabbed a coffee.`);
   }
 
@@ -411,7 +421,10 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
       this.toast(client, "Give it a second — the pages are still warm.", "warn");
       return;
     }
-    if (distance(player.x, player.y, COPY_STATION.x, COPY_STATION.y) > COPY_STATION.radius + 34) {
+    if (
+      distance(player.x, player.y, COPY_STATION.x, COPY_STATION.z) >
+      COPY_STATION.radius + 0.6
+    ) {
       this.cancelTask("You walked away from the copier.");
       return;
     }
@@ -439,7 +452,7 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
       quota: this.state.quota,
       quotaGoal: this.state.quotaGoal,
     });
-    this.broadcast("fx", { kind: "confetti", x: COPY_STATION.x, y: COPY_STATION.y });
+    this.broadcast("fx", { kind: "confetti", x: COPY_STATION.x, y: COPY_STATION.z });
     this.systemChat(
       `${player.name} cleared the copier jam. +$${reward}. Quota ${this.state.quota}/${this.state.quotaGoal}.`,
     );
@@ -472,7 +485,7 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
     this.state.task.claimedByName = "";
     this.state.task.progress = 0;
     this.state.task.x = COPY_STATION.x;
-    this.state.task.y = COPY_STATION.y;
+    this.state.task.y = COPY_STATION.z;
     this.taskReadyAt = 0;
     this.taskStartedAt = 0;
   }

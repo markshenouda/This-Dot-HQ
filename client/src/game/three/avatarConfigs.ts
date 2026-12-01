@@ -1,0 +1,122 @@
+export type HairStyle = "short" | "curlyShort" | "curlyLong" | "ponytail" | "side" | "wavy";
+
+export interface AvatarLook {
+  skin: number;
+  hair: number;
+  hairStyle: HairStyle;
+  shirt: number;
+  jacket?: number;
+  pants: number;
+  accent?: number;
+  shoes: number;
+  glasses?: boolean;
+  mustache?: boolean;
+  earrings?: boolean;
+  skirt?: boolean;
+  shortSleeves?: boolean;
+  mug?: boolean;
+  build?: "slim" | "regular" | "broad";
+}
+
+/**
+ * Low-poly coworkers. Colors are pulled from the generated portrait art so
+ * the 3D avatars and their employee-ID photos feel like the same people.
+ */
+export const AVATAR_LOOKS: Record<string, AvatarLook> = {
+  manager: {
+    skin: 0x8a573a,
+    hair: 0x241914,
+    hairStyle: "curlyShort",
+    shirt: 0xf0e4cd,
+    jacket: 0x6d2b38,
+    pants: 0x2c2b2e,
+    accent: 0xd8b46a,
+    shoes: 0x1d1916,
+    earrings: true,
+    build: "regular",
+  },
+  assistant: {
+    skin: 0xb47d55,
+    hair: 0x211b17,
+    hairStyle: "side",
+    shirt: 0x9eb9cf,
+    jacket: 0xc99b3f,
+    pants: 0xbcaa86,
+    accent: 0x2b3e5c,
+    shoes: 0x3d2b20,
+    glasses: true,
+    build: "slim",
+  },
+  receptionist: {
+    skin: 0xe0b08a,
+    hair: 0x8a3b21,
+    hairStyle: "curlyLong",
+    shirt: 0xf1e6d4,
+    jacket: 0x2f6d69,
+    pants: 0x3a2c28,
+    shoes: 0x211a15,
+    skirt: true,
+    build: "slim",
+  },
+  sales: {
+    skin: 0xb07a58,
+    hair: 0x2f211b,
+    hairStyle: "wavy",
+    shirt: 0x8aa8c4,
+    pants: 0x4b4e50,
+    accent: 0x2f4260,
+    shoes: 0x5a3c2a,
+    build: "slim",
+  },
+  michael: {
+    skin: 0xd7a077,
+    hair: 0x3a2a22,
+    hairStyle: "short",
+    shirt: 0x9db6cc,
+    jacket: 0x5b5b5b,
+    pants: 0x4b4643,
+    accent: 0x6b2940,
+    shoes: 0x1f1b18,
+    glasses: true,
+    mustache: true,
+    mug: true,
+    build: "regular",
+  },
+  dwight: {
+    skin: 0xd6a277,
+    hair: 0x4a3526,
+    hairStyle: "side",
+    shirt: 0xc99b3f,
+    pants: 0x533a2a,
+    accent: 0x5c4530,
+    shoes: 0x1f1b18,
+    glasses: true,
+    shortSleeves: true,
+    build: "regular",
+  },
+  pam: {
+    skin: 0xe8b98f,
+    hair: 0x6b4429,
+    hairStyle: "ponytail",
+    shirt: 0xf1e7d2,
+    jacket: 0xcbb7a0,
+    pants: 0x4a3730,
+    shoes: 0x2b211b,
+    skirt: true,
+    build: "slim",
+  },
+  jim: {
+    skin: 0xe0b08a,
+    hair: 0x4b3526,
+    hairStyle: "wavy",
+    shirt: 0x93aec9,
+    pants: 0x4b4c4c,
+    accent: 0x2f4260,
+    shoes: 0x5a3c2a,
+    build: "slim",
+  },
+};
+
+export function lookForPreset(preset: string): AvatarLook {
+  return AVATAR_LOOKS[preset] ?? AVATAR_LOOKS.manager;
+}

@@ -28,7 +28,7 @@ export function PresetPortrait({
   return (
     <img
       className={`preset-portrait ${className}`}
-      src={`/assets/characters/player-${preset}/portrait.png`}
+      src={`/assets/portraits/player-${preset}.webp`}
       alt={alt}
       draggable={false}
       onError={() => setFailed(true)}
