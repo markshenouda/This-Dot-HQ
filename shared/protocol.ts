@@ -1,4 +1,4 @@
-import type { Direction, EmoteId, PresetId } from "./constants";
+import type { Direction, EmoteId, FloorId, PresetId } from "./constants";
 
 export type RoomPhase = "work" | "payday";
 
@@ -6,6 +6,7 @@ export interface PlayerView {
   id: string;
   name: string;
   preset: PresetId;
+  floor: FloorId;
   x: number;
   y: number;
   dir: Direction;
@@ -71,6 +72,7 @@ export interface JoinOptions {
 }
 
 export interface MovePayload {
+  floor: FloorId;
   x: number;
   y: number;
   dir: Direction;
@@ -87,6 +89,11 @@ export interface EmotePayload {
 
 export interface InteractPayload {
   stationId: string;
+}
+
+export interface ElevatorPayload {
+  from: FloorId;
+  to: FloorId;
 }
 
 export interface TaskCompletePayload {
@@ -128,6 +135,7 @@ export interface TaskCancelledPayload {
 }
 
 export interface CorrectionPayload {
+  floor: FloorId;
   x: number;
   y: number;
 }
@@ -139,6 +147,7 @@ export interface EmoteEventPayload {
 
 export interface FxPayload {
   kind: "coffee" | "confetti" | "fix" | "coin";
+  floor: FloorId;
   x: number;
   y: number;
   playerId?: string;
@@ -157,6 +166,7 @@ export interface ClientMessages {
   chat: ChatPayload;
   emote: EmotePayload;
   interact: InteractPayload;
+  elevator: ElevatorPayload;
   "task:complete": TaskCompletePayload;
   "task:cancel": TaskCompletePayload;
 }
@@ -180,5 +190,3 @@ export interface ServerMessages {
 
 export type ClientMessageType = keyof ClientMessages;
 export type ServerMessageType = keyof ServerMessages;
-
-export const NETWORK_STATION_IDS = ["copier", "coffee"] as const;

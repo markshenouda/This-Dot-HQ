@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
 import {
   DAILY_QUOTA,
+  GROUND_FLOOR,
   MAX_ENERGY,
   MAX_PLAYERS,
   PRESETS,
   formatClock,
   money,
 } from "@shared/constants";
+import { OFFICE_LEVELS } from "@shared/world";
 import { useGame } from "../store";
 import { ChatPanel } from "./ChatPanel";
+import { Elevator } from "./Elevator";
 import { EmoteWheel } from "./EmoteWheel";
 import { InviteModal } from "./InviteModal";
 import { Joystick, TouchControls } from "./Joystick";
@@ -26,18 +29,9 @@ import {
   DoorIcon,
   LinkIcon,
   LogoutIcon,
+  PROMPT_ICONS,
   UsersIcon,
 } from "./icons";
-
-const PROMPT_ICONS: Record<string, string> = {
-  copier: "🖨️",
-  coffee: "☕",
-  water: "💧",
-  reception: "☎️",
-  talk: "💬",
-  dundie: "🏆",
-  jello: "🍮",
-};
 
 const DAY_START = 9 * 60;
 const DAY_END = 17 * 60;
@@ -56,6 +50,8 @@ export function Hud() {
   const emoteWheel = useGame((state) => state.emoteWheel);
   const inviteOpen = useGame((state) => state.inviteOpen);
   const rosterOpen = useGame((state) => state.rosterOpen);
+  const elevatorOpen = useGame((state) => state.elevatorOpen);
+  const setElevatorOpen = useGame((state) => state.setElevatorOpen);
   const toggleEmoteWheel = useGame((state) => state.toggleEmoteWheel);
   const toggleInvite = useGame((state) => state.toggleInvite);
   const toggleRoster = useGame((state) => state.toggleRoster);
@@ -64,6 +60,7 @@ export function Hud() {
   const [leaveOpen, setLeaveOpen] = useState(false);
 
   const self = view?.players.find((player) => player.id === selfId) ?? null;
+  const floor = self?.floor ?? GROUND_FLOOR;
   const online = view?.players.filter((player) => player.connected).length ?? 0;
   const minutes = view?.minutes ?? DAY_START;
   const day = view?.day ?? 1;
@@ -75,7 +72,7 @@ export function Hud() {
   const tasksDone = self?.tasksDone ?? 0;
   const role = PRESETS.find((item) => item.id === self?.preset)?.name ?? "New Hire";
   const dayProgress = Math.max(0, Math.min(1, (minutes - DAY_START) / (DAY_END - DAY_START)));
-  const modalOpen = Boolean(payday || inviteOpen || emoteWheel || rosterOpen || leaveOpen);
+  const modalOpen = Boolean(payday || inviteOpen || emoteWheel || rosterOpen || elevatorOpen || leaveOpen);
   const promptVisible = Boolean(prompt) && !working && !modalOpen && !touch;
   const hintVisible = !touch && !working;
 
@@ -85,6 +82,11 @@ export function Hud() {
       if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
 
       if (event.key === "Escape") {
+        if (elevatorOpen) {
+          event.preventDefault();
+          setElevatorOpen(false);
+          return;
+        }
         if (leaveOpen) {
           setLeaveOpen(false);
           return;
@@ -114,6 +116,7 @@ export function Hud() {
         !payday &&
         !inviteOpen &&
         !rosterOpen &&
+        !elevatorOpen &&
         !leaveOpen
       ) {
         event.preventDefault();
@@ -127,6 +130,8 @@ export function Hud() {
     emoteWheel,
     inviteOpen,
     rosterOpen,
+    elevatorOpen,
+    setElevatorOpen,
     chatOpen,
     payday,
     toggleEmoteWheel,
@@ -163,6 +168,8 @@ export function Hud() {
               <span style={{ width: `${dayProgress * 100}%` }} />
               <i style={{ left: "37.5%" }} title="Noon" />
             </div>
+
+            <div className="floor-status" role="status">Floor {floor} · {OFFICE_LEVELS[floor].name}</div>
 
             <div className="quota-row">
               <span className="quota-label">
@@ -304,6 +311,7 @@ export function Hud() {
       <TouchControls />
       <RosterPanel />
       <InviteModal />
+      <Elevator currentFloor={floor} />
       <EmoteWheel />
       <PaydayModal />
 

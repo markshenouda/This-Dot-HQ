@@ -122,7 +122,7 @@ export function Lobby() {
           <div className="lobby-card-head">
             <span className="eyebrow">SCRANTON BRANCH · NEW HIRE</span>
             <h2>You're hired.</h2>
-            <p>Pick a name and a role. HR will pretend to review it.</p>
+            <p>Pick a name and an avatar. HR will pretend to review it.</p>
           </div>
 
           {linkedRoom && code === linkedRoom && (
@@ -154,7 +154,7 @@ export function Lobby() {
             </label>
 
             <fieldset className="role-fieldset" disabled={busy}>
-              <legend className="field-label">Pick a role</legend>
+              <legend className="field-label">Pick an avatar</legend>
               <div className="preset-grid">
                 {PRESETS.map((item) => {
                   const selected = preset === item.id;
@@ -162,7 +162,7 @@ export function Lobby() {
                     <button
                       key={item.id}
                       type="button"
-                      className={`preset-card${selected ? " is-selected" : ""}`}
+                      className={`preset-card${item.id === "custom" ? " preset-card-wide" : ""}${selected ? " is-selected" : ""}`}
                       aria-pressed={selected}
                       onClick={() => setPreset(item.id)}
                     >

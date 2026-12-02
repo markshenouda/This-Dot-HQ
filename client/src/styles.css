@@ -456,6 +456,10 @@ kbd {
   background: rgba(255, 255, 255, 0.05);
 }
 
+.preset-card-wide {
+  grid-column: 1 / -1;
+}
+
 .preset-card.is-selected {
   border-color: rgba(216, 180, 106, 0.75);
   background: rgba(216, 180, 106, 0.09);
@@ -1009,6 +1013,14 @@ kbd {
   width: 1px;
   height: 8px;
   background: rgba(255, 255, 255, 0.28);
+}
+
+.floor-status {
+  margin-top: 9px;
+  color: #d8bb81;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.3;
 }
 
 .quota-row {
@@ -3109,8 +3121,12 @@ kbd {
   }
 
   .preset-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 6px;
+  }
+
+  .preset-card-wide {
+    grid-column: auto;
   }
 
   .preset-card {
@@ -3422,4 +3438,99 @@ kbd {
   .hud.is-touch .task-panel {
     transform: none;
   }
+}
+
+.elevator-panel {
+  width: min(400px, calc(100vw - 30px));
+  max-height: calc(100dvh - 24px);
+  padding: clamp(15px, 3vw, 24px);
+  border: 1px solid rgba(216, 180, 106, 0.39);
+  border-radius: 15px;
+  background: #1c2420;
+  color: var(--ink);
+  box-shadow: 0 22px 80px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+
+.elevator-panel::backdrop {
+  background: rgba(4, 7, 5, 0.58);
+  backdrop-filter: blur(3px);
+}
+
+.elevator-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.elevator-header h2 {
+  margin: 0;
+  font-family: "Special Elite", Georgia, serif;
+  font-size: 26px;
+  font-weight: 400;
+}
+
+.elevator-destinations {
+  display: grid;
+  gap: 6px;
+}
+
+.elevator-destination {
+  display: flex;
+  min-height: 57px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border: 1px solid rgba(216, 180, 106, 0.15);
+  border-radius: 8px;
+  background: rgba(239, 226, 198, 0.035);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.elevator-destination:hover,
+.elevator-destination:focus-visible {
+  border-color: rgba(216, 180, 106, 0.68);
+  background: rgba(216, 180, 106, 0.09);
+}
+
+.elevator-destination:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.elevator-number {
+  display: grid;
+  flex: 0 0 31px;
+  height: 31px;
+  place-items: center;
+  border: 1px solid rgba(216, 180, 106, 0.24);
+  border-radius: 5px;
+  color: var(--gold);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.elevator-description {
+  display: grid;
+  gap: 3px;
+}
+
+.elevator-description strong {
+  font-size: 12px;
+}
+
+.elevator-description small {
+  color: rgba(242, 232, 213, 0.66);
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+.elevator-here {
+  margin-left: auto;
+  padding-right: 4px;
+  color: var(--gold);
+  font-size: 10px;
 }

@@ -69,7 +69,7 @@ export function RosterPanel() {
                     {isSelf && <span className="you-tag">YOU</span>}
                     {!player.connected && <span className="away-tag">AWAY</span>}
                   </div>
-                  <span className="roster-role">{roleName(player.preset)}</span>
+                  <span className="roster-role">{roleName(player.preset)} · Floor {player.floor}</span>
                   <div className="roster-meta">
                     <span className="mini-energy">
                       <span style={{ width: `${energyPct}%` }} />

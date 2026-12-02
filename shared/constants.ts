@@ -12,6 +12,14 @@ export const MAX_NET_SPEED = 5.4; // server validation ceiling
 export const TICK_HZ = 20;
 export const STATE_PATCH_HZ = 15;
 
+export const OFFICE_FLOOR_IDS = [1, 2, 3] as const;
+export type FloorId = (typeof OFFICE_FLOOR_IDS)[number];
+export const GROUND_FLOOR: FloorId = 1;
+
+export function isFloorId(value: unknown): value is FloorId {
+  return value === 1 || value === 2 || value === 3;
+}
+
 export const DAY_START_MINUTES = 9 * 60;
 export const DAY_END_MINUTES = 17 * 60;
 export const DAY_LENGTH_MS = 8 * 60 * 1000; // an 8-minute workday
@@ -58,6 +66,13 @@ export const PRESETS = [
     tagline: "Technically working. Emotionally elsewhere.",
     color: "#4b7088",
     skin: "light",
+  },
+  {
+    id: "custom",
+    name: "Custom Avatar",
+    tagline: "Modeled from your reference photo.",
+    color: "#7394b2",
+    skin: "medium",
   },
 ] as const;
 

@@ -1,9 +1,7 @@
 import * as THREE from "three";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import {
-  NPCS,
-  STATIONS,
-  TALK_RADIUS,
+  OFFICE_LEVELS,
   distance,
   nearestNpc,
   nearestStation,
@@ -13,9 +11,12 @@ import {
   type StationDef,
 } from "@shared/world";
 import {
+  GROUND_FLOOR,
   PLAYER_RADIUS,
   PLAYER_SPEED,
+  TASK_REWARD,
   type Direction,
+  type FloorId,
 } from "@shared/constants";
 import type {
   ChatMessage,
@@ -42,6 +43,7 @@ const CAMERA = {
 };
 const GAME_DISTANCE = 9.6;
 const GAME_PITCH = 0.6;
+const COPIER = stationById("copier")!;
 
 const WATER_GOSSIP = [
   "Did you hear the branch might merge with Stamford?",
@@ -137,7 +139,8 @@ export class OfficeScene {
   private readonly cameraPosition = new THREE.Vector3(0, 8, 14);
 
   private materials!: OfficeMaterials;
-  private office!: OfficeBuild;
+  private floor: FloorId = GROUND_FLOOR;
+  private readonly offices = new Map<FloorId, OfficeBuild>();
   private occluders: THREE.Mesh[] = [];
   private local: Avatar3D | null = null;
   private readonly remotes = new Map<string, RemoteEntry>();
@@ -191,8 +194,8 @@ export class OfficeScene {
 
   constructor(container: HTMLElement) {
     this.container = container;
-    this.scene.background = new THREE.Color(0x0b0d0a);
-    this.scene.fog = new THREE.FogExp2(0x0b0d0a, 0.0075);
+    this.scene.background = new THREE.Color(0x141c1d);
+    this.scene.fog = new THREE.FogExp2(0x141c1d, 0.006);
 
     this.camera = new THREE.PerspectiveCamera(
       42,
@@ -208,7 +211,7 @@ export class OfficeScene {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.28;
+    this.renderer.toneMappingExposure = 1.16;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
@@ -229,12 +232,7 @@ export class OfficeScene {
     try {
       this.materials = await loadOfficeMaterials();
       if (this.disposed) return;
-      this.office = buildOffice(this.materials);
-      this.scene.add(this.office.group);
-      this.occluders = this.office.occluders;
-      this.scene.updateMatrixWorld(true);
-
-      this.createNpcs();
+      this.showFloor(GROUND_FLOOR);
       this.createTaskMarker();
       this.createDust();
       this.bindBus();
@@ -293,30 +291,31 @@ export class OfficeScene {
       (this.dust.material as THREE.PointsMaterial).dispose();
       this.dust.removeFromParent();
     }
-    for (const effect of this.confetti) effect.mesh.removeFromParent();
-    for (const effect of this.steam) effect.mesh.removeFromParent();
-    for (const label of this.floatLabels) {
-      label.object.removeFromParent();
-      label.element.remove();
-    }
+    this.clearFloorEffects();
 
-    if (this.office) {
-      this.office.group.removeFromParent();
-      this.office.group.traverse((child) => {
+    const materials = new Set(this.materials?.allMaterials);
+    const textures = new Set(this.materials?.allTextures);
+    for (const office of this.offices.values()) {
+      office.group.removeFromParent();
+      office.group.traverse((child) => {
+        if (child instanceof THREE.DirectionalLight || child instanceof THREE.PointLight) child.dispose();
         if (child instanceof THREE.Mesh) {
           child.geometry.dispose();
-          if (Array.isArray(child.material)) {
-            for (const material of child.material) material.dispose();
-          } else {
-            child.material.dispose();
-          }
+          const meshMaterials = Array.isArray(child.material) ? child.material : [child.material];
+          for (const material of meshMaterials) materials.add(material);
+        } else if (child instanceof THREE.Sprite) {
+          materials.add(child.material);
         }
       });
     }
-    if (this.materials) {
-      for (const texture of this.materials.allTextures) texture.dispose();
-      for (const material of this.materials.allMaterials) material.dispose();
+    this.offices.clear();
+    for (const material of materials) {
+      for (const value of Object.values(material)) {
+        if (value instanceof THREE.Texture) textures.add(value);
+      }
+      material.dispose();
     }
+    for (const texture of textures) texture.dispose();
 
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -351,8 +350,29 @@ export class OfficeScene {
     requestAnimationFrame(() => bus.emit("ready", undefined));
   }
 
-  private createNpcs(): void {
-    for (const npc of NPCS) {
+  private showFloor(floor: FloorId): void {
+    const current = this.offices.get(this.floor);
+    if (current && this.floor === floor) return;
+    let office = this.offices.get(floor);
+    if (!office) {
+      office = buildOffice(this.materials, floor);
+      this.offices.set(floor, office);
+    }
+    current?.group.removeFromParent();
+    this.clearFloorEffects();
+    for (const npc of this.npcs.values()) npc.destroy();
+    this.npcs.clear();
+    this.npcDefs.clear();
+
+    this.floor = floor;
+    this.occluders = office.occluders;
+    this.scene.add(office.group);
+    office.group.updateMatrixWorld(true);
+    this.lastPromptAt = 0;
+    this.lastInteractAt = 0;
+    useGame.getState().setPrompt(null);
+
+    for (const npc of OFFICE_LEVELS[floor].npcs) {
       const avatar = new Avatar3D({
         look: AVATAR_LOOKS[npc.variant] ?? AVATAR_LOOKS.manager,
         name: npc.name,
@@ -373,15 +393,26 @@ export class OfficeScene {
 
     if (!inGame || !view) {
       if (this.local || this.remotes.size > 0) this.clearPlayers();
+      if (this.floor !== GROUND_FLOOR) this.showFloor(GROUND_FLOOR);
       return;
     }
 
     const selfId = state.selfId ?? net.selfId;
     const self = view.players.find((player) => player.id === selfId);
+    if (self && self.floor !== this.floor) {
+      this.showFloor(self.floor);
+      this.localX = this.lastSentX = self.x;
+      this.localZ = this.lastSentZ = self.y;
+      this.localDir = this.lastSentDir = self.dir;
+      this.localMoving = this.lastSentMoving = false;
+      this.localAngle = angleForDirection(self.dir);
+      this.local?.setTargetAngle(this.localAngle);
+      this.keys.clear();
+    }
     const seen = new Set<string>();
 
     for (const player of view.players) {
-      if (player.id === selfId) continue;
+      if (player.id === selfId || player.floor !== this.floor) continue;
       seen.add(player.id);
       let entry = this.remotes.get(player.id);
       if (!entry) {
@@ -391,6 +422,7 @@ export class OfficeScene {
         });
         avatar.setPosition(player.x, player.y);
         avatar.setDirection(player.dir);
+        avatar.setAway(!player.connected);
         this.scene.add(avatar.root);
         entry = {
           avatar,
@@ -467,7 +499,7 @@ export class OfficeScene {
 
     const blocked =
       inputState.typing ||
-      Boolean(state.payday || state.inviteOpen || state.emoteWheel || state.rosterOpen || state.working);
+      Boolean(state.payday || state.inviteOpen || state.emoteWheel || state.rosterOpen || state.elevatorOpen || state.working);
 
     let forwardInput = 0;
     let rightInput = 0;
@@ -503,6 +535,7 @@ export class OfficeScene {
           this.localX + nx * PLAYER_SPEED * dt,
           this.localZ + nz * PLAYER_SPEED * dt,
           PLAYER_RADIUS,
+          this.floor,
         );
         this.localX = next.x;
         this.localZ = next.z;
@@ -533,6 +566,7 @@ export class OfficeScene {
     if (!changed || time - this.lastSendAt < 50) return;
 
     net.sendMove({
+      floor: this.floor,
       x: round(this.localX),
       y: round(this.localZ),
       dir: this.localDir,
@@ -594,14 +628,15 @@ export class OfficeScene {
       state.inviteOpen ||
       state.emoteWheel ||
       state.rosterOpen ||
+      state.elevatorOpen ||
       state.working
     ) {
       state.setPrompt(null);
       return;
     }
 
-    const station = nearestStation(this.localX, this.localZ);
-    const npc = nearestNpc(this.localX, this.localZ);
+    const station = nearestStation(this.localX, this.localZ, this.floor);
+    const npc = nearestNpc(this.localX, this.localZ, this.floor);
     const stationChoice = station
       ? {
           id: station.station.id,
@@ -664,6 +699,7 @@ export class OfficeScene {
       state.inviteOpen ||
       state.emoteWheel ||
       state.rosterOpen ||
+      state.elevatorOpen ||
       state.working
     ) {
       return;
@@ -672,8 +708,8 @@ export class OfficeScene {
     if (now - this.lastInteractAt < 450) return;
     this.lastInteractAt = now;
 
-    const station = nearestStation(this.localX, this.localZ);
-    const npc = nearestNpc(this.localX, this.localZ);
+    const station = nearestStation(this.localX, this.localZ, this.floor);
+    const npc = nearestNpc(this.localX, this.localZ, this.floor);
     if (npc && (!station || npc.distance < station.distance)) {
       this.talkToNpc(npc.npc.id);
       return;
@@ -696,7 +732,11 @@ export class OfficeScene {
 
   private localInteraction(stationId: string): void {
     if (!this.local) return;
-    if (stationId === "water") {
+    if (stationId === "elevator") {
+      useGame.getState().setElevatorOpen(true);
+      return;
+    }
+    if (stationId === "water" || stationId === "lounge") {
       this.local.showBubble(
         WATER_GOSSIP[Math.floor(Math.random() * WATER_GOSSIP.length)],
         6000,
@@ -723,6 +763,9 @@ export class OfficeScene {
         BREAK_LINES[Math.floor(Math.random() * BREAK_LINES.length)],
         5200,
       );
+    }
+    if (stationId === "dundies") {
+      this.local.showBubble("Most of these trophies say ‘World’s Best Boss.’", 5200);
     }
   }
 
@@ -754,7 +797,7 @@ export class OfficeScene {
       const edgeX = THREE.MathUtils.clamp(this.localX / 9.5, -1, 1);
       const edgeZ = THREE.MathUtils.clamp(this.localZ / 7, -1, 1);
       desiredTarget.x -= edgeX * 1.35;
-      desiredTarget.z -= edgeZ * 0.45;
+      desiredTarget.z -= edgeZ * (edgeZ > 0 ? 0.95 : 0.45);
       distance *= 1 - Math.min(0.16, Math.abs(edgeX) * 0.11);
     }
     const offset = new THREE.Vector3(
@@ -800,7 +843,7 @@ export class OfficeScene {
     const view = net.latest;
     const task = view?.task;
     const visible = Boolean(
-      state.screen === "game" && view?.phase === "work" && task && task.status !== "done",
+      this.floor === GROUND_FLOOR && state.screen === "game" && view?.phase === "work" && task && task.status !== "done",
     );
     this.taskMarker.visible = visible;
     if (this.taskBadge) this.taskBadge.visible = visible;
@@ -820,9 +863,8 @@ export class OfficeScene {
   }
 
   private createTaskMarker(): void {
-    if (!this.office) return;
     const group = new THREE.Group();
-    group.position.set(this.office.taskStation.x, 0, this.office.taskStation.z);
+    group.position.set(COPIER.x, 0, COPIER.z);
     const ring = new THREE.Mesh(
       new THREE.TorusGeometry(0.58, 0.032, 8, 48),
       new THREE.MeshStandardMaterial({
@@ -935,7 +977,7 @@ export class OfficeScene {
     );
     this.offs.push(
       bus.on("correction", (payload: CorrectionPayload) => {
-        if (!this.local) return;
+        if (!this.local || this.floor !== payload.floor) return;
         if (distance(this.localX, this.localZ, payload.x, payload.y) > 0.7) {
           this.localX = payload.x;
           this.localZ = payload.y;
@@ -954,13 +996,8 @@ export class OfficeScene {
     this.offs.push(
       bus.on("taskDone", () => {
         this.updateTaskMarker();
-        if (this.office) {
-          this.spawnFloatLabel(
-            this.office.taskStation.x,
-            2.35,
-            this.office.taskStation.z,
-            "+$120",
-          );
+        if (this.floor === GROUND_FLOOR) {
+          this.spawnFloatLabel(COPIER.x, 2.35, COPIER.z, `+$${TASK_REWARD}`);
         }
       }),
     );
@@ -1097,6 +1134,7 @@ export class OfficeScene {
   }
 
   private playFx(payload: FxPayload): void {
+    if (payload.floor !== this.floor) return;
     if (payload.kind === "confetti") {
       this.spawnConfetti(payload.x, payload.y);
       return;
@@ -1269,5 +1307,20 @@ export class OfficeScene {
         this.steam.splice(i, 1);
       }
     }
+  }
+
+  private clearFloorEffects(): void {
+    for (const { mesh } of [...this.confetti, ...this.steam]) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+    }
+    this.confetti.length = 0;
+    this.steam.length = 0;
+    for (const label of this.floatLabels) {
+      label.object.removeFromParent();
+      label.element.remove();
+    }
+    this.floatLabels.length = 0;
   }
 }

@@ -1,4 +1,4 @@
-export type HairStyle = "short" | "curlyShort" | "curlyLong" | "ponytail" | "side" | "wavy";
+export type HairStyle = "short" | "curlyShort" | "curlyLong" | "ponytail" | "side" | "wavy" | "quiff";
 
 export interface AvatarLook {
   skin: number;
@@ -9,7 +9,9 @@ export interface AvatarLook {
   pants: number;
   accent?: number;
   shoes: number;
-  glasses?: boolean;
+  glasses?: boolean | "round";
+  smile?: boolean;
+  crewneck?: boolean;
   mustache?: boolean;
   earrings?: boolean;
   skirt?: boolean;
@@ -19,7 +21,7 @@ export interface AvatarLook {
 }
 
 /**
- * Low-poly coworkers. Colors are pulled from the generated portrait art so
+ * Coworker presets. Colors are pulled from the generated portrait art so
  * the 3D avatars and their employee-ID photos feel like the same people.
  */
 export const AVATAR_LOOKS: Record<string, AvatarLook> = {
@@ -67,6 +69,18 @@ export const AVATAR_LOOKS: Record<string, AvatarLook> = {
     accent: 0x2f4260,
     shoes: 0x5a3c2a,
     build: "slim",
+  },
+  custom: {
+    skin: 0xaa7d63,
+    hair: 0x221d27,
+    hairStyle: "quiff",
+    shirt: 0x7394b2,
+    pants: 0x343a42,
+    shoes: 0x3e3632,
+    glasses: "round",
+    smile: true,
+    crewneck: true,
+    shortSleeves: true,
   },
   michael: {
     skin: 0xd7a077,

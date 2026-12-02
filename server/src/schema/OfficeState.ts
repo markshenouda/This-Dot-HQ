@@ -9,6 +9,7 @@ export const PlayerState = schema(
   {
     name: t.string(),
     preset: t.string(),
+    floor: t.number(),
     x: t.number(),
     y: t.number(),
     dir: t.string(),

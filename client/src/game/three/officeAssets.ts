@@ -264,6 +264,64 @@ function makeScreenTexture(): THREE.CanvasTexture {
   });
 }
 
+function makeDesktopTexture(): THREE.CanvasTexture {
+  return canvasTexture(256, 192, (ctx, w, h) => {
+    const background = ctx.createLinearGradient(0, 0, w, h);
+    background.addColorStop(0, "#607b9a");
+    background.addColorStop(1, "#264e68");
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#233d64";
+    ctx.fillRect(0, 176, w, 16);
+    ctx.fillStyle = "#437454";
+    ctx.fillRect(0, 176, 54, 16);
+    ctx.fillStyle = "#d3decd";
+    ctx.font = "bold 9px sans-serif";
+    ctx.fillText("Start", 12, 187);
+    ctx.fillStyle = "#e4dfd0";
+    ctx.fillRect(43, 25, 182, 128);
+    ctx.fillStyle = "#355568";
+    ctx.fillRect(43, 25, 182, 17);
+    ctx.fillStyle = "#f3f0e3";
+    ctx.fillText("Branch Orders", 51, 37);
+    ctx.fillStyle = "#bac9ae";
+    ctx.fillRect(52, 53, 164, 16);
+    ctx.strokeStyle = "#abae9f";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let y = 69; y <= 141; y += 12) {
+      ctx.moveTo(52, y);
+      ctx.lineTo(216, y);
+    }
+    for (const x of [52, 109, 151, 185, 216]) {
+      ctx.moveTo(x, 53);
+      ctx.lineTo(x, 141);
+    }
+    ctx.stroke();
+    ctx.fillStyle = "#62716b";
+    for (let row = 0; row < 5; row += 1) {
+      ctx.fillRect(58, 74 + row * 12, 25 + (row % 3) * 6, 2);
+      ctx.fillRect(124, 74 + row * 12, 16, 2);
+      ctx.fillRect(167, 74 + row * 12, 10, 2);
+    }
+  });
+}
+
+function makeFabricTexture(): THREE.CanvasTexture {
+  return canvasTexture(128, 128, (ctx, w, h) => {
+    ctx.fillStyle = "#dfdcce";
+    ctx.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 4) {
+      ctx.fillStyle = y % 8 === 0 ? "#bebbad" : "#cccabd";
+      ctx.fillRect(0, y, w, 1);
+      for (let x = (y % 8) / 2; x < w; x += 4) {
+        ctx.fillStyle = "#ece9dc";
+        ctx.fillRect(x, y + 1, 1, 2);
+      }
+    }
+  });
+}
+
 function makeCoffeeSignTexture(): THREE.CanvasTexture {
   return canvasTexture(256, 128, (ctx, w, h) => {
     ctx.fillStyle = "#2a2118";
@@ -283,10 +341,13 @@ function makeCoffeeSignTexture(): THREE.CanvasTexture {
 
 export interface OfficeMaterials {
   carpetFloor: THREE.MeshStandardMaterial;
+  operationsFloor: THREE.MeshStandardMaterial;
   woodFloor: THREE.MeshStandardMaterial;
   linoFloor: THREE.MeshStandardMaterial;
   wall: THREE.MeshStandardMaterial;
   wallWarm: THREE.MeshStandardMaterial;
+  wallSage: THREE.MeshStandardMaterial;
+  cork: THREE.MeshStandardMaterial;
   trim: THREE.MeshStandardMaterial;
   glass: THREE.MeshPhysicalMaterial;
   frame: THREE.MeshStandardMaterial;
@@ -322,6 +383,7 @@ export interface OfficeMaterials {
   clock: THREE.MeshBasicMaterial;
   coffeeSign: THREE.MeshBasicMaterial;
   screenTexture: THREE.MeshBasicMaterial;
+  desktop: THREE.MeshBasicMaterial;
   linoTexture: THREE.Texture;
   rugTextures: Record<string, THREE.Texture>;
   allTextures: THREE.Texture[];
@@ -347,6 +409,10 @@ export async function loadOfficeMaterials(): Promise<OfficeMaterials> {
   const whiteboardTexture = makeWhiteboardTexture();
   const posterTexture = makePosterTexture();
   const screenTexture = makeScreenTexture();
+  const desktop = makeDesktopTexture();
+  const fabric = makeFabricTexture();
+  fabric.wrapS = fabric.wrapT = THREE.RepeatWrapping;
+  fabric.repeat.set(3, 2);
   const coffeeSignTexture = makeCoffeeSignTexture();
   const rugs = {
     reception: makeRugTexture("reception"),
@@ -360,37 +426,40 @@ export async function loadOfficeMaterials(): Promise<OfficeMaterials> {
   ): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial(options);
 
   const materials: OfficeMaterials = {
-    carpetFloor: standard({ map: carpet, color: 0xffffff, roughness: 0.94 }),
+    carpetFloor: standard({ map: carpet, color: 0xb6beb8, roughness: 0.96 }),
+    operationsFloor: standard({ map: carpet, color: 0xa3b4c5, roughness: 0.96 }),
     woodFloor: standard({ map: wood, color: 0xc7a06b, roughness: 0.62 }),
     linoFloor: standard({ map: lino, color: 0xffffff, roughness: 0.55 }),
-    wall: standard({ map: wall, color: 0xf1e6d2, roughness: 0.95 }),
-    wallWarm: standard({ map: wall, color: 0xe5d6bb, roughness: 0.94 }),
-    trim: standard({ color: 0x574437, roughness: 0.7 }),
+    wall: standard({ map: wall, color: 0xe7ddc8, roughness: 0.95 }),
+    wallWarm: standard({ map: wall, color: 0xf0e6d3, roughness: 0.94 }),
+    wallSage: standard({ map: wall, color: 0x8d9c85, roughness: 0.94 }),
+    cork: standard({ map: fabric, color: 0xbc9463, roughness: 1 }),
+    trim: standard({ color: 0x4d463c, roughness: 0.78 }),
     glass: new THREE.MeshPhysicalMaterial({
       color: 0xa9d1d1,
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.11,
       roughness: 0.08,
       metalness: 0.1,
       side: THREE.DoubleSide,
       depthWrite: false,
     }),
     frame: standard({ color: 0x303531, roughness: 0.45, metalness: 0.5 }),
-    wood: standard({ map: wood, color: 0xc8a16f, roughness: 0.66 }),
-    woodLight: standard({ map: wood, color: 0xe0c59a, roughness: 0.7 }),
-    woodDark: standard({ color: 0x57402e, roughness: 0.72 }),
-    receptionTop: standard({ map: wood, color: 0x98a891, roughness: 0.4 }),
+    wood: standard({ map: wood, color: 0xcbb49a, roughness: 0.74 }),
+    woodLight: standard({ map: wood, color: 0xf0d9ae, roughness: 0.75 }),
+    woodDark: standard({ map: wood, color: 0x7d6953, roughness: 0.73 }),
+    receptionTop: standard({ color: 0x485950, roughness: 0.53 }),
     metal: standard({ color: 0x9aa0a1, roughness: 0.35, metalness: 0.7 }),
     darkMetal: standard({ color: 0x3b4342, roughness: 0.45, metalness: 0.55 }),
     black: standard({ color: 0x181b19, roughness: 0.55 }),
     stage: new THREE.MeshBasicMaterial({ color: 0x0b0c09 }),
     paper: standard({ color: 0xf1e8d6, roughness: 0.9 }),
-    fabricGray: standard({ color: 0x6f7777, roughness: 0.95 }),
-    fabricTeal: standard({ color: 0x557a76, roughness: 0.92 }),
-    fabricGreen: standard({ color: 0x5d7b69, roughness: 0.93 }),
+    fabricGray: standard({ map: fabric, color: 0x858279, roughness: 0.95 }),
+    fabricTeal: standard({ map: fabric, color: 0x507b76, roughness: 0.92 }),
+    fabricGreen: standard({ map: fabric, color: 0x788c73, roughness: 0.93 }),
     leather: standard({ color: 0x6b4a3b, roughness: 0.78 }),
-    plant: standard({ color: 0x567b53, roughness: 0.88 }),
-    plantDark: standard({ color: 0x36553b, roughness: 0.9 }),
+    plant: standard({ color: 0x628852, roughness: 0.74, side: THREE.DoubleSide }),
+    plantDark: standard({ color: 0x3a6348, roughness: 0.83, side: THREE.DoubleSide }),
     pot: standard({ color: 0x7a4d39, roughness: 0.9 }),
     terracotta: standard({ color: 0x9b5e42, roughness: 0.9 }),
     screen: standard({
@@ -419,6 +488,7 @@ export async function loadOfficeMaterials(): Promise<OfficeMaterials> {
     clock: new THREE.MeshBasicMaterial({ map: clockTexture, transparent: true, toneMapped: false }),
     coffeeSign: new THREE.MeshBasicMaterial({ map: coffeeSignTexture, toneMapped: false }),
     screenTexture: new THREE.MeshBasicMaterial({ map: screenTexture, toneMapped: false }),
+    desktop: new THREE.MeshBasicMaterial({ map: desktop, toneMapped: false }),
     linoTexture: lino,
     rugTextures: rugs,
     allTextures: [
@@ -432,54 +502,17 @@ export async function loadOfficeMaterials(): Promise<OfficeMaterials> {
       whiteboardTexture,
       posterTexture,
       screenTexture,
+      desktop,
+      fabric,
       coffeeSignTexture,
       ...Object.values(rugs),
     ],
     allMaterials: [],
   };
 
-  materials.allMaterials = [
-    materials.carpetFloor,
-    materials.woodFloor,
-    materials.linoFloor,
-    materials.wall,
-    materials.wallWarm,
-    materials.trim,
-    materials.glass,
-    materials.frame,
-    materials.wood,
-    materials.woodLight,
-    materials.woodDark,
-    materials.receptionTop,
-    materials.metal,
-    materials.darkMetal,
-    materials.black,
-    materials.stage,
-    materials.paper,
-    materials.fabricGray,
-    materials.fabricTeal,
-    materials.fabricGreen,
-    materials.leather,
-    materials.plant,
-    materials.plantDark,
-    materials.pot,
-    materials.terracotta,
-    materials.screen,
-    materials.gold,
-    materials.white,
-    materials.red,
-    materials.blue,
-    materials.orange,
-    materials.mug,
-    materials.water,
-    materials.sky,
-    materials.sign,
-    materials.poster,
-    materials.whiteboard,
-    materials.clock,
-    materials.coffeeSign,
-    materials.screenTexture,
-  ];
+  materials.allMaterials = Object.values(materials).filter(
+    (value): value is THREE.Material => value instanceof THREE.Material,
+  );
 
   return materials;
 }

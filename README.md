@@ -17,8 +17,9 @@ day.
 
 ## What's in the vertical slice
 
-- **A walkable 3D office** — a 22 × 18 m bullpen plus Michael's office, the
-  conference room, and the break room. Every wall, desk, plant, and mug is
+- **A three-floor 3D office** — sales and reception on Floor 1, records,
+  shipping, and training on Floor 2, and Michael's office, the conference room,
+  and a staff lounge on Floor 3. Every wall, desk, plant, and mug is
   procedural low-poly geometry with generated carpet, wood, wall, and sky
   textures. Soft shadows, warm afternoon light, dust motes, and a cutaway south
   wall keep the stage readable.
@@ -114,6 +115,10 @@ There is no click-to-move. The local player is predicted immediately; remote
 players are interpolated. Movement is camera-relative, so "up" always walks
 away from the camera.
 
+Use the elevator on the east wall near reception to choose a floor. The employee directory
+shows which floor each coworker is on. Office chat reaches the whole building,
+and speech bubbles appear on the sender's floor.
+
 ---
 
 ## How a day works
@@ -130,6 +135,9 @@ away from the camera.
   office**, the **conference room**, and each NPC are interactable for flavor.
 - The room shares a **daily quota of 6 jobs**. Hitting it celebrates; the day
   still ends at five.
+- **Operations** offers three side jobs. Players can pull client files, restock
+  paper, and pack an order once per workday for extra commission. The copier
+  drives the shared quota.
 - At 5:00 PM the server freezes the clock, shows the **payday receipt**, and
   puts the room in a short payday pause. The top earner gets the Dundie. A new
   day starts automatically after ~19 seconds, resetting energy, commissions,
@@ -178,8 +186,10 @@ interaction stations, NPC anchors, spawn points, and the collision rectangles
 the server validates against. Coordinates are in meters, and the network's
 `y` axis is the 3D `z` depth axis.
 
-The 3D office is built once at mount and persists behind both screens. Lobby
-and game each drive the same camera rig instead of mounting a second renderer.
+The ground floor is built at mount and persists behind both screens. The same
+renderer builds upper floors on the first visit and shows the player's current
+floor. The server confirms elevator travel and applies that floor's collision
+and station rules.
 `buildOffice` turns the shared floor plan into low-poly meshes; `Avatar3D`
 builds characters from boxes with walk bob, idle sway, emotes, chat bubbles,
 and nameplates. The React HUD is separated from Three.js by a small typed event
@@ -219,8 +229,8 @@ rendered in code.
 
 ```bash
 npm run typecheck
-npm test          # 12 Vitest tests: collision, stations, doors, clock, money
-npm run test:e2e  # Playwright: clock in, chat, emotes
+npm test          # Vitest: floor collision, stations, doors, clock, money
+npm run test:e2e  # Playwright: clock in, chat, avatars, elevator and multiplayer
 ```
 
 The Playwright test starts (or reuses) `npm run dev` on port 5173. Install the

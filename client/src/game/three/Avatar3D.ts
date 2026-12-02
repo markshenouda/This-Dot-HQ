@@ -52,10 +52,14 @@ export interface AvatarOptions {
   isNpc?: boolean;
 }
 
-/**
- * A low-poly office coworker assembled from rounded primitives, with a
- * procedural walk cycle and floating name/chat/emote labels.
- */
+interface AvatarLimbs {
+  legL: THREE.Group;
+  legR: THREE.Group;
+  armL: THREE.Group;
+  armR: THREE.Group;
+}
+
+/** Owns the coworker's model, facing, and name/chat/emote labels. */
 export class Avatar3D {
   readonly root: THREE.Group;
   readonly body: THREE.Group;
@@ -64,12 +68,7 @@ export class Avatar3D {
   readonly isNpc: boolean;
 
   private readonly look: AvatarLook;
-  private readonly legL: THREE.Group;
-  private readonly legR: THREE.Group;
-  private readonly armL: THREE.Group;
-  private readonly armR: THREE.Group;
-  private readonly torso: THREE.Mesh;
-  private readonly skirt?: THREE.Mesh;
+  private readonly limbs: AvatarLimbs;
   private readonly nameEl: HTMLDivElement;
   private readonly bubbleEl: HTMLDivElement;
   private readonly bubbleObject: CSS2DObject;
@@ -77,7 +76,7 @@ export class Avatar3D {
 
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
-  private readonly bodyMaterials: THREE.MeshStandardMaterial[] = [];
+  private readonly bodyMaterials = new Set<THREE.MeshStandardMaterial>();
 
   private walkPhase = Math.random() * Math.PI * 2;
   private readonly phaseOffset = Math.random() * Math.PI * 2;
@@ -129,98 +128,7 @@ export class Avatar3D {
       this.root.add(ring);
     }
 
-    const skin = this.mat(options.look.skin, { roughness: 0.78 });
-    const hair = this.mat(options.look.hair, { roughness: 0.82 });
-    const shirt = this.mat(options.look.shirt, { roughness: 0.82 });
-    const jacket = options.look.jacket
-      ? this.mat(options.look.jacket, { roughness: 0.78 })
-      : shirt;
-    const pants = this.mat(options.look.pants, { roughness: 0.84 });
-    const accent = options.look.accent
-      ? this.mat(options.look.accent, { roughness: 0.7 })
-      : null;
-    const shoe = this.mat(options.look.shoes, { roughness: 0.5 });
-    const white = this.mat(0xf3ede0, { roughness: 0.7 });
-    const dark = this.mat(0x1b1714, { roughness: 0.6 });
-    const lip = this.mat(0x8a4a44, { roughness: 0.7 });
-
-    const widthScale =
-      options.look.build === "broad" ? 1.1 : options.look.build === "slim" ? 0.93 : 1;
-
-    // Hips / belt / skirt.
-    const hip = this.addRounded(this.body, 0.34 * widthScale, 0.18, 0.24, 0.05, pants, 0, 0.87, 0);
-    this.addBox(
-      this.body,
-      0.36 * widthScale,
-      0.045,
-      0.255,
-      options.look.skirt ? jacket : dark,
-      0,
-      0.925,
-      0,
-    );
-    this.addBox(this.body, 0.055, 0.035, 0.01, this.mat(0xd8b46a, { roughness: 0.3, metalness: 0.6 }), 0, 0.925, 0.132);
-
-    if (options.look.skirt) {
-      const skirtGeo = this.trackGeo(new THREE.CylinderGeometry(0.23, 0.37, 0.5, 16, 1, true));
-      this.skirt = new THREE.Mesh(skirtGeo, pants);
-      this.skirt.position.y = 0.68;
-      this.skirt.castShadow = true;
-      this.skirt.receiveShadow = true;
-      this.body.add(this.skirt);
-      this.bodyMaterials.push(pants);
-    }
-
-    // Legs.
-    const legMat = options.look.skirt ? skin : pants;
-    this.legL = this.makeLeg(-0.115 * widthScale, legMat, shoe, options.look.skirt ? skin : null);
-    this.legR = this.makeLeg(0.115 * widthScale, legMat, shoe, options.look.skirt ? skin : null);
-    this.body.add(this.legL, this.legR);
-
-    // Torso.
-    const torsoW = 0.46 * widthScale;
-    this.torso = this.addRounded(this.body, torsoW, 0.58, 0.27, 0.055, jacket, 0, 1.15, 0);
-    if (options.look.jacket) {
-      // Shirt opening and lapels.
-      this.addBox(this.body, 0.15 * widthScale, 0.34, 0.02, shirt, 0, 1.17, 0.14);
-      this.addBox(this.body, 0.06, 0.36, 0.015, jacket, -0.14 * widthScale, 1.19, 0.152, 0, 0, 0.12);
-      this.addBox(this.body, 0.06, 0.36, 0.015, jacket, 0.14 * widthScale, 1.19, 0.152, 0, 0, -0.12);
-    }
-    // Collar.
-    this.addBox(this.body, 0.21, 0.035, 0.02, white, 0, 1.43, 0.13);
-    if (accent) {
-      this.addBox(this.body, 0.052, 0.28, 0.015, accent, 0, 1.21, 0.155);
-      this.addBox(this.body, 0.06, 0.055, 0.02, accent, 0, 1.365, 0.155);
-    }
-
-    // Arms.
-    const armsMat =
-      options.look.shortSleeves
-        ? skin
-        : options.look.jacket
-          ? jacket
-          : shirt;
-    this.armL = this.makeArm(-0.27 * widthScale, armsMat, skin, options.look.shortSleeves === true);
-    this.armR = this.makeArm(0.27 * widthScale, armsMat, skin, options.look.shortSleeves === true);
-    this.body.add(this.armL, this.armR);
-    if (options.look.mug) {
-      const mug = this.addCylinder(this.armR, 0.055, 0.085, 0.115, this.mat(0xf1e8d6, { roughness: 0.4 }), 0, -0.63, 0.11);
-      this.addCylinder(this.armR, 0.024, 0.024, 0.075, white, 0.07, -0.62, 0.11, 0, 0, Math.PI / 2);
-      void mug;
-    }
-
-    // Neck and head.
-    this.addCylinder(this.body, 0.07, 0.085, 0.1, skin, 0, 1.46, 0);
-    const head = this.addSphere(this.body, 0.17, skin, 0, 1.6, 0);
-    head.scale.set(0.98, 1.05, 0.98);
-
-    this.buildFace(skin, hair, dark, white, lip);
-    this.buildHair(hair);
-
-    if (options.look.earrings) {
-      this.addSphere(this.body, 0.022, this.mat(0xd8b46a, { roughness: 0.3, metalness: 0.6 }), -0.165, 1.57, 0);
-      this.addSphere(this.body, 0.022, this.mat(0xd8b46a, { roughness: 0.3, metalness: 0.6 }), 0.165, 1.57, 0);
-    }
+    this.limbs = this.buildModel(options.look);
 
     // Labels.
     this.nameEl = document.createElement("div");
@@ -237,7 +145,7 @@ export class Avatar3D {
     this.bubbleObject.visible = false;
     this.root.add(this.bubbleObject);
 
-    this.root.traverse((child) => {
+    this.body.traverse((child) => {
       if (child instanceof THREE.Mesh) {
         child.castShadow = true;
         child.receiveShadow = true;
@@ -320,25 +228,28 @@ export class Avatar3D {
   tick(dt: number, time: number): void {
     this.currentAngle = dampAngle(this.currentAngle, this.targetAngle, 12, dt);
     this.body.rotation.y = this.currentAngle;
+    const { legL, legR, armL, armR } = this.limbs;
 
     if (this.moving) {
       this.walkPhase += dt * 8.6;
       const swing = Math.sin(this.walkPhase);
-      this.legL.rotation.x = swing * 0.5;
-      this.legR.rotation.x = -swing * 0.5;
-      this.armL.rotation.x = -swing * 0.42;
-      if (!this.look.mug) this.armR.rotation.x = swing * 0.42;
-      else this.armR.rotation.x = -0.28 + swing * 0.04;
+      legL.rotation.x = swing * 0.5;
+      legR.rotation.x = -swing * 0.5;
+      armL.rotation.x = -swing * 0.42;
+      if (!this.look.mug) armR.rotation.x = swing * 0.42;
+      else armR.rotation.x = -0.28 + swing * 0.04;
       this.body.position.y = Math.abs(Math.sin(this.walkPhase)) * 0.025;
       this.body.scale.set(1, 1, 1);
+      this.body.rotation.z = swing * 0.025;
     } else {
       const ease = Math.min(1, dt * 10);
-      this.legL.rotation.x += (0 - this.legL.rotation.x) * ease;
-      this.legR.rotation.x += (0 - this.legR.rotation.x) * ease;
-      this.armL.rotation.x += (0 - this.armL.rotation.x) * ease;
+      legL.rotation.x += (0 - legL.rotation.x) * ease;
+      legR.rotation.x += (0 - legR.rotation.x) * ease;
+      armL.rotation.x += (0 - armL.rotation.x) * ease;
       const targetArm = this.look.mug ? -0.28 : 0;
-      this.armR.rotation.x += (targetArm - this.armR.rotation.x) * ease;
+      armR.rotation.x += (targetArm - armR.rotation.x) * ease;
       this.body.position.y += (0 - this.body.position.y) * ease;
+      this.body.rotation.z *= 1 - ease;
       const breathe = 1 + Math.sin(time * 0.0016 + this.phaseOffset) * 0.004;
       this.body.scale.set(1, breathe, 1);
     }
@@ -360,91 +271,269 @@ export class Avatar3D {
     }
   }
 
+  private buildModel(look: AvatarLook): AvatarLimbs {
+    const skin = this.mat(look.skin, { roughness: 0.78 });
+    const hair = this.mat(look.hair, { roughness: 0.82 });
+    const shirt = this.mat(look.shirt, { roughness: 0.82 });
+    const jacket = look.jacket
+      ? this.mat(look.jacket, { roughness: 0.78 })
+      : shirt;
+    const pants = this.mat(look.pants, { roughness: 0.84 });
+    const accent = look.accent
+      ? this.mat(look.accent, { roughness: 0.7 })
+      : null;
+    const shoe = this.mat(look.shoes, { roughness: 0.5 });
+    const white = this.mat(0xf3ede0, { roughness: 0.7 });
+    const dark = this.mat(0x1b1714, { roughness: 0.6 });
+    const lip = this.mat(0x8a4a44, { roughness: 0.7 });
+
+    const widthScale =
+      look.build === "broad" ? 1.1 : look.build === "slim" ? 0.93 : 1;
+
+    const contrast = this.mat(
+      new THREE.Color(look.jacket ?? look.shirt).multiplyScalar(0.7).getHex(),
+      { roughness: 0.9 },
+    );
+    const brass = this.mat(0xd8b46a, { roughness: 0.34, metalness: 0.48 });
+    this.addRounded(this.body, 0.345 * widthScale, 0.18, 0.242, 0.047, pants, 0, 0.87, 0);
+    if (look.skirt) {
+      const skirtGeo = this.trackGeo(new THREE.CylinderGeometry(0.19, 0.251, 0.447, 18));
+      const skirt = new THREE.Mesh(skirtGeo, pants);
+      skirt.scale.z = 0.68;
+      skirt.position.y = 0.705;
+      this.body.add(skirt);
+      this.bodyMaterials.add(pants);
+    } else if (!look.crewneck) {
+      this.addRounded(this.body, 0.352 * widthScale, 0.031, 0.251, 0.009, dark, 0, 0.908, 0);
+      this.addBox(this.body, 0.043, 0.028, 0.009, brass, 0, 0.908, 0.13);
+    }
+
+    const legMat = look.skirt ? skin : pants;
+    const legL = this.makeLeg(-0.11 * widthScale, legMat, shoe, dark);
+    const legR = this.makeLeg(0.11 * widthScale, legMat, shoe, dark);
+    this.body.add(legL, legR);
+
+    // Shape the shoulders and waist of the jacket or shirt.
+    const torsoW = 0.475 * widthScale;
+    const torso = this.addRounded(this.body, torsoW, 0.555, 0.263, 0.079, jacket, 0, 1.16, 0);
+    const vertices = torso.geometry.getAttribute("position");
+    for (let i = 0; i < vertices.count; i += 1) {
+      const height = vertices.getY(i) / 0.2775;
+      vertices.setX(i, vertices.getX(i) * (0.94 + height * 0.12));
+      vertices.setZ(i, vertices.getZ(i) * (1 + height * 0.07));
+    }
+    if (!look.crewneck) {
+      this.addRounded(this.body, 0.009, 0.34, 0.012, 0.004, contrast, 0, 1.15, -0.129, 0.044);
+    }
+    this.addRounded(this.body, 0.31 * widthScale, 0.027, 0.022, 0.008, contrast, 0, 0.948, -0.112);
+
+    if (look.crewneck) {
+      const edge = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.078, 1.431, 0.058),
+        new THREE.Vector3(-0.056, 1.407, 0.111),
+        new THREE.Vector3(0, 1.395, 0.126),
+        new THREE.Vector3(0.056, 1.407, 0.111),
+        new THREE.Vector3(0.078, 1.431, 0.058),
+      ]);
+      this.body.add(new THREE.Mesh(this.trackGeo(new THREE.TubeGeometry(edge, 14, 0.008, 7)), contrast));
+    } else {
+      if (look.jacket) {
+        this.addRounded(this.body, 0.175 * widthScale, 0.365, 0.019, 0.008, shirt, 0, 1.213, 0.127);
+        for (const side of [-1, 1]) {
+          this.addRounded(this.body, 0.057, 0.268, 0.024, 0.009, contrast, side * 0.098 * widthScale, 1.245, 0.138, 0, 0, side * -0.26);
+          this.addRounded(this.body, 0.075, 0.014, 0.02, 0.006, contrast, side * 0.125 * widthScale, 1.054, 0.126);
+        }
+        for (const height of [1.011, 1.071, 1.131]) {
+          this.addCylinder(this.body, 0.009, 0.009, 0.007, dark, 0.025, height, 0.142, Math.PI / 2);
+        }
+      } else {
+        this.addBox(this.body, 0.021, 0.36, 0.005, contrast, 0, 1.15, 0.132);
+        this.addRounded(this.body, 0.079, 0.067, 0.012, 0.007, contrast, -0.128 * widthScale, 1.263, 0.132);
+        this.addBox(this.body, 0.012, 0.059, 0.008, dark, -0.147 * widthScale, 1.293, 0.143, 0, 0, 0.1);
+      }
+      for (const side of [-1, 1]) {
+        this.addRounded(this.body, 0.071, 0.074, 0.019, 0.008, look.jacket ? shirt : white, side * 0.053, 1.395, 0.139, 0, 0, side * 0.37);
+      }
+      if (accent) {
+        const tie = this.addRounded(this.body, 0.056, 0.224, 0.016, 0.007, accent, 0, 1.249, 0.151);
+        const points = tie.geometry.getAttribute("position");
+        for (let i = 0; i < points.count; i += 1) {
+          points.setX(i, points.getX(i) * (0.8 - points.getY(i) * 2.4));
+        }
+        this.addRounded(this.body, 0.045, 0.043, 0.019, 0.007, accent, 0, 1.368, 0.151, 0, 0, Math.PI / 4);
+      } else {
+        this.addRounded(this.body, 0.066, 0.035, 0.013, 0.005, brass, -0.136 * widthScale, 1.299, 0.146);
+      }
+    }
+
+    const armL = this.makeArm(-0.235 * widthScale, jacket, contrast, skin, look.shortSleeves === true);
+    const armR = this.makeArm(0.235 * widthScale, jacket, contrast, skin, look.shortSleeves === true);
+    this.body.add(armL, armR);
+    if (look.mug) {
+      const ceramic = this.mat(0xf1e8d6, { roughness: 0.4 });
+      this.addCylinder(armR, 0.049, 0.037, 0.096, ceramic, 0, -0.545, 0.115);
+      this.addCylinder(armR, 0.042, 0.042, 0.006, dark, 0, -0.495, 0.115);
+      const handle = new THREE.Mesh(this.trackGeo(new THREE.TorusGeometry(0.031, 0.009, 6, 12)), ceramic);
+      handle.position.set(0.049, -0.545, 0.115);
+      armR.add(handle);
+    }
+
+    this.addCylinder(this.body, 0.068, 0.083, 0.13, skin, 0, 1.467, 0);
+    const head = this.addSphere(this.body, 0.17, skin, 0, 1.611, 0);
+    head.scale.set(0.98, 1.11, 0.99);
+    const headVertices = head.geometry.getAttribute("position");
+    for (let i = 0; i < headVertices.count; i += 1) {
+      const height = headVertices.getY(i) / 0.17;
+      const jaw = THREE.MathUtils.smoothstep(height, -0.95, -0.13);
+      headVertices.setX(i, headVertices.getX(i) * (0.80 + 0.2 * jaw));
+      headVertices.setZ(i, headVertices.getZ(i) + 0.025 * (1 - jaw));
+    }
+    this.buildFace(skin, hair, dark, white, lip);
+    this.buildHair(hair);
+
+    if (look.earrings) {
+      for (const side of [-1, 1]) {
+        this.addSphere(this.body, 0.012, brass, side * 0.166, 1.567, 0.023);
+        const hoop = new THREE.Mesh(this.trackGeo(new THREE.TorusGeometry(0.025, 0.005, 5, 12)), brass);
+        hoop.position.set(side * 0.166, 1.544, 0.021);
+        this.body.add(hoop);
+      }
+    }
+
+    return { legL, legR, armL, armR };
+  }
+
   // -----------------------------------------------------------------------
   private buildFace(
     skin: THREE.MeshStandardMaterial,
-    _hair: THREE.MeshStandardMaterial,
+    hair: THREE.MeshStandardMaterial,
     dark: THREE.MeshStandardMaterial,
     white: THREE.MeshStandardMaterial,
     lip: THREE.MeshStandardMaterial,
   ): void {
+    const round = this.look.glasses === "round";
+    const frame = this.look.glasses ? this.mat(round ? 0x283838 : 0x302a24, { roughness: 0.43 }) : null;
     for (const side of [-1, 1]) {
-      // eye whites + pupils
-      this.addSphere(this.body, 0.031, white, side * 0.058, 1.625, 0.147).scale.set(1, 0.9, 0.65);
-      this.addSphere(this.body, 0.019, dark, side * 0.058, 1.625, 0.17);
-      this.addBox(this.body, 0.058, 0.009, 0.012, dark, side * 0.058, 1.675, 0.153, 0, 0, side * 0.08);
-      this.addSphere(this.body, 0.027, skin, side * 0.17, 1.59, -0.005);
-    }
-    // nose
-    this.addSphere(this.body, 0.024, skin, 0, 1.585, 0.175).scale.set(0.8, 0.9, 1.1);
-    // mouth
-    if (this.look.mustache) {
-      this.addBox(this.body, 0.105, 0.026, 0.026, dark, 0, 1.555, 0.165, 0.05);
-      this.addBox(this.body, 0.052, 0.01, 0.015, lip, 0, 1.522, 0.163);
-    } else {
-      this.addBox(this.body, 0.062, 0.013, 0.015, this.look.skirt ? lip : dark, 0, 1.542, 0.164);
-    }
-
-    if (this.look.glasses) {
-      const frame = this.mat(0x23211d, { roughness: 0.45, metalness: 0.25 });
-      for (const side of [-1, 1]) {
-        const torus = new THREE.Mesh(this.trackGeo(new THREE.TorusGeometry(0.043, 0.006, 5, 14)), frame);
-        torus.position.set(side * 0.058, 1.625, 0.177);
-        torus.scale.set(2.0, 1.35, 1);
-        this.body.add(torus);
-        this.bodyMaterials.push(frame);
-        this.addBox(this.body, 0.012, 0.012, 0.12, frame, side * 0.165, 1.63, 0.11);
+      const x = side * 0.061;
+      this.addSphere(this.body, 0.026, white, x, 1.629, 0.153).scale.set(1.04, 0.77, 0.59);
+      this.addSphere(this.body, 0.0155, dark, x, 1.629, 0.169).scale.set(0.91, 1, 0.59);
+      this.addSphere(this.body, 0.005, white, x - 0.005, 1.635, 0.177);
+      this.addRounded(this.body, 0.05, 0.011, 0.011, 0.004, hair, x, 1.671, 0.154, 0, side * 0.29, side * 0.12);
+      this.addSphere(this.body, 0.032, skin, side * 0.152, 1.597, 0.004).scale.set(0.83, 1.15, 0.77);
+      if (frame) {
+        const lens = new THREE.Mesh(this.trackGeo(new THREE.TorusGeometry(0.033, 0.0045, 6, 18)), frame);
+        lens.position.set(x, 1.629, 0.183);
+        lens.scale.set(1.25, round ? 1.09 : 0.82, 1);
+        lens.rotation.y = side * 0.1;
+        this.body.add(lens);
+        this.bodyMaterials.add(frame);
+        if (round) {
+          const temple = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(side * 0.103, 1.629, 0.180),
+            new THREE.Vector3(side * 0.142, 1.631, 0.138),
+            new THREE.Vector3(side * 0.165, 1.618, 0.035),
+          ]);
+          this.body.add(new THREE.Mesh(this.trackGeo(new THREE.TubeGeometry(temple, 7, 0.004, 6)), frame));
+        } else {
+          this.addBox(this.body, 0.009, 0.008, 0.139, frame, side * 0.124, 1.637, 0.108, 0, side * -0.37);
+        }
       }
-      this.addBox(this.body, 0.032, 0.008, 0.012, frame, 0, 1.633, 0.185);
+    }
+    if (frame) this.addRounded(this.body, 0.042, 0.008, 0.01, 0.003, frame, 0, 1.638, 0.184);
+
+    this.addSphere(this.body, 0.027, skin, 0, 1.593, 0.174).scale.set(0.77, 1.26, 0.85);
+    if (this.look.mustache) {
+      for (const side of [-1, 1]) {
+        this.addSphere(this.body, 0.029, hair, side * 0.024, 1.559, 0.171).scale.set(1.07, 0.44, 0.32);
+      }
+    }
+    if (this.look.smile) {
+      this.buildSmile(lip, white);
+    } else {
+      this.addRounded(this.body, 0.058, 0.009, 0.011, 0.004, lip, 0, 1.539, 0.164, 0, 0, 0.07);
+    }
+  }
+
+  private buildSmile(lip: THREE.MeshStandardMaterial, teeth: THREE.MeshStandardMaterial): void {
+    const mouth = new THREE.Shape();
+    mouth.moveTo(-0.047, 0.009);
+    mouth.quadraticCurveTo(-0.004, -0.006, 0.047, 0.009);
+    mouth.bezierCurveTo(0.030, -0.023, -0.032, -0.024, -0.047, 0.009);
+    const grin = new THREE.Shape();
+    grin.moveTo(-0.036, 0.004);
+    grin.quadraticCurveTo(-0.002, -0.006, 0.036, 0.004);
+    grin.bezierCurveTo(0.021, -0.015, -0.018, -0.015, -0.036, 0.004);
+    for (const [shape, material, z] of [[mouth, lip, 0.170], [grin, teeth, 0.172]] as const) {
+      const geometry = this.trackGeo(new THREE.ShapeGeometry(shape, 10));
+      const points = geometry.getAttribute("position");
+      for (let i = 0; i < points.count; i += 1) {
+        points.setZ(i, -3.3 * points.getX(i) ** 2);
+      }
+      geometry.computeVertexNormals();
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(0, 1.540, z);
+      this.body.add(mesh);
+      this.bodyMaterials.add(material);
     }
   }
 
   private buildHair(hair: THREE.MeshStandardMaterial): void {
     const style = this.look.hairStyle;
-    // A top cap and a back mass leave the face open.
-    const cap = this.addSphere(this.body, 0.185, hair, 0, 1.745, -0.012);
-    cap.scale.set(1.02, 0.52, 1.04);
-    this.addRounded(this.body, 0.3, 0.24, 0.19, 0.075, hair, 0, 1.61, -0.09);
+    const cap = this.addSphere(this.body, 0.184, hair, 0, 1.713, style === "quiff" ? -0.045 : -0.024);
+    cap.scale.set(0.97, 0.57, 1.02);
+    this.addSphere(this.body, 0.173, hair, 0, 1.638, -0.085).scale.set(1.01, 0.79, 0.72);
 
-    if (style === "short" || style === "side") {
-      this.addRounded(this.body, 0.3, 0.17, 0.2, 0.06, hair, 0, 1.62, -0.075);
-      if (style === "side") {
-        this.addSphere(this.body, 0.13, hair, -0.06, 1.72, 0.01).scale.set(1.1, 0.55, 1.2);
+    if (style === "quiff") {
+      const crest = this.addSphere(this.body, 0.11, hair, -0.027, 1.763, 0.041);
+      crest.scale.set(1.35, 0.66, 1.2);
+      crest.rotation.set(-0.18, -0.34, -0.18);
+      const highlight = this.mat(hair.color.clone().lerp(new THREE.Color(0x595160), 0.14).getHex(), {
+        roughness: 0.79,
+      });
+      for (const [x, y, z, radius] of [[-0.095, 1.771, 0.064, 0.069], [-0.047, 1.781, 0.072, 0.080], [0.015, 1.769, 0.063, 0.073]]) {
+        const lock = this.addSphere(this.body, radius, highlight, x, y, z);
+        lock.scale.set(0.77, 0.68, 1.15);
+        lock.rotation.set(-0.24, -0.52, -0.17);
       }
-    } else if (style === "curlyShort") {
-      const curls: Array<[number, number, number, number]> = [
-        [-0.12, 1.72, 0.03, 0.075],
-        [-0.06, 1.76, 0.06, 0.07],
-        [0.02, 1.77, 0.05, 0.075],
-        [0.1, 1.74, 0.02, 0.08],
-        [0.14, 1.68, -0.02, 0.075],
-        [-0.16, 1.66, -0.03, 0.08],
-        [-0.04, 1.72, -0.13, 0.085],
-        [0.08, 1.71, -0.12, 0.085],
-      ];
-      for (const [x, y, z, r] of curls) this.addSphere(this.body, r, hair, x, y, z);
-    } else if (style === "curlyLong" || style === "ponytail") {
-      this.addRounded(this.body, 0.3, 0.42, 0.17, 0.07, hair, 0, 1.45, -0.13);
-      const curls: Array<[number, number, number, number]> = [
-        [-0.13, 1.7, 0.01, 0.08],
-        [0.02, 1.76, 0.04, 0.085],
-        [0.14, 1.69, 0.0, 0.075],
-        [-0.16, 1.58, -0.1, 0.08],
-        [0.16, 1.52, -0.11, 0.085],
-        [-0.1, 1.44, -0.16, 0.09],
-        [0.1, 1.4, -0.17, 0.085],
-      ];
-      for (const [x, y, z, r] of curls) this.addSphere(this.body, r, hair, x, y, z);
-      if (style === "ponytail") {
-        this.addSphere(this.body, 0.085, hair, 0.02, 1.5, -0.26);
-        this.addSphere(this.body, 0.075, hair, 0.04, 1.36, -0.25);
-        this.addSphere(this.body, 0.06, hair, 0.06, 1.24, -0.22);
+      for (const side of [-1, 1]) {
+        const temple = this.addSphere(this.body, 0.061, hair, side * 0.138, 1.667, -0.036);
+        temple.scale.set(0.66, 1.19, 0.85);
       }
-    } else if (style === "wavy") {
-      this.addRounded(this.body, 0.31, 0.23, 0.2, 0.07, hair, 0, 1.65, -0.06);
-      this.addSphere(this.body, 0.1, hair, -0.13, 1.7, -0.02).scale.set(1, 0.8, 1.2);
-      this.addSphere(this.body, 0.09, hair, 0.14, 1.68, -0.03).scale.set(1, 0.75, 1.2);
-      this.addSphere(this.body, 0.09, hair, 0.1, 1.56, -0.15);
+    } else if (style === "short" || style === "side" || style === "wavy") {
+      const swept = style !== "short";
+      const locks = style === "wavy" ? 5 : 4;
+      for (let i = 0; i < locks; i += 1) {
+        const x = -0.11 + i * (0.22 / (locks - 1));
+        const lock = this.addSphere(this.body, style === "wavy" ? 0.078 : 0.071, hair,
+          x, 1.745 + Math.sin(i * 1.04) * 0.012, 0.048 + Math.sin(i * 0.91) * 0.028);
+        lock.scale.set(swept ? 0.91 : 0.76, 0.66, 1.27);
+        lock.rotation.set(-0.25, swept ? 0.56 : 0.16, 0.28);
+      }
+      for (const side of [-1, 1]) {
+        const temple = this.addSphere(this.body, 0.069, hair, side * 0.138, 1.668, -0.023);
+        temple.scale.set(0.63, 1.12, 0.74);
+      }
+    } else {
+      const long = style === "curlyLong";
+      for (let i = 0; i < 13; i += 1) {
+        const angle = i * (Math.PI * 2 / 13);
+        const lock = this.addSphere(this.body, 0.047 + (i % 3) * 0.009, hair,
+          Math.sin(angle) * 0.126, 1.735 + (i % 3) * 0.024, Math.cos(angle) * 0.115 - 0.016);
+        lock.scale.set(1.02, 0.87, 0.97);
+      }
+      if (long) {
+        for (const side of [-1, 1]) {
+          for (let i = 0; i < 5; i += 1) {
+            const lock = this.addSphere(this.body, 0.074, hair,
+              side * (0.115 + Math.sin(i * 1.9) * 0.019), 1.67 - i * 0.073, -0.109 - i * 0.011);
+            lock.scale.set(1, 1.16, 0.91);
+          }
+        }
+      } else if (style === "ponytail") {
+        this.addSphere(this.body, 0.065, hair, 0.025, 1.586, -0.181);
+        this.addSphere(this.body, 0.092, hair, 0.045, 1.464, -0.201).scale.set(0.74, 1.52, 0.82);
+        this.addSphere(this.body, 0.069, hair, 0.07, 1.35, -0.171).scale.set(0.66, 1.22, 0.79);
+      }
     }
   }
 
@@ -452,36 +541,40 @@ export class Avatar3D {
     x: number,
     legMaterial: THREE.MeshStandardMaterial,
     shoeMaterial: THREE.MeshStandardMaterial,
-    lowerSkin: THREE.MeshStandardMaterial | null,
+    soleMaterial: THREE.MeshStandardMaterial,
   ): THREE.Group {
     const leg = new THREE.Group();
-    leg.position.set(x, 0.84, 0);
-    const thigh = this.addRounded(leg, 0.16, 0.34, 0.17, 0.055, legMaterial, 0, -0.17, 0);
-    void thigh;
-    if (lowerSkin) {
-      this.addRounded(leg, 0.145, 0.28, 0.16, 0.05, lowerSkin, 0, -0.48, 0);
-    } else {
-      this.addRounded(leg, 0.15, 0.3, 0.165, 0.05, legMaterial, 0, -0.47, 0);
-    }
-    this.addRounded(leg, 0.17, 0.09, 0.29, 0.035, shoeMaterial, 0, -0.775, 0.055);
+    leg.position.set(x, 0.852, 0);
+    const skirt = this.look.skirt === true;
+    this.addRounded(leg, skirt ? 0.126 : 0.166, 0.395, 0.172, 0.055, legMaterial, 0, -0.182, 0);
+    this.addRounded(leg, skirt ? 0.11 : 0.143, 0.398, 0.143, 0.045, legMaterial, 0, -0.533, 0.009, -0.024);
+    this.addRounded(leg, 0.162, 0.086, 0.254, 0.028, shoeMaterial, 0, -0.781, 0.047);
+    this.addRounded(leg, 0.164, 0.024, 0.259, 0.008, soleMaterial, 0, -0.833, 0.047);
+    if (skirt) this.addRounded(leg, 0.125, 0.025, 0.173, 0.009, shoeMaterial, 0, -0.74, 0.018);
     return leg;
   }
 
   private makeArm(
     x: number,
     sleeve: THREE.MeshStandardMaterial,
+    cuff: THREE.MeshStandardMaterial,
     skin: THREE.MeshStandardMaterial,
     shortSleeves: boolean,
   ): THREE.Group {
     const arm = new THREE.Group();
-    arm.position.set(x, 1.38, 0);
+    arm.position.set(x, 1.371, 0);
+    const side = Math.sign(x);
+    arm.rotation.z = side * 0.105;
     if (shortSleeves) {
-      this.addRounded(arm, 0.17, 0.18, 0.18, 0.055, sleeve, 0, -0.08, 0);
-      this.addRounded(arm, 0.135, 0.36, 0.145, 0.05, skin, 0, -0.3, 0);
+      this.addRounded(arm, 0.154, 0.22, 0.169, 0.049, sleeve, side * 0.027, -0.107, 0);
+      this.addRounded(arm, 0.122, 0.33, 0.13, 0.048, skin, side * 0.045, -0.336, 0);
     } else {
-      this.addRounded(arm, 0.15, 0.5, 0.16, 0.055, sleeve, 0, -0.26, 0);
-      this.addSphere(arm, 0.075, skin, 0, -0.53, 0);
+      this.addRounded(arm, 0.155, 0.272, 0.162, 0.051, sleeve, side * 0.026, -0.12, 0);
+      this.addRounded(arm, 0.13, 0.263, 0.14, 0.038, sleeve, side * 0.039, -0.337, 0.015, -0.07);
+      this.addRounded(arm, 0.127, 0.038, 0.138, 0.012, cuff, side * 0.04, -0.455, 0.021);
     }
+    this.addRounded(arm, 0.105, 0.115, 0.102, 0.036, skin, side * 0.043, -0.511, 0.029);
+    this.addSphere(arm, 0.028, skin, side * 0.003, -0.502, 0.059).scale.set(0.86, 1.18, 0.82);
     return arm;
   }
 
@@ -504,7 +597,7 @@ export class Avatar3D {
     mesh.position.set(x, y, z);
     mesh.rotation.set(rx, ry, rz);
     parent.add(mesh);
-    this.bodyMaterials.push(material);
+    this.bodyMaterials.add(material);
     return mesh;
   }
 
@@ -526,7 +619,7 @@ export class Avatar3D {
     mesh.position.set(x, y, z);
     mesh.rotation.set(rx, ry, rz);
     parent.add(mesh);
-    this.bodyMaterials.push(material);
+    this.bodyMaterials.add(material);
     return mesh;
   }
 
@@ -542,7 +635,7 @@ export class Avatar3D {
     const mesh = new THREE.Mesh(geo, material);
     mesh.position.set(x, y, z);
     parent.add(mesh);
-    this.bodyMaterials.push(material);
+    this.bodyMaterials.add(material);
     return mesh;
   }
 
@@ -564,7 +657,7 @@ export class Avatar3D {
     mesh.position.set(x, y, z);
     mesh.rotation.set(rx, ry, rz);
     parent.add(mesh);
-    this.bodyMaterials.push(material);
+    this.bodyMaterials.add(material);
     return mesh;
   }
 

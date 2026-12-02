@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { inputState } from "../game/input";
 import { useGame } from "../store";
+import { PROMPT_ICONS } from "./icons";
 
 const MAX_OFFSET = 42;
 
@@ -9,12 +10,13 @@ export function Joystick() {
   const typing = useGame((state) => state.typing);
   const payday = useGame((state) => state.payday);
   const inviteOpen = useGame((state) => state.inviteOpen);
+  const elevatorOpen = useGame((state) => state.elevatorOpen);
   const emoteWheel = useGame((state) => state.emoteWheel);
   const rosterOpen = useGame((state) => state.rosterOpen);
   const chatOpen = useGame((state) => state.chatOpen);
   const working = useGame((state) => state.working);
   const blocked = Boolean(
-    typing || payday || inviteOpen || emoteWheel || rosterOpen || chatOpen || working,
+    typing || payday || inviteOpen || elevatorOpen || emoteWheel || rosterOpen || chatOpen || working,
   );
   const hidden = Boolean(chatOpen || working);
 
@@ -97,22 +99,13 @@ export function Joystick() {
   );
 }
 
-const PROMPT_ICONS: Record<string, string> = {
-  copier: "🖨️",
-  coffee: "☕",
-  water: "💧",
-  reception: "☎️",
-  talk: "💬",
-  dundie: "🏆",
-  jello: "🍮",
-};
-
 export function TouchControls() {
   const touch = useGame((state) => state.touchMode);
   const prompt = useGame((state) => state.prompt);
   const working = useGame((state) => state.working);
   const payday = useGame((state) => state.payday);
   const inviteOpen = useGame((state) => state.inviteOpen);
+  const elevatorOpen = useGame((state) => state.elevatorOpen);
   const emoteWheel = useGame((state) => state.emoteWheel);
   const typing = useGame((state) => state.typing);
   const chatOpen = useGame((state) => state.chatOpen);
@@ -121,7 +114,7 @@ export function TouchControls() {
   const interact = useGame((state) => state.interact);
 
   if (!touch) return null;
-  const blocked = Boolean(payday || inviteOpen || emoteWheel || typing || chatOpen || working);
+  const blocked = Boolean(payday || inviteOpen || elevatorOpen || emoteWheel || typing || chatOpen || working);
   const hidden = Boolean(chatOpen || working);
   const actionDisabled = !prompt || Boolean(working) || blocked;
 

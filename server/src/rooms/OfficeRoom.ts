@@ -11,6 +11,7 @@ import {
   DAY_START_MINUTES,
   EMOTE_MS,
   EMOTES,
+  GROUND_FLOOR,
   MAX_ENERGY,
   MAX_NET_SPEED,
   MAX_PLAYERS,
@@ -21,20 +22,16 @@ import {
   TASK_ENERGY_COST,
   TASK_REWARD,
   DIRECTIONS,
+  isFloorId,
   isPreset,
   type Direction,
   type EmoteId,
 } from "../../../shared/constants";
-import {
-  SPAWNS,
-  STATIONS,
-  isWalkable,
-  distance,
-  stationById,
-} from "../../../shared/world";
+import { ELEVATOR, SPAWNS, isWalkable, distance, stationById, type StationDef } from "../../../shared/world";
 import type {
   ChatPayload,
   ChatMessage,
+  ElevatorPayload,
   EmotePayload,
   InteractPayload,
   MovePayload,
@@ -98,6 +95,7 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
   private lastEmoteAt = new Map<string, number>();
   private lastCoffeeAt = new Map<string, number>();
   private lastMove = new Map<string, { x: number; y: number; at: number }>();
+  private completedJobs = new Map<string, Set<string>>();
 
   onCreate(options: { private?: boolean } = {}) {
     this.isPrivate = options.private === true;
@@ -120,6 +118,7 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
     this.onMessage<InteractPayload>("interact", (client, payload) =>
       this.handleInteract(client, payload),
     );
+    this.onMessage<ElevatorPayload>("elevator", (client, payload) => this.handleElevator(client, payload));
     this.onMessage<TaskCompletePayload>("task:complete", (client) =>
       this.handleTaskComplete(client),
     );
@@ -142,6 +141,7 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
     const player = new PlayerState();
     player.name = this.uniqueName(cleanName(options.name));
     player.preset = isPreset(options.preset) ? options.preset : "manager";
+    player.floor = GROUND_FLOOR;
     player.connected = true;
     player.energy = START_ENERGY;
     player.earned = 0;
@@ -209,6 +209,7 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
     this.lastChatAt.delete(sessionId);
     this.lastCoffeeAt.delete(sessionId);
     this.lastEmoteAt.delete(sessionId);
+    this.completedJobs.delete(sessionId);
     this.systemChat(`${player.name} clocked out.`);
   }
 
@@ -238,7 +239,7 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
       if (!claimer) {
         this.cancelTask("The copier was abandoned.");
       } else {
-        const near =
+        const near = claimer.floor === GROUND_FLOOR &&
           distance(claimer.x, claimer.y, COPY_STATION.x, COPY_STATION.z) <=
           COPY_STATION.radius + 1.2;
         if (!near) {
@@ -257,6 +258,8 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
     if (!player || !player.connected) return;
     if (
       !payload ||
+      !isFloorId(payload.floor) ||
+      payload.floor !== player.floor ||
       !Number.isFinite(payload.x) ||
       !Number.isFinite(payload.y) ||
       !isDirection(payload.dir)
@@ -274,8 +277,8 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
     const moved = distance(prev.x, prev.y, payload.x, payload.y);
     const allowed = MAX_NET_SPEED * Math.min(dtSeconds, 0.5) + 0.75;
 
-    if (moved > allowed || !isWalkable(payload.x, payload.y, PLAYER_RADIUS)) {
-      client.send("correction", { x: player.x, y: player.y });
+    if (moved > allowed || !isWalkable(payload.x, payload.y, PLAYER_RADIUS, payload.floor)) {
+      client.send("correction", { floor: payload.floor, x: player.x, y: player.y });
       this.lastMove.set(client.sessionId, { x: player.x, y: player.y, at: now });
       return;
     }
@@ -319,13 +322,58 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
 
   private handleInteract(client: Client, payload: InteractPayload) {
     const player = this.state.players.get(client.sessionId);
-    if (!player || !payload || typeof payload.stationId !== "string") return;
+    if (!player?.connected || !isFloorId(player.floor) || typeof payload?.stationId !== "string") return;
+    const station = stationById(payload.stationId, player.floor);
+    if (!station?.network) return;
 
-    if (payload.stationId === "copier") {
+    if (station.id === "copier") {
       this.handleCopierInteract(client, player);
-    } else if (payload.stationId === "coffee") {
+    } else if (station.id === "coffee") {
       this.handleCoffee(client, player);
+    } else {
+      this.handleOperationsJob(client, player, station);
     }
+  }
+
+  private handleElevator(client: Client, payload: ElevatorPayload) {
+    const player = this.state.players.get(client.sessionId);
+    if (!player?.connected || !isFloorId(payload?.from) || !isFloorId(payload.to)) return;
+    if (player.floor !== payload.from || payload.from === payload.to) return;
+    const station = stationById("elevator", player.floor);
+    if (!station || distance(player.x, player.y, station.x, station.z) > station.radius + 0.4) {
+      this.toast(client, "Step closer to the elevator.", "warn");
+      return;
+    }
+    if (this.state.phase !== "work" || player.taskId) {
+      this.toast(client, "Finish up here before changing floors.", "warn");
+      return;
+    }
+    if (!isWalkable(ELEVATOR.landingX, ELEVATOR.z, PLAYER_RADIUS, payload.to)) return;
+
+    player.floor = payload.to;
+    player.x = ELEVATOR.landingX;
+    player.y = ELEVATOR.z;
+    player.dir = "left";
+    player.moving = false;
+    this.lastMove.set(client.sessionId, { x: player.x, y: player.y, at: Date.now() });
+  }
+
+  private handleOperationsJob(client: Client, player: PlayerStateInstance, station: StationDef) {
+    if (!station.job || this.state.phase !== "work") return;
+    if (distance(player.x, player.y, station.x, station.z) > station.radius + 0.4) {
+      this.toast(client, "Get a little closer to the work station.", "warn");
+      return;
+    }
+    const completed = this.completedJobs.get(client.sessionId) ?? new Set<string>();
+    if (completed.has(station.id)) {
+      this.toast(client, "You already finished this job today.");
+      return;
+    }
+    completed.add(station.id);
+    this.completedJobs.set(client.sessionId, completed);
+    player.earned += station.job.reward;
+    player.tasksDone += 1;
+    this.toast(client, `${station.job.completed} +$${station.job.reward} commission.`, "success");
   }
 
   private handleCopierInteract(client: Client, player: PlayerStateInstance) {
@@ -379,7 +427,7 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
       endsAt: now + TASK_DURATION_MS,
       duration: TASK_DURATION_MS,
     });
-    this.broadcast("fx", { kind: "fix", x: COPY_STATION.x, y: COPY_STATION.z });
+    this.broadcast("fx", { kind: "fix", floor: GROUND_FLOOR, x: COPY_STATION.x, y: COPY_STATION.z });
   }
 
   private handleCoffee(client: Client, player: PlayerStateInstance) {
@@ -403,14 +451,14 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
     player.energy = Math.min(MAX_ENERGY, player.energy + COFFEE_ENERGY);
     this.lastCoffeeAt.set(client.sessionId, now);
     client.send("toast", { text: `+${gained} energy.`, tone: "success" });
-    this.broadcast("fx", { kind: "coffee", x: COFFEE_STATION.x, y: COFFEE_STATION.z, playerId: client.sessionId });
+    this.broadcast("fx", { kind: "coffee", floor: GROUND_FLOOR, x: COFFEE_STATION.x, y: COFFEE_STATION.z, playerId: client.sessionId });
     this.systemChat(`${player.name} grabbed a coffee.`);
   }
 
   private handleTaskComplete(client: Client) {
     const player = this.state.players.get(client.sessionId);
     const task = this.state.task;
-    if (!player) return;
+    if (!player || player.floor !== GROUND_FLOOR) return;
     if (this.state.phase !== "work") return;
     if (task.status !== "active") return;
     if (task.claimedBy !== client.sessionId) {
@@ -452,7 +500,7 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
       quota: this.state.quota,
       quotaGoal: this.state.quotaGoal,
     });
-    this.broadcast("fx", { kind: "confetti", x: COPY_STATION.x, y: COPY_STATION.z });
+    this.broadcast("fx", { kind: "confetti", floor: GROUND_FLOOR, x: COPY_STATION.x, y: COPY_STATION.z });
     this.systemChat(
       `${player.name} cleared the copier jam. +$${reward}. Quota ${this.state.quota}/${this.state.quotaGoal}.`,
     );
@@ -528,6 +576,7 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
     this.state.minutes = DAY_START_MINUTES;
     this.state.quota = 0;
     this.state.phase = "work";
+    this.completedJobs.clear();
     for (const player of this.state.players.values()) {
       player.energy = START_ENERGY;
       player.earned = 0;

@@ -157,3 +157,17 @@ export function DoorIcon({ size = 20, className }: IconProps) {
     </svg>
   );
 }
+
+export const PROMPT_ICONS: Record<string, string> = {
+  copier: "🖨️",
+  coffee: "☕",
+  water: "💧",
+  reception: "☎️",
+  talk: "💬",
+  dundie: "🏆",
+  jello: "🍮",
+  elevator: "🛗",
+  archive: "📁",
+  paper: "📄",
+  shipping: "📦",
+};

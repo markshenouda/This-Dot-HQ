@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { OFFICE_FLOOR_IDS } from "../shared/constants";
 import {
+  ELEVATOR,
   OFFICE,
+  OFFICE_LEVELS,
   SPAWNS,
-  STATIONS,
   TALK_RADIUS,
   cameraWallRuns,
   isWalkable,
@@ -10,7 +12,6 @@ import {
   nearestStation,
   slideMove,
   wallSegments,
-  WALLS,
 } from "../shared/world";
 
 describe("office collision", () => {
@@ -21,8 +22,24 @@ describe("office collision", () => {
   });
 
   it("keeps every station reachable", () => {
-    for (const station of STATIONS) {
-      expect(isWalkable(station.x, station.z), `station ${station.id}`).toBe(true);
+    for (const floor of OFFICE_FLOOR_IDS) {
+      for (const station of OFFICE_LEVELS[floor].stations) {
+        expect(isWalkable(station.x, station.z, undefined, floor), `floor ${floor} station ${station.id}`).toBe(true);
+      }
+    }
+  });
+
+  it("keeps a walkable elevator landing inside the east wall on each floor", () => {
+    for (const floor of OFFICE_FLOOR_IDS) {
+      const wall = OFFICE_LEVELS[floor].walls.find((candidate) => candidate.id === "outer-east");
+      const elevator = OFFICE_LEVELS[floor].props.find((prop) => prop.kind === "elevator")!;
+      expect(wall?.doors?.some(([start, end]) => start < elevator.z && elevator.z < end)).toBe(true);
+      expect(elevator.x - elevator.d! / 2).toBeLessThan(wall!.at);
+      expect(elevator.rotation).toBe(-Math.PI / 2);
+      expect(isWalkable(OFFICE.maxX - 0.03, ELEVATOR.z, undefined, floor)).toBe(false);
+      expect(isWalkable(ELEVATOR.landingX, ELEVATOR.z, undefined, floor)).toBe(true);
+      expect(nearestStation(ELEVATOR.landingX, ELEVATOR.z, floor)?.station.id).toBe("elevator");
+      expect(isWalkable(5.45, 4.85, undefined, floor)).toBe(true);
     }
   });
 
@@ -40,9 +57,19 @@ describe("office collision", () => {
     expect(isWalkable(0, 4.4)).toBe(true);
     expect(isWalkable(5, 2.1)).toBe(true);
     expect(isWalkable(-9, 1.8)).toBe(true);
-    expect(isWalkable(-7.8, -4.2)).toBe(true);
+    expect(isWalkable(-7.8, -4.2, undefined, 3)).toBe(true);
     expect(isWalkable(0, -3.6)).toBe(true);
     expect(isWalkable(8, -4.2)).toBe(true);
+  });
+
+  it("applies only the active floor’s walls and stations", () => {
+    expect(isWalkable(0, -2.9)).toBe(true);
+    expect(isWalkable(0, -2.9, undefined, 3)).toBe(false);
+    expect(isWalkable(-7.35, -2.65, undefined, 2)).toBe(true);
+    expect(isWalkable(-9.1, -2.65, undefined, 2)).toBe(false);
+    expect(isWalkable(8.05, -2.8, undefined, 2)).toBe(true);
+    expect(nearestStation(8.8, 0.7, 3)).toBeNull();
+    expect(nearestStation(8.5, 2.55, 2)?.station.id).toBe("shipping");
   });
 
   it("slides along a blocked axis instead of stopping dead", () => {
@@ -55,7 +82,7 @@ describe("office collision", () => {
 
 describe("office shell", () => {
   it("cuts doors out of the wall runs", () => {
-    const glass = WALLS.find((wall) => wall.id === "conference-south");
+    const glass = OFFICE_LEVELS[3].walls.find((wall) => wall.id === "conference-south");
     expect(glass).toBeDefined();
     expect(wallSegments(glass!).map((segment) => [segment.start, segment.end])).toEqual([
       [-3.8, 1.2],
@@ -79,7 +106,8 @@ describe("interactions", () => {
 
   it("finds Pam and Michael when close", () => {
     expect(nearestNpc(1.5, 5.4)?.npc.id).toBe("pam");
-    expect(nearestNpc(-8, -7)?.npc.id).toBe("michael");
+    expect(nearestNpc(-8, -7)).toBeNull();
+    expect(nearestNpc(-8, -7, 3)?.npc.id).toBe("michael");
     expect(nearestNpc(100, 100)).toBeNull();
     expect(TALK_RADIUS).toBeGreaterThan(0);
   });

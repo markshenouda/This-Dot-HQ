@@ -3,6 +3,7 @@ import type {
   ChatMessage,
   CorrectionPayload,
   DayStartPayload,
+  ElevatorPayload,
   EmoteEventPayload,
   FxPayload,
   JoinOptions,
@@ -16,7 +17,7 @@ import type {
   ToastPayload,
   WelcomePayload,
 } from "@shared/protocol";
-import type { Direction, EmoteId, PresetId } from "@shared/constants";
+import { GROUND_FLOOR, isFloorId, type Direction, type EmoteId, type PresetId } from "@shared/constants";
 import { bus } from "./bus";
 
 type JoinMode = "public" | "private" | "code";
@@ -32,6 +33,7 @@ function mapState(state: any): OfficeView {
       id,
       name: player.name ?? "Coworker",
       preset: (player.preset ?? "manager") as PresetId,
+      floor: isFloorId(player.floor) ? player.floor : GROUND_FLOOR,
       x: Number(player.x) || 0,
       y: Number(player.y) || 0,
       dir: (player.dir ?? "down") as Direction,
@@ -209,6 +211,10 @@ class NetClient {
 
   interact(stationId: string): void {
     this.room?.send("interact", { stationId });
+  }
+
+  takeElevator(payload: ElevatorPayload): void {
+    this.room?.send("elevator", payload);
   }
 
   completeTask(taskId: string): void {

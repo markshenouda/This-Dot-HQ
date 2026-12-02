@@ -6,7 +6,7 @@ import type {
   PlayerView,
   ToastTone,
 } from "@shared/protocol";
-import type { PresetId } from "@shared/constants";
+import type { FloorId, PresetId } from "@shared/constants";
 import { bus } from "./game/bus";
 import { inputState } from "./game/input";
 import { net, type JoinMode } from "./game/net";
@@ -52,6 +52,7 @@ interface GameState {
   emoteWheel: boolean;
   inviteOpen: boolean;
   rosterOpen: boolean;
+  elevatorOpen: boolean;
   typing: boolean;
   touchMode: boolean;
   chatOpen: boolean;
@@ -68,6 +69,8 @@ interface GameState {
   toggleEmoteWheel: (open?: boolean) => void;
   toggleInvite: (open?: boolean) => void;
   toggleRoster: (open?: boolean) => void;
+  setElevatorOpen: (open: boolean) => void;
+  takeElevator: (floor: FloorId) => void;
   dismissPayday: () => void;
   addToast: (text: string, tone?: ToastTone) => void;
   dismissError: () => void;
@@ -120,6 +123,7 @@ export const useGame = create<GameState>((set, get) => ({
   emoteWheel: false,
   inviteOpen: false,
   rosterOpen: false,
+  elevatorOpen: false,
   typing: false,
   touchMode: initialTouch,
   chatOpen: !initialTouch,
@@ -151,6 +155,7 @@ export const useGame = create<GameState>((set, get) => ({
         emoteWheel: false,
         inviteOpen: false,
         rosterOpen: false,
+        elevatorOpen: false,
         chatOpen: !get().touchMode,
       });
     } catch (error) {
@@ -181,6 +186,7 @@ export const useGame = create<GameState>((set, get) => ({
       emoteWheel: false,
       inviteOpen: false,
       rosterOpen: false,
+      elevatorOpen: false,
       chatOpen: !get().touchMode,
       typing: false,
     });
@@ -221,6 +227,13 @@ export const useGame = create<GameState>((set, get) => ({
   toggleEmoteWheel: (open) => set((state) => ({ emoteWheel: open ?? !state.emoteWheel })),
   toggleInvite: (open) => set((state) => ({ inviteOpen: open ?? !state.inviteOpen })),
   toggleRoster: (open) => set((state) => ({ rosterOpen: open ?? !state.rosterOpen })),
+  setElevatorOpen: (open) => set({ elevatorOpen: open, prompt: null }),
+  takeElevator: (floor) => {
+    if (!get().elevatorOpen) return;
+    const self = net.latest?.players.find((player) => player.id === net.selfId);
+    set({ elevatorOpen: false, prompt: null });
+    if (self && self.floor !== floor) net.takeElevator({ from: self.floor, to: floor });
+  },
   dismissPayday: () => set({ payday: null }),
 
   addToast: (text, tone = "info") => {
@@ -346,7 +359,7 @@ bus.on("taskCancelled", (payload) => {
 });
 
 bus.on("payday", (payload) => {
-  useGame.setState({ payday: payload, working: null, emoteWheel: false });
+  useGame.setState({ payday: payload, working: null, emoteWheel: false, elevatorOpen: false });
 });
 
 bus.on("dayStart", (payload) => {
@@ -373,6 +386,7 @@ bus.on("left", () => {
     emoteWheel: false,
     inviteOpen: false,
     rosterOpen: false,
+    elevatorOpen: false,
     chatOpen: !useGame.getState().touchMode,
     error: "The office line went dead. Clock back in when you're ready.",
   });
