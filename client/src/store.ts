@@ -1,14 +1,18 @@
 import { create } from "zustand";
 import type {
-  ChatMessage,
+  JoinOptions,
   OfficeView,
-  PaydaySummary,
   PlayerView,
   ToastTone,
 } from "@shared/protocol";
-import type { FloorId, PresetId } from "@shared/constants";
+import type { FloorId } from "@shared/constants";
+import { BASKETBALL } from "@shared/basketball";
+import { isSoloGame, SOLO_GAMES, type SoloGameId } from "@shared/soloGames";
+import type { OffsiteView } from "@shared/offsite";
 import { bus } from "./game/bus";
-import { inputState } from "./game/input";
+import type { BasketballRound } from "./game/three/BasketballGame";
+import type { GolfRound } from "./game/three/GolfGame";
+import type { StationRound } from "./game/three/activities/StationActivity";
 import { net, type JoinMode } from "./game/net";
 
 export interface ToastItem {
@@ -24,16 +28,8 @@ export interface Prompt {
   icon: string;
 }
 
-export interface WorkingState {
-  taskId: string;
-  byId: string;
-  byName: string;
-  endsAt: number;
-  duration: number;
-  receivedAt: number;
-}
-
 type Screen = "lobby" | "game";
+type WorldPanel = "whiteboard" | "dots" | "computer" | "offsite" | "swag-store" | "menu" | "basketball" | SoloGameId;
 
 interface GameState {
   screen: Screen;
@@ -42,36 +38,34 @@ interface GameState {
   gameReady: boolean;
   roomId: string | null;
   isPrivate: boolean;
+  isOffsite: boolean;
+  offsite: OffsiteView | null;
   selfId: string | null;
   view: OfficeView | null;
-  chat: ChatMessage[];
   toasts: ToastItem[];
   prompt: Prompt | null;
-  working: WorkingState | null;
-  payday: PaydaySummary | null;
   emoteWheel: boolean;
   inviteOpen: boolean;
   rosterOpen: boolean;
   elevatorOpen: boolean;
-  typing: boolean;
+  worldPanel: WorldPanel | null;
+  basketballRound: BasketballRound | null;
+  golfRound: GolfRound | null;
+  stationRound: StationRound | null;
+  computerViewReady: boolean;
   touchMode: boolean;
-  chatOpen: boolean;
-  joiningMode: JoinMode;
-  setJoiningMode: (mode: JoinMode) => void;
-  setChatOpen: (open: boolean) => void;
-  join: (mode: JoinMode, name: string, preset: PresetId, code?: string) => Promise<void>;
+  join: (mode: JoinMode, options: JoinOptions, code?: string) => Promise<void>;
   leave: () => Promise<void>;
-  sendChat: (text: string) => void;
   sendEmote: (emote: Parameters<typeof net.sendEmote>[0]) => void;
   interact: () => void;
+  standUp: () => void;
   setPrompt: (prompt: Prompt | null) => void;
-  setTyping: (typing: boolean) => void;
   toggleEmoteWheel: (open?: boolean) => void;
   toggleInvite: (open?: boolean) => void;
   toggleRoster: (open?: boolean) => void;
   setElevatorOpen: (open: boolean) => void;
+  setWorldPanel: (panel: WorldPanel | null) => void;
   takeElevator: (floor: FloorId) => void;
-  dismissPayday: () => void;
   addToast: (text: string, tone?: ToastTone) => void;
   dismissError: () => void;
 }
@@ -97,9 +91,9 @@ function friendlyError(error: unknown): string {
     return "Can't reach the office server. Is it running on port 2567?";
   }
   if (/invalid|options/i.test(message)) {
-    return "That join request was rejected. Double-check your name and role.";
+    return "That join request was rejected. Double-check your name and invite code.";
   }
-  return "Could not clock in. Please try again.";
+  return "Could not join the office. Please try again.";
 }
 
 const initialTouch =
@@ -113,34 +107,34 @@ export const useGame = create<GameState>((set, get) => ({
   gameReady: false,
   roomId: null,
   isPrivate: false,
+  isOffsite: false,
+  offsite: null,
   selfId: null,
   view: null,
-  chat: [],
   toasts: [],
   prompt: null,
-  working: null,
-  payday: null,
   emoteWheel: false,
   inviteOpen: false,
   rosterOpen: false,
   elevatorOpen: false,
-  typing: false,
+  worldPanel: null,
+  basketballRound: null,
+  golfRound: null,
+  stationRound: null,
+  computerViewReady: false,
   touchMode: initialTouch,
-  chatOpen: !initialTouch,
-  joiningMode: "public",
 
-  setJoiningMode: (mode) => set({ joiningMode: mode }),
-  setChatOpen: (open) => set({ chatOpen: open }),
-
-  join: async (mode, name, preset, code) => {
+  join: async (mode, options, code) => {
     if (get().connecting) return;
     resetSnapshotBuffer();
-    set({ connecting: true, error: null, joiningMode: mode, chat: [] });
+    set({ connecting: true, error: null, offsite: null });
     try {
-      const result = await net.connect(mode, { name, preset }, code);
+      const result = await net.connect(mode, options, code);
       const url = new URL(window.location.href);
       if (mode === "public") url.searchParams.delete("room");
       else url.searchParams.set("room", result.roomId);
+      if (result.isOffsite) url.searchParams.set("offsite", "1");
+      else url.searchParams.delete("offsite");
       window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
 
       set({
@@ -148,15 +142,14 @@ export const useGame = create<GameState>((set, get) => ({
         connecting: false,
         roomId: result.roomId,
         isPrivate: result.isPrivate,
+        isOffsite: result.isOffsite,
         selfId: net.selfId,
-        payday: null,
-        working: null,
         prompt: null,
         emoteWheel: false,
         inviteOpen: false,
         rosterOpen: false,
         elevatorOpen: false,
-        chatOpen: !get().touchMode,
+        worldPanel: null,
       });
     } catch (error) {
       console.error("[join]", error);
@@ -167,35 +160,27 @@ export const useGame = create<GameState>((set, get) => ({
   leave: async () => {
     await net.leave();
     resetSnapshotBuffer();
-    inputState.typing = false;
     const url = new URL(window.location.href);
     url.searchParams.delete("room");
+    url.searchParams.delete("offsite");
     window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
     set({
       screen: "lobby",
       connecting: false,
       roomId: null,
       isPrivate: false,
+      isOffsite: false,
+      offsite: null,
       selfId: null,
       view: null,
-      chat: [],
       toasts: [],
       prompt: null,
-      working: null,
-      payday: null,
       emoteWheel: false,
       inviteOpen: false,
       rosterOpen: false,
       elevatorOpen: false,
-      chatOpen: !get().touchMode,
-      typing: false,
+      worldPanel: null,
     });
-  },
-
-  sendChat: (text) => {
-    const trimmed = text.trim();
-    if (!trimmed) return;
-    net.sendChat(trimmed.slice(0, 160));
   },
 
   sendEmote: (emote) => {
@@ -219,22 +204,23 @@ export const useGame = create<GameState>((set, get) => ({
     set({ prompt });
   },
 
-  setTyping: (typing) => {
-    inputState.typing = typing;
-    set({ typing });
-  },
-
   toggleEmoteWheel: (open) => set((state) => ({ emoteWheel: open ?? !state.emoteWheel })),
   toggleInvite: (open) => set((state) => ({ inviteOpen: open ?? !state.inviteOpen })),
   toggleRoster: (open) => set((state) => ({ rosterOpen: open ?? !state.rosterOpen })),
   setElevatorOpen: (open) => set({ elevatorOpen: open, prompt: null }),
+  standUp: () => net.interact("stand"),
+  setWorldPanel: (panel) => {
+    const wasComputer = get().worldPanel === "computer";
+    const isComputer = panel === "computer";
+    if (wasComputer !== isComputer) net.computer({ action: isComputer ? "open" : "close" });
+    set({ worldPanel: panel, computerViewReady: false, prompt: null });
+  },
   takeElevator: (floor) => {
     if (!get().elevatorOpen) return;
     const self = net.latest?.players.find((player) => player.id === net.selfId);
     set({ elevatorOpen: false, prompt: null });
     if (self && self.floor !== floor) net.takeElevator({ from: self.floor, to: floor });
   },
-  dismissPayday: () => set({ payday: null }),
 
   addToast: (text, tone = "info") => {
     const toast: ToastItem = { id: randomId(), text, tone };
@@ -276,15 +262,12 @@ function applySnapshot() {
   const view = pendingSnapshot;
   pendingSnapshot = null;
   lastSnapshotAt = performance.now();
-  const previous = useGame.getState().view;
-  const quotaJustMet =
-    view.quota >= view.quotaGoal && (previous?.quota ?? 0) < view.quotaGoal;
-  useGame.setState({ view, selfId: net.selfId });
-  if (quotaJustMet) {
-    useGame
-      .getState()
-      .addToast("Daily quota met. Michael will absolutely take the credit.", "success");
-  }
+  const self = view.players.find((player) => player.id === net.selfId);
+  const panel = useGame.getState().worldPanel;
+  const gameFloor = panel === "basketball" ? BASKETBALL.floor : isSoloGame(panel) ? SOLO_GAMES[panel].floor : null;
+  const closePanel = (panel === "computer" && (!self?.connected || !self.seatId)) ||
+    (gameFloor !== null && (!self?.connected || self.floor !== gameFloor));
+  useGame.setState({ view, selfId: net.selfId, ...(closePanel && { worldPanel: null }) });
 }
 
 function scheduleSnapshot(view: OfficeView) {
@@ -307,64 +290,24 @@ function scheduleSnapshot(view: OfficeView) {
 
 bus.on("snapshot", scheduleSnapshot);
 
+bus.on("offsite", (offsite) => {
+  const state = useGame.getState();
+  useGame.setState({ offsite });
+  if (state.offsite && state.offsite.gameId !== offsite.gameId && offsite.game) {
+    state.toggleInvite(false);
+    state.toggleRoster(false);
+    state.toggleEmoteWheel(false);
+    state.setElevatorOpen(false);
+    state.setWorldPanel("offsite");
+  }
+});
+
 bus.on("welcome", (payload) => {
   useGame.setState({ roomId: payload.roomId, isPrivate: payload.isPrivate });
 });
 
-bus.on("chat", (message) => {
-  useGame.setState((state) => ({
-    chat: [...state.chat.slice(-79), message],
-  }));
-});
-
 bus.on("toast", (payload) => {
   useGame.getState().addToast(payload.text, payload.tone ?? "info");
-});
-
-bus.on("taskStarted", (payload) => {
-  if (payload.byId === useGame.getState().selfId) {
-    useGame.setState({
-      working: {
-        taskId: payload.taskId,
-        byId: payload.byId,
-        byName: payload.byName,
-        endsAt: payload.endsAt,
-        duration: payload.duration,
-        receivedAt: Date.now(),
-      },
-    });
-    useGame.getState().addToast("Copier jam locked in. Stay close and clear it.", "info");
-  }
-});
-
-bus.on("taskDone", (payload) => {
-  const state = useGame.getState();
-  const self = state.view?.players.find((player) => player.id === state.selfId);
-  const isSelf = self?.name === payload.byName;
-  useGame.setState({ working: null });
-  state.addToast(
-    isSelf
-      ? `Copier cleared. +$${payload.reward} commission.`
-      : `${payload.byName} cleared the copier. +$${payload.reward}.`,
-    "success",
-  );
-});
-
-bus.on("taskCancelled", (payload) => {
-  const working = useGame.getState().working;
-  if (working?.taskId === payload.taskId) {
-    useGame.setState({ working: null });
-    useGame.getState().addToast(payload.reason, "warn");
-  }
-});
-
-bus.on("payday", (payload) => {
-  useGame.setState({ payday: payload, working: null, emoteWheel: false, elevatorOpen: false });
-});
-
-bus.on("dayStart", (payload) => {
-  useGame.setState({ payday: null, working: null });
-  useGame.getState().addToast(`Day ${payload.day}. Clock in.`, "info");
 });
 
 bus.on("ready", () => {
@@ -379,16 +322,16 @@ bus.on("left", () => {
     view: null,
     selfId: null,
     roomId: null,
-    chat: [],
-    working: null,
-    payday: null,
+    isPrivate: false,
+    isOffsite: false,
+    offsite: null,
     prompt: null,
     emoteWheel: false,
     inviteOpen: false,
     rosterOpen: false,
     elevatorOpen: false,
-    chatOpen: !useGame.getState().touchMode,
-    error: "The office line went dead. Clock back in when you're ready.",
+    worldPanel: null,
+    error: "The office line went dead. Rejoin when you're ready.",
   });
   void net.leave();
 });

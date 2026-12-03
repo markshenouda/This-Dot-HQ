@@ -5,6 +5,9 @@ const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
 export default defineConfig({
   testDir: "tests",
   testMatch: "**/*.e2e.ts",
+  // The WebGL office is CPU-heavy. Running several browsers at once makes
+  // keyboard-held walks lose frames and turn into flaky coordinate checks.
+  workers: 1,
   timeout: 60_000,
   expect: { timeout: 10_000 },
   use: {

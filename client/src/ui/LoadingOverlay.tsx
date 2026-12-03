@@ -22,10 +22,10 @@ export function LoadingOverlay() {
           <ClockIcon size={30} />
           <span />
         </div>
-        <span className="eyebrow">SCRANTON BRANCH · DAY ONE</span>
-        <h2>Clocking in…</h2>
+        <span className="eyebrow">THIS DOT HQ</span>
+        <h2>Connecting to the office…</h2>
         <p>
-          Office <strong>{roomId?.slice(0, 6) ?? "-----"}</strong> · straightening the tie
+          Office <strong>{roomId?.slice(0, 6) ?? "-----"}</strong>
         </p>
         <div className="loading-track" aria-hidden="true">
           <span />

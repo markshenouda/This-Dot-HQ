@@ -1,38 +1,46 @@
 import * as THREE from "three";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import {
+  ELEVATOR,
   OFFICE_LEVELS,
+  seatById,
   distance,
+  nearestSeat,
   nearestNpc,
   nearestStation,
   slideMove,
-  stationById,
   type NpcDef,
   type StationDef,
 } from "@shared/world";
+import { BASKETBALL } from "@shared/basketball";
+import { DESK_GOLF, isSoloGame } from "@shared/soloGames";
+import { OFFSITE_STATIONS } from "@shared/offsite";
 import {
   GROUND_FLOOR,
   PLAYER_RADIUS,
   PLAYER_SPEED,
-  TASK_REWARD,
   type Direction,
   type FloorId,
 } from "@shared/constants";
 import type {
-  ChatMessage,
+  BoardNote,
   CorrectionPayload,
   EmoteEventPayload,
   FxPayload,
-  TaskStartedPayload,
 } from "@shared/protocol";
-import { useGame } from "../../store";
+import { useGame, type Prompt } from "../../store";
 import { bus } from "../bus";
+import { canAlignMonitor, CRT_WIDTH, monitorWidthInPixels } from "../computerView";
 import { inputState } from "../input";
 import { net } from "../net";
 import { Avatar3D } from "./Avatar3D";
-import { AVATAR_LOOKS, lookForPreset } from "./avatarConfigs";
-import { buildOffice, type OfficeBuild } from "./buildOffice";
-import { loadOfficeMaterials, type OfficeMaterials } from "./officeAssets";
+import { BasketballGame } from "./BasketballGame";
+import { GolfGame } from "./GolfGame";
+import { STATION_ACTIVITIES } from "./activities";
+import { StationActivity } from "./activities/StationActivity";
+import { AVATAR_LOOKS, lookForPlayer } from "./avatarConfigs";
+import { buildOffice, type ComputerScreen, type OfficeBuild } from "./buildOffice";
+import { drawBoardNotes, loadOfficeMaterials, type OfficeMaterials } from "./officeAssets";
 
 const CAMERA = {
   minPitch: 0.46,
@@ -43,15 +51,14 @@ const CAMERA = {
 };
 const GAME_DISTANCE = 9.6;
 const GAME_PITCH = 0.6;
-const COPIER = stationById("copier")!;
 
 const WATER_GOSSIP = [
-  "Did you hear the branch might merge with Stamford?",
-  "I heard someone put a stapler in Jell-O. Again.",
+  "The Pizza Friday topping vote is open.",
+  "Someone brought a new batch of This Dot stickers.",
   "The microwave has a sign now. A strongly worded one.",
   "There's a birthday cake in the break room. Nobody knows whose.",
-  "Dwight measured the parking spaces. With a tape measure.",
-  "The thermostat is set to seventy-two. That's a war crime.",
+  "Riley finally found the squeaky chair.",
+  "The thermostat debate resumes after coffee.",
 ];
 
 const CONFERENCE_LINES = [
@@ -63,7 +70,7 @@ const CONFERENCE_LINES = [
 const BREAK_LINES = [
   "Someone took the last of the coffee. Again.",
   "The fridge has reached a point of no return.",
-  "I'm not saying it was Kevin. I'm just saying.",
+  "Someone put a pizza box in the fridge with one slice left.",
 ];
 
 interface RemoteEntry {
@@ -73,6 +80,11 @@ interface RemoteEntry {
   dir: Direction;
   moving: boolean;
   connected: boolean;
+  seatId: string;
+}
+
+interface InteractionChoice extends Prompt {
+  network: boolean;
 }
 
 interface CameraState {
@@ -93,12 +105,6 @@ interface Steam {
   velocity: THREE.Vector3;
   life: number;
   maxLife: number;
-}
-
-interface FloatLabel {
-  object: CSS2DObject;
-  element: HTMLDivElement;
-  life: number;
 }
 
 function angleForDirection(direction: Direction): number {
@@ -131,6 +137,7 @@ export class OfficeScene {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly clock = new THREE.Clock();
   private readonly raycaster = new THREE.Raycaster();
+  private readonly mousePosition = new THREE.Vector2();
   private readonly cameraTargetState: CameraState = {
     target: new THREE.Vector3(0.4, 1.2, 2.4),
     position: new THREE.Vector3(0, 8, 14),
@@ -140,9 +147,18 @@ export class OfficeScene {
 
   private materials!: OfficeMaterials;
   private floor: FloorId = GROUND_FLOOR;
-  private readonly offices = new Map<FloorId, OfficeBuild>();
+  private readonly offices = new Map<string, OfficeBuild>();
+  private currentOffice: OfficeBuild | undefined;
   private occluders: THREE.Mesh[] = [];
+  private elevatorDoor: THREE.Mesh | null = null;
+  private signs: ReadonlyArray<THREE.Mesh | THREE.Sprite> = [];
+  private readonly signWorld = new THREE.Vector3();
+  private readonly signNdc = new THREE.Vector3();
+  private readonly playerNdc = new THREE.Vector3();
   private local: Avatar3D | null = null;
+  private basketball: BasketballGame | null = null;
+  private golf: GolfGame | null = null;
+  private stationActivity: StationActivity | null = null;
   private readonly remotes = new Map<string, RemoteEntry>();
   private readonly npcs = new Map<string, Avatar3D>();
   private readonly npcDefs = new Map<string, NpcDef>();
@@ -152,12 +168,16 @@ export class OfficeScene {
   private localZ = 0;
   private localDir: Direction = "up";
   private localMoving = false;
+  private localSeatId = "";
+  private localComputerScreen: ComputerScreen | undefined;
+  private localDrinking = false;
   private localAngle = Math.PI;
   private cameraYaw = 0;
   private cameraPitch = GAME_PITCH;
   private cameraDistance = GAME_DISTANCE;
   private previewTime = 0;
   private dragging = false;
+  private dragTravel = 0;
   private dragPointerId = -1;
   private lastPointerX = 0;
   private lastPointerY = 0;
@@ -168,22 +188,16 @@ export class OfficeScene {
   private lastSentZ = 0;
   private lastSentDir: Direction = "up";
   private lastSentMoving = false;
+  private boardSignature = "";
   private lastPromptAt = 0;
   private lastInteractAt = 0;
+  private lastInteraction: { id: string; label: string } | null = null;
   private lastFootstepAt = 0;
-
-  private taskMarker: THREE.Group | null = null;
-  private taskRing: THREE.Mesh | null = null;
-  private taskBadge: CSS2DObject | null = null;
-  private taskBadgeEl: HTMLDivElement | null = null;
-  private taskBadgeIcon: HTMLSpanElement | null = null;
-  private taskBadgeOwner: HTMLSpanElement | null = null;
 
   private dust: THREE.Points | null = null;
   private dustBase: Float32Array | null = null;
   private readonly confetti: Confetti[] = [];
   private readonly steam: Steam[] = [];
-  private readonly floatLabels: FloatLabel[] = [];
 
   private running = false;
   private disposed = false;
@@ -233,9 +247,9 @@ export class OfficeScene {
       this.materials = await loadOfficeMaterials();
       if (this.disposed) return;
       this.showFloor(GROUND_FLOOR);
-      this.createTaskMarker();
       this.createDust();
       this.bindBus();
+      this.updateBoard(net.latest?.board ?? []);
       this.bindInput();
       this.resize();
 
@@ -273,6 +287,7 @@ export class OfficeScene {
 
     for (const off of this.offs) off();
     this.offs.length = 0;
+    this.closeFirstPersonGame();
 
     this.local?.destroy();
     this.local = null;
@@ -281,11 +296,6 @@ export class OfficeScene {
     for (const npc of this.npcs.values()) npc.destroy();
     this.npcs.clear();
 
-    if (this.taskMarker) {
-      this.taskMarker.removeFromParent();
-      this.taskBadgeEl?.remove();
-      this.taskMarker = null;
-    }
     if (this.dust) {
       this.dust.geometry.dispose();
       (this.dust.material as THREE.PointsMaterial).dispose();
@@ -335,7 +345,7 @@ export class OfficeScene {
     this.updateRemotes(dt, time);
     this.updateNpcs(dt);
     this.updatePrompt(time);
-    this.updateTaskMarker();
+    this.updateSigns(dt);
     this.updateDust(time);
     this.updateEffects(dt);
     this.updateCamera(dt);
@@ -350,15 +360,16 @@ export class OfficeScene {
     requestAnimationFrame(() => bus.emit("ready", undefined));
   }
 
-  private showFloor(floor: FloorId): void {
-    const current = this.offices.get(this.floor);
-    if (current && this.floor === floor) return;
-    let office = this.offices.get(floor);
+  private showFloor(floor: FloorId, offsite = false): void {
+    const key = `${floor}:${offsite}`;
+    let office = this.offices.get(key);
+    if (office && office === this.currentOffice) return;
     if (!office) {
-      office = buildOffice(this.materials, floor);
-      this.offices.set(floor, office);
+      office = buildOffice(this.materials, floor, offsite);
+      this.offices.set(key, office);
     }
-    current?.group.removeFromParent();
+    this.currentOffice?.group.removeFromParent();
+    this.currentOffice = office;
     this.clearFloorEffects();
     for (const npc of this.npcs.values()) npc.destroy();
     this.npcs.clear();
@@ -366,6 +377,8 @@ export class OfficeScene {
 
     this.floor = floor;
     this.occluders = office.occluders;
+    this.elevatorDoor = office.elevatorDoor;
+    this.signs = office.placards;
     this.scene.add(office.group);
     office.group.updateMatrixWorld(true);
     this.lastPromptAt = 0;
@@ -393,22 +406,14 @@ export class OfficeScene {
 
     if (!inGame || !view) {
       if (this.local || this.remotes.size > 0) this.clearPlayers();
-      if (this.floor !== GROUND_FLOOR) this.showFloor(GROUND_FLOOR);
+      this.showFloor(GROUND_FLOOR);
       return;
     }
 
     const selfId = state.selfId ?? net.selfId;
     const self = view.players.find((player) => player.id === selfId);
-    if (self && self.floor !== this.floor) {
-      this.showFloor(self.floor);
-      this.localX = this.lastSentX = self.x;
-      this.localZ = this.lastSentZ = self.y;
-      this.localDir = this.lastSentDir = self.dir;
-      this.localMoving = this.lastSentMoving = false;
-      this.localAngle = angleForDirection(self.dir);
-      this.local?.setTargetAngle(this.localAngle);
-      this.keys.clear();
-    }
+    const floorChanged = self && self.floor !== this.floor;
+    if (self) this.showFloor(self.floor, state.isOffsite);
     const seen = new Set<string>();
 
     for (const player of view.players) {
@@ -417,7 +422,7 @@ export class OfficeScene {
       let entry = this.remotes.get(player.id);
       if (!entry) {
         const avatar = new Avatar3D({
-          look: lookForPreset(player.preset),
+          look: lookForPlayer(player.preset, player.appearance),
           name: player.name,
         });
         avatar.setPosition(player.x, player.y);
@@ -431,6 +436,7 @@ export class OfficeScene {
           dir: player.dir,
           moving: player.moving,
           connected: player.connected,
+          seatId: "",
         };
         this.remotes.set(player.id, entry);
       } else {
@@ -443,6 +449,14 @@ export class OfficeScene {
           entry.avatar.setAway(!player.connected);
         }
       }
+      if (entry.seatId !== player.seatId) {
+        entry.seatId = player.seatId;
+        const seat = seatById(player.seatId, this.floor);
+        entry.avatar.setSeated(seat?.angle ?? null, seat?.drop);
+        entry.avatar.setPosition(player.x, player.y);
+      }
+      entry.avatar.setDrinking(player.drinking);
+      entry.avatar.setUsingComputer(player.usingComputer);
     }
 
     for (const [id, entry] of this.remotes) {
@@ -455,41 +469,65 @@ export class OfficeScene {
       if (this.local) {
         this.local.destroy();
         this.local = null;
+        this.selectComputerScreen(undefined);
       }
       return;
     }
 
+    const fresh = !this.local;
     if (!this.local) {
       this.local = new Avatar3D({
-        look: lookForPreset(self.preset),
+        look: lookForPlayer(self.preset, self.appearance),
         name: self.name,
         isLocal: true,
       });
-      this.local.setPosition(self.x, self.y);
-      this.local.setDirection(self.dir);
       this.scene.add(this.local.root);
-      this.localX = self.x;
-      this.localZ = self.y;
-      this.localDir = self.dir;
-      this.localAngle = angleForDirection(self.dir);
-      this.local.setTargetAngle(this.localAngle);
-      this.lastSentX = self.x;
-      this.lastSentZ = self.y;
-      this.lastSentDir = self.dir;
-      this.lastSentMoving = false;
       this.cameraYaw = 0;
       this.cameraPitch = GAME_PITCH;
       this.cameraDistance = GAME_DISTANCE;
     }
+    const poseChanged = self.seatId !== this.localSeatId || self.drinking !== this.localDrinking;
+    if (fresh || floorChanged || poseChanged) {
+      this.localX = this.lastSentX = self.x;
+      this.localZ = this.lastSentZ = self.y;
+      this.localDir = this.lastSentDir = self.dir;
+      this.localMoving = this.lastSentMoving = false;
+      this.localAngle = angleForDirection(self.dir);
+      this.local.setTargetAngle(this.localAngle);
+      const seat = seatById(self.seatId, this.floor);
+      this.local.setSeated(seat?.angle ?? null, seat?.drop);
+      this.selectComputerScreen(seat?.computerDeskId
+        ? this.currentOffice?.computerScreens.get(seat.computerDeskId) : undefined);
+      this.local.setDrinking(self.drinking);
+      // Do not clear movement on arrival: the server can send the floor
+      // change a few frames after the elevator dialog closes, and clearing
+      // here would swallow a key the player already pressed. Keys are
+      // cleared when the elevator opens and while seated anyway.
+      if (self.seatId || self.drinking) this.keys.clear();
+      this.lastPromptAt = 0;
+    }
+    this.localSeatId = self.seatId;
+    this.localDrinking = self.drinking;
+    this.local.setUsingComputer(self.usingComputer);
   }
 
   private clearPlayers(): void {
     this.local?.destroy();
     this.local = null;
+    this.localSeatId = "";
+    this.selectComputerScreen(undefined);
+    this.localDrinking = false;
+    this.updateBoard([]);
     for (const entry of this.remotes.values()) entry.avatar.destroy();
     this.remotes.clear();
     useGame.getState().setPrompt(null);
-    if (this.taskMarker) this.taskMarker.visible = false;
+  }
+
+  private selectComputerScreen(screen: ComputerScreen | undefined): void {
+    if (screen === this.localComputerScreen) return;
+    if (this.localComputerScreen) this.localComputerScreen.mesh.material = this.materials.desktop;
+    this.renderer.domElement.style.cursor = "";
+    this.localComputerScreen = screen;
   }
 
   private updateLocal(dt: number, time: number): void {
@@ -498,8 +536,8 @@ export class OfficeScene {
     if (state.screen !== "game") return;
 
     const blocked =
-      inputState.typing ||
-      Boolean(state.payday || state.inviteOpen || state.emoteWheel || state.rosterOpen || state.elevatorOpen || state.working);
+      this.localSeatId !== "" || this.localDrinking ||
+      Boolean(state.inviteOpen || state.emoteWheel || state.rosterOpen || state.elevatorOpen || state.worldPanel);
 
     let forwardInput = 0;
     let rightInput = 0;
@@ -557,7 +595,7 @@ export class OfficeScene {
   }
 
   private sendMove(time: number): void {
-    if (!this.local) return;
+    if (!this.local || this.localSeatId || this.localDrinking) return;
     const moved = Math.hypot(this.localX - this.lastSentX, this.localZ - this.lastSentZ);
     const changed =
       moved > 0.025 ||
@@ -592,6 +630,11 @@ export class OfficeScene {
         avatar.setPosition(avatar.x + dx * ease, avatar.z + dz * ease);
       }
       avatar.setDirection(entry.dir);
+      // People walking through the shooting lane cannot cover another player's hoop.
+      const onCourt = this.basketball && avatar.x >= BASKETBALL.x - 0.3 && Math.abs(avatar.z - BASKETBALL.z) <= 2;
+      const onGreen = this.golf && Math.abs(avatar.x - DESK_GOLF.x) < 1.25 &&
+        avatar.z >= DESK_GOLF.farZ - 0.5 && avatar.z <= DESK_GOLF.entranceZ + 0.5;
+      avatar.root.visible = !onCourt && !onGreen && !this.nearActivity(avatar);
       avatar.setMoving(entry.moving || dist > 0.04);
       avatar.tick(dt, time);
     }
@@ -600,6 +643,8 @@ export class OfficeScene {
   private updateNpcs(dt: number): void {
     const inGame = useGame.getState().screen === "game";
     for (const [id, avatar] of this.npcs) {
+      avatar.root.visible = !net.isOffsite && !this.nearActivity(avatar);
+      if (net.isOffsite) continue;
       const def = this.npcDefs.get(id);
       if (!def) continue;
       if (
@@ -617,6 +662,11 @@ export class OfficeScene {
     }
   }
 
+  private nearActivity(avatar: Avatar3D): boolean {
+    const mount = this.stationActivity?.mount;
+    return Boolean(mount && Math.hypot(avatar.x - mount.x, avatar.z - mount.z) < 1.7);
+  }
+
   private updatePrompt(time: number): void {
     if (time - this.lastPromptAt < 140) return;
     this.lastPromptAt = time;
@@ -624,25 +674,71 @@ export class OfficeScene {
     if (
       state.screen !== "game" ||
       !this.local ||
-      state.payday ||
       state.inviteOpen ||
       state.emoteWheel ||
       state.rosterOpen ||
       state.elevatorOpen ||
-      state.working
+      state.worldPanel ||
+      this.localDrinking
     ) {
       state.setPrompt(null);
       return;
     }
 
-    const station = nearestStation(this.localX, this.localZ, this.floor);
-    const npc = nearestNpc(this.localX, this.localZ, this.floor);
+    state.setPrompt(this.interactionChoice());
+  }
+
+  /**
+   * Fade placard labels that the chase camera lines up over the local player.
+   * The frames are thin enough to leave alone; the label plane is the part
+   * that hides a coworker (or the player) behind a floating sign.
+   */
+  private updateSigns(dt: number): void {
+    const state = useGame.getState();
+    const interactive = state.screen === "game" &&
+      !state.worldPanel && !state.inviteOpen && !state.emoteWheel &&
+      !state.rosterOpen && !state.elevatorOpen && Boolean(this.local);
+    const player = interactive && this.local
+      ? this.playerNdc.set(this.localX, 1.05, this.localZ).project(this.camera)
+      : null;
+    const aspect = this.container.clientWidth / Math.max(1, this.container.clientHeight);
+    for (const sign of this.signs) {
+      let target = 1;
+      if (player && player.z > -1 && player.z < 1) {
+        sign.getWorldPosition(this.signWorld);
+        this.signNdc.copy(this.signWorld).project(this.camera);
+        if (this.signNdc.z > -1 && this.signNdc.z < 1 && this.signNdc.z < player.z) {
+          const dx = (this.signNdc.x - player.x) * aspect;
+          const dy = this.signNdc.y - player.y;
+          if (Math.hypot(dx, dy) < 0.1) target = 0.14;
+        }
+      }
+      const material = sign.material as THREE.Material & { opacity: number };
+      material.opacity += (target - material.opacity) * Math.min(1, dt * 14);
+    }
+  }
+
+  private interactionChoice(): InteractionChoice | null {
+    const offsite = net.isOffsite;
+    if (this.localSeatId) {
+      const seat = seatById(this.localSeatId, this.floor);
+      if (seat?.computer) {
+        return { id: "computer", kind: "station", label: offsite ? "Open offsite games" : "Use computer", icon: "computer", network: false };
+      }
+      return { id: "stand", kind: "station", label: "Stand up", icon: "chair", network: true };
+    }
+    const station = nearestStation(this.localX, this.localZ, this.floor, offsite ? (entry) => OFFSITE_STATIONS.has(entry.id) : undefined);
+    const npc = offsite ? null : nearestNpc(this.localX, this.localZ, this.floor);
+    const seat = nearestSeat(this.localX, this.localZ, this.floor);
+    const view = net.latest;
+    const waterGame = offsite && station?.station.id === "water" && useGame.getState().offsite?.round?.kind === "water";
     const stationChoice = station
       ? {
           id: station.station.id,
           kind: "station" as const,
-          label: this.stationLabel(station.station),
+          label: waterGame ? "Play Water Cooler Majority" : this.stationLabel(station.station),
           icon: station.station.icon,
+          network: !waterGame && station.station.network,
           distance: station.distance,
         }
       : null;
@@ -652,9 +748,14 @@ export class OfficeScene {
           kind: "npc" as const,
           label: `Talk to ${npc.npc.name}`,
           icon: "talk",
+          network: false,
           distance: npc.distance,
         }
       : null;
+
+    // The elevator is the only route between floors. A nearby chair or NPC
+    // should not steal the prompt while the player is standing on the mat.
+    if (stationChoice?.id === "elevator") return stationChoice;
 
     const target =
       !stationChoice
@@ -664,62 +765,50 @@ export class OfficeScene {
           : stationChoice.distance <= npcChoice.distance
             ? stationChoice
             : npcChoice;
-    if (!target) {
-      state.setPrompt(null);
-      return;
+    const atCubicleEntrance = seat?.seat.computer && seat.distance <= 0.94 &&
+      Math.abs(this.localX - seat.seat.x) <= 0.65 && this.localZ < seat.seat.z;
+    if (seat && (atCubicleEntrance || !target || seat.distance < target.distance)) {
+      const occupied = view?.players.some((player) => player.floor === this.floor && player.seatId === seat.seat.id);
+      return {
+        id: seat.seat.id,
+        kind: "station",
+        label: occupied ? (seat.seat.kind === "couch" ? "Couch seat occupied" : "Chair occupied")
+          : seat.seat.computer ? "Sit at cubicle" : `Sit on ${seat.seat.kind}`,
+        icon: "chair",
+        network: true,
+      };
     }
-    state.setPrompt({
-      id: target.id,
-      kind: target.kind,
-      label: target.label,
-      icon: target.icon,
-    });
+    return target;
   }
 
   private stationLabel(station: StationDef): string {
-    if (station.id !== "copier") return station.label;
-    const task = net.latest?.task;
-    if (!task) return station.label;
-    if (task.status === "active") {
-      return task.claimedBy === net.selfId
-        ? "Back to the copier"
-        : `${task.claimedByName || "Someone"} is on it`;
-    }
-    if (task.status === "done") return "Copier is fixed";
+    if (net.isOffsite && station.id === "conference") return "Open conference table games";
     return station.label;
   }
 
   private tryInteract = (): void => {
-    if (inputState.typing) return;
     const state = useGame.getState();
     if (
       state.screen !== "game" ||
       !this.local ||
-      state.payday ||
       state.inviteOpen ||
       state.emoteWheel ||
       state.rosterOpen ||
       state.elevatorOpen ||
-      state.working
+      state.worldPanel ||
+      this.localDrinking
     ) {
       return;
     }
+    const choice = this.interactionChoice();
+    if (!choice) return;
     const now = performance.now();
-    if (now - this.lastInteractAt < 450) return;
+    if (now - this.lastInteractAt < 450 && this.lastInteraction?.id === choice.id && this.lastInteraction.label === choice.label) return;
     this.lastInteractAt = now;
-
-    const station = nearestStation(this.localX, this.localZ, this.floor);
-    const npc = nearestNpc(this.localX, this.localZ, this.floor);
-    if (npc && (!station || npc.distance < station.distance)) {
-      this.talkToNpc(npc.npc.id);
-      return;
-    }
-    if (!station) return;
-    if (station.station.network) {
-      net.interact(station.station.id);
-      return;
-    }
-    this.localInteraction(station.station.id);
+    this.lastInteraction = choice;
+    if (choice.kind === "npc") this.talkToNpc(choice.id);
+    else if (choice.network) net.interact(choice.id);
+    else this.localInteraction(choice.id);
   };
 
   private talkToNpc(id: string): void {
@@ -732,11 +821,36 @@ export class OfficeScene {
 
   private localInteraction(stationId: string): void {
     if (!this.local) return;
+    if (net.isOffsite && ["computer", "conference", "water"].includes(stationId)) {
+      useGame.getState().setWorldPanel("offsite");
+      return;
+    }
+    if (stationId === BASKETBALL.id || isSoloGame(stationId)) {
+      this.keys.clear();
+      this.dragging = false;
+      if (stationId === BASKETBALL.id) {
+        this.basketball = new BasketballGame(this.scene, (basketballRound) => useGame.setState({ basketballRound }));
+      } else if (stationId === "desk-golf") {
+        this.golf = new GolfGame(this.scene, (golfRound) => useGame.setState({ golfRound }));
+      } else {
+        this.stationActivity = new StationActivity(this.scene, stationId, STATION_ACTIVITIES[stationId],
+          (stationRound) => useGame.setState({ stationRound }));
+      }
+      this.labelRenderer.domElement.style.visibility = "hidden";
+      this.renderer.domElement.style.cursor = this.stationActivity?.capturesPointer ? "crosshair" : "default";
+      useGame.getState().setWorldPanel(stationId);
+      return;
+    }
+    if (stationId === "whiteboard" || stationId === "dots" || stationId === "computer" || stationId === "swag-store") {
+      useGame.getState().setWorldPanel(stationId);
+      return;
+    }
     if (stationId === "elevator") {
+      this.keys.clear();
       useGame.getState().setElevatorOpen(true);
       return;
     }
-    if (stationId === "water" || stationId === "lounge") {
+    if (stationId === "lounge") {
       this.local.showBubble(
         WATER_GOSSIP[Math.floor(Math.random() * WATER_GOSSIP.length)],
         6000,
@@ -764,18 +878,52 @@ export class OfficeScene {
         5200,
       );
     }
-    if (stationId === "dundies") {
-      this.local.showBubble("Most of these trophies say ‘World’s Best Boss.’", 5200);
+  }
+
+  private closeFirstPersonGame(): void {
+    if (!this.basketball && !this.golf && !this.stationActivity) return;
+    this.basketball?.dispose();
+    this.golf?.dispose();
+    this.stationActivity?.dispose();
+    this.basketball = null;
+    this.golf = null;
+    this.stationActivity = null;
+    this.keys.clear();
+    this.dragging = false;
+    this.labelRenderer.domElement.style.visibility = "";
+    this.renderer.domElement.style.cursor = "";
+    this.camera.position.copy(this.cameraTargetState.position);
+    this.camera.lookAt(this.cameraTargetState.target);
+    if (this.camera.zoom !== 1) {
+      this.camera.zoom = 1;
+      this.camera.updateProjectionMatrix();
     }
+    useGame.setState({ basketballRound: null, golfRound: null, stationRound: null });
   }
 
   private updateCamera(dt: number): void {
     const state = useGame.getState();
     const inGame = state.screen === "game" && Boolean(this.local);
+    const firstPerson = this.basketball ?? this.golf ?? this.stationActivity;
+    if (firstPerson) {
+      if (this.local) this.local.root.visible = false;
+      firstPerson.update(dt);
+      firstPerson.frameCamera(this.camera);
+      return;
+    }
+    if (inGame && this.localComputerScreen) {
+      const focusScreen = state.worldPanel === "computer";
+      this.localComputerScreen.mesh.material = state.prompt?.id === "computer"
+        ? this.materials.desktopPrompt : this.materials.desktop;
+      if (focusScreen) this.renderer.domElement.style.cursor = "";
+      this.updateComputerCamera(this.localComputerScreen, focusScreen, dt);
+      return;
+    }
+    if (this.local) this.local.root.visible = true;
     const target = new THREE.Vector3();
 
     if (inGame) {
-      target.set(this.localX, 1.22, this.localZ);
+      target.set(this.localX, this.localSeatId ? 1.03 : 1.22, this.localZ);
     } else {
       const t = this.previewTime;
       target.set(0.25, 1.18, 2.35 + Math.sin(t * 0.07) * 0.25);
@@ -826,8 +974,46 @@ export class OfficeScene {
       }
     }
 
-    const targetEase = 1 - Math.exp(-dt * 6.5);
-    const positionEase = 1 - Math.exp(-dt * 5.2);
+    this.easeCamera(desiredTarget, desiredPosition, dt);
+  }
+
+  private updateComputerCamera(screen: ComputerScreen, focusScreen: boolean, dt: number): void {
+    const target = screen.center.clone();
+    const position = screen.center.clone();
+    if (focusScreen) {
+      const height = this.container.clientHeight;
+      const width = monitorWidthInPixels(this.container.clientWidth, height);
+      const halfFov = THREE.MathUtils.degToRad(this.camera.fov * 0.5);
+      // Project the monitor at the desktop's size on wide screens. Portrait screens use a larger HTML surface.
+      const cameraDistance = canAlignMonitor() ? CRT_WIDTH * height / (2 * Math.tan(halfFov) * width) : 0.51;
+      position.addScaledVector(screen.normal, cameraDistance);
+    } else {
+      target.addScaledVector(screen.normal, 0.33);
+      target.y += 0.06;
+      position.addScaledVector(screen.normal, 1.51).addScaledVector(screen.right, 0.67);
+      position.y += 0.84;
+    }
+
+    this.easeCamera(target, position, dt, 13);
+    const ready = focusScreen && this.camera.position.distanceToSquared(position) < 0.000025 &&
+      this.cameraTargetState.target.distanceToSquared(target) < 0.000025;
+    if (ready) {
+      this.cameraTargetState.position.copy(position);
+      this.cameraTargetState.target.copy(target);
+      this.camera.position.copy(position);
+      this.camera.lookAt(target);
+    }
+    if (this.local) {
+      const nearAvatar = this.camera.position.y < 1.52 &&
+        distance(this.camera.position.x, this.camera.position.z, this.localX, this.localZ) < 0.65;
+      this.local.root.visible = !nearAvatar;
+    }
+    if (useGame.getState().computerViewReady !== ready) useGame.setState({ computerViewReady: ready });
+  }
+
+  private easeCamera(desiredTarget: THREE.Vector3, desiredPosition: THREE.Vector3, dt: number, speed = 6.5): void {
+    const targetEase = 1 - Math.exp(-dt * speed);
+    const positionEase = 1 - Math.exp(-dt * speed * 0.8);
     this.cameraTargetState.target.lerp(desiredTarget, targetEase);
     this.cameraTargetState.position.lerp(desiredPosition, positionEase);
     this.camera.position.lerp(
@@ -835,71 +1021,6 @@ export class OfficeScene {
       1 - Math.exp(-dt * 12),
     );
     this.camera.lookAt(this.cameraTargetState.target);
-  }
-
-  private updateTaskMarker(): void {
-    if (!this.taskMarker) return;
-    const state = useGame.getState();
-    const view = net.latest;
-    const task = view?.task;
-    const visible = Boolean(
-      this.floor === GROUND_FLOOR && state.screen === "game" && view?.phase === "work" && task && task.status !== "done",
-    );
-    this.taskMarker.visible = visible;
-    if (this.taskBadge) this.taskBadge.visible = visible;
-    if (!visible || !task) return;
-
-    this.taskMarker.position.set(task.x, 0, task.y);
-    if (this.taskRing) {
-      const scale = 1 + Math.sin(performance.now() * 0.003) * 0.06;
-      this.taskRing.scale.set(scale, scale, 1);
-    }
-    if (this.taskBadgeIcon && this.taskBadgeOwner) {
-      const active = task.status === "active";
-      this.taskBadgeIcon.textContent = active ? "…" : "!";
-      this.taskBadgeOwner.textContent = active ? task.claimedByName.toUpperCase() : "";
-      this.taskBadgeEl?.classList.toggle("is-active", active);
-    }
-  }
-
-  private createTaskMarker(): void {
-    const group = new THREE.Group();
-    group.position.set(COPIER.x, 0, COPIER.z);
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.58, 0.032, 8, 48),
-      new THREE.MeshStandardMaterial({
-        color: 0xe4c078,
-        emissive: 0xa9782d,
-        emissiveIntensity: 1.1,
-        roughness: 0.3,
-        metalness: 0.55,
-      }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.035;
-    group.add(ring);
-
-    const badgeEl = document.createElement("div");
-    badgeEl.className = "scene-task-badge";
-    const icon = document.createElement("span");
-    icon.className = "scene-task-icon";
-    icon.textContent = "!";
-    const owner = document.createElement("span");
-    owner.className = "scene-task-owner";
-    owner.textContent = "";
-    badgeEl.append(icon, owner);
-    const badge = new CSS2DObject(badgeEl);
-    badge.position.set(0, 1.82, 0);
-    group.add(badge);
-
-    this.scene.add(group);
-    group.visible = false;
-    this.taskMarker = group;
-    this.taskRing = ring;
-    this.taskBadge = badge;
-    this.taskBadgeEl = badgeEl;
-    this.taskBadgeIcon = icon;
-    this.taskBadgeOwner = owner;
   }
 
   private createDust(): void {
@@ -956,15 +1077,38 @@ export class OfficeScene {
     positions.needsUpdate = true;
   }
 
+  private updateBoard(notes: BoardNote[]): void {
+    const signature = notes.map((note) => note.id).join(",");
+    if (signature === this.boardSignature) return;
+    this.boardSignature = signature;
+    const texture = this.materials.whiteboard.map;
+    if (texture) drawBoardNotes(texture, notes);
+  }
+
   private bindBus(): void {
+    this.offs.push(bus.on("snapshot", (view) => this.updateBoard(view.board)));
     this.offs.push(bus.on("interact", () => this.tryInteract()));
-    this.offs.push(
-      bus.on("chat", (message: ChatMessage) => {
-        if (message.system) return;
-        const avatar = this.avatarForSession(message.sessionId);
-        avatar?.showBubble(message.text);
-      }),
-    );
+    this.offs.push(bus.on("basketball", (action) => {
+      if (action === "shoot") this.basketball?.shoot();
+      else this.basketball?.replay();
+    }));
+    this.offs.push(bus.on("golf", (event) => {
+      if (event.action === "putt") this.golf?.putt();
+      else if (event.action === "advance") this.golf?.advance();
+      else if (event.action === "power") this.golf?.power(event.value);
+    }));
+    this.offs.push(bus.on("activity", (event) => {
+      if (event.action === "primary") this.stationActivity?.primary(this.camera);
+      else if (event.action === "power") this.stationActivity?.power(event.value);
+      else if (this.stationActivity && this.stationActivity.key(event.key, event.down)) {
+        if (event.down) this.keys.add(event.key);
+        else this.keys.delete(event.key);
+      }
+    }));
+    this.offs.push(useGame.subscribe((state, previous) => {
+      if ((previous.worldPanel === "basketball" || isSoloGame(previous.worldPanel)) &&
+        state.worldPanel !== previous.worldPanel) this.closeFirstPersonGame();
+    }));
     this.offs.push(
       bus.on("emote", (payload: EmoteEventPayload) => {
         this.avatarForSession(payload.id)?.showEmote(payload.emote);
@@ -977,34 +1121,12 @@ export class OfficeScene {
     );
     this.offs.push(
       bus.on("correction", (payload: CorrectionPayload) => {
-        if (!this.local || this.floor !== payload.floor) return;
+        if (!this.local || this.localSeatId || this.localDrinking || this.floor !== payload.floor) return;
         if (distance(this.localX, this.localZ, payload.x, payload.y) > 0.7) {
           this.localX = payload.x;
           this.localZ = payload.y;
           this.local.setPosition(payload.x, payload.y);
         }
-      }),
-    );
-    this.offs.push(
-      bus.on("taskStarted", (payload: TaskStartedPayload) => {
-        if (payload.byId === net.selfId && this.local) {
-          this.local.showBubble("On it. Mostly.", 4500);
-        }
-        this.updateTaskMarker();
-      }),
-    );
-    this.offs.push(
-      bus.on("taskDone", () => {
-        this.updateTaskMarker();
-        if (this.floor === GROUND_FLOOR) {
-          this.spawnFloatLabel(COPIER.x, 2.35, COPIER.z, `+$${TASK_REWARD}`);
-        }
-      }),
-    );
-    this.offs.push(bus.on("taskCancelled", () => this.updateTaskMarker()));
-    this.offs.push(
-      bus.on("dayStart", () => {
-        this.updateTaskMarker();
       }),
     );
   }
@@ -1018,6 +1140,7 @@ export class OfficeScene {
     canvas.addEventListener("pointermove", this.onPointerMove);
     canvas.addEventListener("pointerup", this.onPointerUp);
     canvas.addEventListener("pointercancel", this.onPointerUp);
+    canvas.addEventListener("click", this.onCanvasClick);
     canvas.addEventListener("wheel", this.onWheel, { passive: false });
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -1034,14 +1157,52 @@ export class OfficeScene {
     canvas.removeEventListener("pointermove", this.onPointerMove);
     canvas.removeEventListener("pointerup", this.onPointerUp);
     canvas.removeEventListener("pointercancel", this.onPointerUp);
+    canvas.removeEventListener("click", this.onCanvasClick);
     canvas.removeEventListener("wheel", this.onWheel);
     window.removeEventListener("resize", this.resize);
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {
     const key = event.key.toLowerCase();
-    if (key === "e" && !inputState.typing) {
-      this.tryInteract();
+    if (this.basketball) {
+      const yaw = key === "arrowright" ? 1 : key === "arrowleft" ? -1 : 0;
+      const pitch = key === "arrowup" ? 1 : key === "arrowdown" ? -1 : 0;
+      if (yaw || pitch) {
+        event.preventDefault();
+        this.basketball.aim(yaw * 0.024, pitch * 0.024);
+      } else if (event.code === "Space" && !(event.target instanceof HTMLButtonElement)) {
+        event.preventDefault();
+        if (!event.repeat) this.basketball.shoot();
+      }
+      return;
+    }
+    if (this.golf) {
+      if (event.target instanceof HTMLInputElement) return;
+      const yaw = key === "arrowright" ? 1 : key === "arrowleft" ? -1 : 0;
+      const power = key === "arrowup" ? 1 : key === "arrowdown" ? -1 : 0;
+      if (yaw || power) {
+        event.preventDefault();
+        this.golf.aim(yaw * 0.027);
+        if (power) this.golf.nudgePower(power * 3);
+      } else if (event.code === "Space" && !(event.target instanceof HTMLButtonElement)) {
+        event.preventDefault();
+        if (!event.repeat) this.golf.putt();
+      }
+      return;
+    }
+    if (this.stationActivity) {
+      if (event.target instanceof HTMLInputElement) return;
+      if (event.code === "Space" && !(event.target instanceof HTMLButtonElement)) {
+        event.preventDefault();
+        if (!event.repeat) this.stationActivity.primary(this.camera);
+      } else if (this.stationActivity.key(key, true)) {
+        event.preventDefault();
+        this.keys.add(key);
+      }
+      return;
+    }
+    if (key === "e") {
+      if (!event.repeat) this.tryInteract();
       return;
     }
     if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
@@ -1050,29 +1211,59 @@ export class OfficeScene {
   };
 
   private onKeyUp = (event: KeyboardEvent): void => {
-    this.keys.delete(event.key.toLowerCase());
+    const key = event.key.toLowerCase();
+    this.keys.delete(key);
+    this.stationActivity?.key(key, false);
   };
 
   private onBlur = (): void => {
+    for (const key of this.keys) this.stationActivity?.key(key, false);
+    if (this.dragging) this.stationActivity?.pointer("cancel", this.camera, 0, 0);
     this.keys.clear();
     this.dragging = false;
   };
 
   private onPointerDown = (event: PointerEvent): void => {
-    if (useGame.getState().screen !== "game") return;
+    if (useGame.getState().screen !== "game" || this.localComputerScreen) return;
+    if (!event.isPrimary || event.button !== 0) return;
     this.dragging = true;
+    this.dragTravel = 0;
     this.dragPointerId = event.pointerId;
     this.lastPointerX = event.clientX;
     this.lastPointerY = event.clientY;
     this.renderer.domElement.setPointerCapture(event.pointerId);
+    if (this.stationActivity) {
+      const point = this.pointerNdc(event);
+      this.stationActivity.pointer("down", this.camera, point.x, point.y);
+    }
   };
 
   private onPointerMove = (event: PointerEvent): void => {
+    if (this.localComputerScreen) {
+      this.renderer.domElement.style.cursor = this.hitsComputerScreen(event) ? "pointer" : "";
+      return;
+    }
     if (!this.dragging || event.pointerId !== this.dragPointerId) return;
     const dx = event.clientX - this.lastPointerX;
     const dy = event.clientY - this.lastPointerY;
     this.lastPointerX = event.clientX;
     this.lastPointerY = event.clientY;
+    this.dragTravel += Math.hypot(dx, dy);
+    if (this.basketball) {
+      this.basketball.aim(dx * 0.0025, -dy * 0.0025);
+      return;
+    }
+    if (this.golf) {
+      this.golf.aim(dx * 0.0034);
+      return;
+    }
+    if (this.stationActivity) {
+      if (this.stationActivity.capturesPointer) {
+        const point = this.pointerNdc(event);
+        this.stationActivity.pointer("move", this.camera, point.x, point.y);
+      } else if (this.dragTravel > 5) this.stationActivity.aim(-dx * 0.004, -dy * 0.004);
+      return;
+    }
     this.cameraYaw = THREE.MathUtils.clamp(
       this.cameraYaw - dx * 0.0045,
       -CAMERA.maxYaw,
@@ -1087,13 +1278,55 @@ export class OfficeScene {
 
   private onPointerUp = (event: PointerEvent): void => {
     if (event.pointerId !== this.dragPointerId) return;
+    if (this.dragging && this.stationActivity) {
+      const point = this.pointerNdc(event);
+      if (this.stationActivity.capturesPointer) {
+        this.stationActivity.pointer(event.type === "pointercancel" ? "cancel" : "up", this.camera, point.x, point.y);
+      } else if (event.type === "pointerup" && this.dragTravel <= 5) {
+        this.stationActivity.tap(this.camera, point.x, point.y);
+      }
+    }
     this.dragging = false;
     this.dragPointerId = -1;
   };
 
+  private pointerNdc(event: MouseEvent): THREE.Vector2 {
+    const { left, top, width, height } = this.renderer.domElement.getBoundingClientRect();
+    return this.mousePosition.set(((event.clientX - left) / width) * 2 - 1, 1 - ((event.clientY - top) / height) * 2);
+  }
+
+  private hitsComputerScreen(event: MouseEvent): boolean {
+    const screen = this.localComputerScreen;
+    if (!screen || useGame.getState().prompt?.id !== "computer") return false;
+    this.raycaster.setFromCamera(this.pointerNdc(event), this.camera);
+    this.raycaster.far = Infinity;
+    return this.raycaster.intersectObject(screen.mesh, false).length > 0;
+  }
+
+  private hitsElevator(event: MouseEvent): boolean {
+    if (!this.elevatorDoor) return false;
+    if (distance(this.localX, this.localZ, ELEVATOR.landingX, ELEVATOR.z) > 2.4) return false;
+    this.raycaster.setFromCamera(this.pointerNdc(event), this.camera);
+    this.raycaster.far = Infinity;
+    return this.raycaster.intersectObject(this.elevatorDoor, false).length > 0;
+  }
+
+  private onCanvasClick = (event: MouseEvent): void => {
+    if (event.button !== 0 || this.dragTravel > 5) return;
+    if (this.hitsComputerScreen(event)) {
+      this.tryInteract();
+      return;
+    }
+    if (useGame.getState().screen === "game" && this.hitsElevator(event)) {
+      this.keys.clear();
+      useGame.getState().setElevatorOpen(true);
+    }
+  };
+
   private onWheel = (event: WheelEvent): void => {
-    if (useGame.getState().screen !== "game") return;
+    if (useGame.getState().screen !== "game" || this.localComputerScreen) return;
     event.preventDefault();
+    if (this.basketball || this.golf || this.stationActivity) return;
     this.cameraDistance = THREE.MathUtils.clamp(
       this.cameraDistance + event.deltaY * 0.0025,
       CAMERA.minDistance,
@@ -1116,9 +1349,9 @@ export class OfficeScene {
   }
 
   private ambientBark(): void {
-    if (!this.running) return;
+    if (!this.running || net.isOffsite) return;
     const state = useGame.getState();
-    if (state.payday || state.inviteOpen || state.emoteWheel) return;
+    if (state.inviteOpen || state.emoteWheel) return;
     const nearby = [...this.npcs.keys()].filter((id) => {
       const def = this.npcDefs.get(id);
       if (!def) return false;
@@ -1142,13 +1375,6 @@ export class OfficeScene {
     if (payload.kind === "coffee") {
       this.spawnSteam(payload.x, payload.y, 6);
       return;
-    }
-    if (payload.kind === "fix") {
-      this.spawnSparks(payload.x, payload.y);
-      return;
-    }
-    if (payload.kind === "coin") {
-      this.spawnFloatLabel(payload.x, 2.1, payload.y, "+$");
     }
   }
 
@@ -1216,26 +1442,6 @@ export class OfficeScene {
     }
   }
 
-  private spawnSparks(x: number, z: number): void {
-    for (let i = 0; i < 10; i += 1) {
-      const material = new THREE.MeshBasicMaterial({ color: 0xf1d18a });
-      const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 4), material);
-      mesh.position.set(x + (Math.random() - 0.5) * 0.5, 0.9 + Math.random() * 0.3, z + (Math.random() - 0.5) * 0.5);
-      this.scene.add(mesh);
-      this.confetti.push({
-        mesh,
-        velocity: new THREE.Vector3(
-          (Math.random() - 0.5) * 1.6,
-          0.8 + Math.random() * 1.2,
-          (Math.random() - 0.5) * 1.6,
-        ),
-        spin: new THREE.Vector3(0, 0, 0),
-        life: 0,
-        maxLife: 0.55,
-      });
-    }
-  }
-
   private spawnFootstepDust(x: number, z: number): void {
     const material = new THREE.MeshBasicMaterial({
       color: 0xd7cdb9,
@@ -1256,22 +1462,6 @@ export class OfficeScene {
       life: 0,
       maxLife: 0.55,
     });
-  }
-
-  private spawnFloatLabel(x: number, y: number, z: number, text: string): void {
-    const element = document.createElement("div");
-    element.className = "scene-float";
-    element.textContent = text;
-    const object = new CSS2DObject(element);
-    object.position.set(x, y, z);
-    this.scene.add(object);
-    this.floatLabels.push({ object, element, life: 0 });
-    window.setTimeout(() => {
-      object.removeFromParent();
-      element.remove();
-      const index = this.floatLabels.findIndex((item) => item.object === object);
-      if (index >= 0) this.floatLabels.splice(index, 1);
-    }, 1350);
   }
 
   private updateEffects(dt: number): void {
@@ -1317,10 +1507,5 @@ export class OfficeScene {
     }
     this.confetti.length = 0;
     this.steam.length = 0;
-    for (const label of this.floatLabels) {
-      label.object.removeFromParent();
-      label.element.remove();
-    }
-    this.floatLabels.length = 0;
   }
 }

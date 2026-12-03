@@ -1,6 +1,6 @@
 /**
  * Shared game constants. Used by the Colyseus server and the Three.js client
- * so movement, map bounds and the workday stay in lockstep.
+ * so movement and map bounds stay in lockstep.
  *
  * World units are meters in the 3D build.
  */
@@ -12,44 +12,39 @@ export const MAX_NET_SPEED = 5.4; // server validation ceiling
 export const TICK_HZ = 20;
 export const STATE_PATCH_HZ = 15;
 
-export const OFFICE_FLOOR_IDS = [1, 2, 3] as const;
+export const BASEMENT_FLOOR = 0;
+export const OFFICE_FLOOR_IDS = [1, 2, 3, BASEMENT_FLOOR] as const;
 export type FloorId = (typeof OFFICE_FLOOR_IDS)[number];
 export const GROUND_FLOOR: FloorId = 1;
 
 export function isFloorId(value: unknown): value is FloorId {
-  return value === 1 || value === 2 || value === 3;
+  return OFFICE_FLOOR_IDS.some((floor) => floor === value);
 }
 
-export const DAY_START_MINUTES = 9 * 60;
-export const DAY_END_MINUTES = 17 * 60;
-export const DAY_LENGTH_MS = 8 * 60 * 1000; // an 8-minute workday
-export const PAYDAY_PAUSE_MS = 19_000;
+export function floorCode(floor: FloorId): string {
+  return floor === BASEMENT_FLOOR ? "B1" : String(floor);
+}
 
-export const START_ENERGY = 100;
-export const MAX_ENERGY = 100;
-export const TASK_ENERGY_COST = 14;
-export const COFFEE_ENERGY = 32;
+export function floorLabel(floor: FloorId): string {
+  return floor === BASEMENT_FLOOR ? floorCode(floor) : `Floor ${floor}`;
+}
+
 export const COFFEE_COOLDOWN_MS = 10_000;
-export const TASK_DURATION_MS = 6_500;
-export const TASK_COOLDOWN_MS = 14_000;
-export const TASK_REWARD = 120;
-export const DAILY_QUOTA = 6;
-
-export const CHAT_MAX_LENGTH = 160;
-export const CHAT_COOLDOWN_MS = 900;
+export const WATER_COOLDOWN_MS = 8_000;
+export const WATER_DRINK_MS = 1_650;
 
 export const PRESETS = [
   {
     id: "manager",
     name: "The Boss",
-    tagline: "Leads by instinct. Mostly bad instinct.",
+    tagline: "Always ready to run the team demo.",
     color: "#5b6b82",
     skin: "light",
   },
   {
     id: "assistant",
     name: "Assistant",
-    tagline: "Beets. Bears. Boundaries.",
+    tagline: "Keeps the team moving.",
     color: "#b08a3e",
     skin: "light",
   },
@@ -62,8 +57,8 @@ export const PRESETS = [
   },
   {
     id: "sales",
-    name: "Sales",
-    tagline: "Technically working. Emotionally elsewhere.",
+    name: "Engineer",
+    tagline: "Reviews the code and the pizza menu.",
     color: "#4b7088",
     skin: "light",
   },
@@ -103,21 +98,4 @@ export function isPreset(value: unknown): value is PresetId {
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
-}
-
-export function formatClock(minutes: number): string {
-  const total = Math.round(minutes);
-  const h24 = Math.floor(total / 60) % 24;
-  const m = ((total % 60) + 60) % 60;
-  const h = h24 % 12 === 0 ? 12 : h24 % 12;
-  const suffix = h24 >= 12 ? "PM" : "AM";
-  return `${h}:${m.toString().padStart(2, "0")} ${suffix}`;
-}
-
-export function money(value: number): string {
-  return value.toLocaleString("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  });
 }

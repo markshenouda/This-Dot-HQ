@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { MAX_PLAYERS } from "@shared/constants";
+import { OFFSITE_CAPACITY } from "@shared/offsite";
 import { useGame } from "../store";
 import { CheckIcon, CloseIcon, CopyIcon, LinkIcon } from "./icons";
 
@@ -28,6 +29,7 @@ export function InviteModal() {
   const open = useGame((state) => state.inviteOpen);
   const roomId = useGame((state) => state.roomId);
   const isPrivate = useGame((state) => state.isPrivate);
+  const isOffsite = useGame((state) => state.isOffsite);
   const view = useGame((state) => state.view);
   const close = useGame((state) => state.toggleInvite);
   const [copied, setCopied] = useState<"link" | "code" | null>(null);
@@ -40,7 +42,7 @@ export function InviteModal() {
 
   if (!open || !roomId) return null;
 
-  const link = `${window.location.origin}${window.location.pathname}?room=${roomId}`;
+  const link = `${window.location.origin}${window.location.pathname}?room=${roomId}${isOffsite ? "&offsite=1" : ""}`;
   const online = view?.players.filter((player) => player.connected).length ?? 1;
 
   const copy = async (kind: "link" | "code", value: string) => {
@@ -67,7 +69,7 @@ export function InviteModal() {
           </div>
           <div>
             <span className="eyebrow">
-              {isPrivate ? "PRIVATE OFFICE" : "PUBLIC OFFICE"}
+              {isOffsite ? "THIS DOT OFFSITE" : isPrivate ? "PRIVATE OFFICE" : "PUBLIC OFFICE"}
             </span>
             <h2>Bring a coworker.</h2>
             <p>They'll spawn at reception. Tell them to bring coffee.</p>
@@ -119,7 +121,7 @@ export function InviteModal() {
           </label>
 
           <p className="invite-note">
-            Up to {MAX_PLAYERS} coworkers per office. {online} already clocked in.
+            Up to {isOffsite ? OFFSITE_CAPACITY : MAX_PLAYERS} coworkers per office. {online} already here.
             {isPrivate
               ? " This is a private room — only people with this link or code can join."
               : " This link points at your current public office; if it fills up, coworkers can start a fresh one."}

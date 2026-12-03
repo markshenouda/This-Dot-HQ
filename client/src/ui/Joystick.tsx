@@ -1,24 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { inputState } from "../game/input";
 import { useGame } from "../store";
-import { PROMPT_ICONS } from "./icons";
 
 const MAX_OFFSET = 42;
 
 export function Joystick() {
   const touch = useGame((state) => state.touchMode);
-  const typing = useGame((state) => state.typing);
-  const payday = useGame((state) => state.payday);
   const inviteOpen = useGame((state) => state.inviteOpen);
   const elevatorOpen = useGame((state) => state.elevatorOpen);
+  const worldPanel = useGame((state) => state.worldPanel);
   const emoteWheel = useGame((state) => state.emoteWheel);
   const rosterOpen = useGame((state) => state.rosterOpen);
-  const chatOpen = useGame((state) => state.chatOpen);
-  const working = useGame((state) => state.working);
   const blocked = Boolean(
-    typing || payday || inviteOpen || elevatorOpen || emoteWheel || rosterOpen || chatOpen || working,
+    inviteOpen || elevatorOpen || worldPanel || emoteWheel || rosterOpen,
   );
-  const hidden = Boolean(chatOpen || working);
 
   const baseRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef(false);
@@ -65,9 +60,7 @@ export function Joystick() {
   return (
     <div
       ref={baseRef}
-      className={`joystick${active ? " is-active" : ""}${blocked ? " is-blocked" : ""}${
-        hidden ? " is-hidden" : ""
-      }`}
+      className={`joystick${active ? " is-active" : ""}${blocked ? " is-blocked" : ""}`}
       role="application"
       aria-label="Movement joystick"
       onPointerDown={(event) => {
@@ -92,9 +85,6 @@ export function Joystick() {
         style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
         aria-hidden="true"
       />
-      <span className="joystick-hint" aria-hidden="true">
-        MOVE
-      </span>
     </div>
   );
 }
@@ -102,60 +92,17 @@ export function Joystick() {
 export function TouchControls() {
   const touch = useGame((state) => state.touchMode);
   const prompt = useGame((state) => state.prompt);
-  const working = useGame((state) => state.working);
-  const payday = useGame((state) => state.payday);
-  const inviteOpen = useGame((state) => state.inviteOpen);
-  const elevatorOpen = useGame((state) => state.elevatorOpen);
-  const emoteWheel = useGame((state) => state.emoteWheel);
-  const typing = useGame((state) => state.typing);
-  const chatOpen = useGame((state) => state.chatOpen);
-  const setChatOpen = useGame((state) => state.setChatOpen);
-  const toggleEmoteWheel = useGame((state) => state.toggleEmoteWheel);
+  const blocked = useGame((state) => Boolean(state.inviteOpen ||
+    state.elevatorOpen || state.worldPanel || state.emoteWheel || state.rosterOpen));
   const interact = useGame((state) => state.interact);
+  const standUp = useGame((state) => state.standUp);
 
-  if (!touch) return null;
-  const blocked = Boolean(payday || inviteOpen || elevatorOpen || emoteWheel || typing || chatOpen || working);
-  const hidden = Boolean(chatOpen || working);
-  const actionDisabled = !prompt || Boolean(working) || blocked;
+  if (!touch || blocked || !prompt) return null;
 
   return (
-    <div
-      className={`touch-controls${blocked ? " is-blocked" : ""}${
-        hidden ? " is-hidden" : ""
-      }`}
-    >
-      {prompt && !working && !blocked && (
-        <span className="touch-prompt">{prompt.label}</span>
-      )}
-      <div className="touch-button-row">
-        <button
-          type="button"
-          className={`touch-button small${chatOpen ? " is-on" : ""}`}
-          aria-label="Toggle chat"
-          onClick={() => setChatOpen(!chatOpen)}
-        >
-          <span aria-hidden="true">💬</span>
-        </button>
-        <button
-          type="button"
-          className="touch-button small"
-          aria-label="Open emotes"
-          onClick={() => toggleEmoteWheel(true)}
-        >
-          <span aria-hidden="true">☺</span>
-        </button>
-        <button
-          type="button"
-          className="touch-button action"
-          aria-label={prompt?.label ?? "Interact"}
-          disabled={actionDisabled}
-          onClick={interact}
-        >
-          <span aria-hidden="true">
-            {prompt ? PROMPT_ICONS[prompt.icon] ?? "✋" : "—"}
-          </span>
-        </button>
-      </div>
+    <div className="touch-controls">
+      {prompt.id === "computer" && <button type="button" className="touch-prompt" onClick={standUp}>Stand up</button>}
+      <button type="button" className="touch-prompt touch-action" onClick={interact}>{prompt.label}</button>
     </div>
   );
 }

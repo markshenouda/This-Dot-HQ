@@ -1,6 +1,7 @@
-import { MAX_ENERGY, MAX_PLAYERS, PRESETS, money } from "@shared/constants";
+import { MAX_PLAYERS, PRESETS, floorLabel } from "@shared/constants";
+import { OFFSITE_CAPACITY } from "@shared/offsite";
 import { useGame } from "../store";
-import { ClipboardIcon, CloseIcon, LinkIcon } from "./icons";
+import { CloseIcon, LinkIcon } from "./icons";
 import { PresetPortrait } from "./Portrait";
 
 function roleName(preset: string): string {
@@ -13,6 +14,7 @@ export function RosterPanel() {
   const selfId = useGame((state) => state.selfId);
   const close = useGame((state) => state.toggleRoster);
   const openInvite = useGame((state) => state.toggleInvite);
+  const isOffsite = useGame((state) => state.isOffsite);
   if (!open || !view) return null;
 
   const players = [...view.players].sort((a, b) => {
@@ -33,11 +35,11 @@ export function RosterPanel() {
       <aside className="roster-panel" aria-label="People in the office">
         <header className="drawer-head">
           <div>
-            <span className="eyebrow">EMPLOYEE DIRECTORY</span>
+            <span className="eyebrow">{isOffsite ? "THIS DOT HQ" : "EMPLOYEE DIRECTORY"}</span>
             <h2>
               In the office
               <span className="drawer-count">
-                {online}/{MAX_PLAYERS}
+                {online}/{isOffsite ? OFFSITE_CAPACITY : MAX_PLAYERS}
               </span>
             </h2>
           </div>
@@ -54,7 +56,6 @@ export function RosterPanel() {
         <div className="roster-list">
           {players.map((player) => {
             const isSelf = player.id === selfId;
-            const energyPct = Math.max(0, Math.min(100, (player.energy / MAX_ENERGY) * 100));
             return (
               <div
                 key={player.id}
@@ -62,24 +63,14 @@ export function RosterPanel() {
                   player.connected ? "" : " is-away"
                 }`}
               >
-                <PresetPortrait preset={player.preset} className="roster-avatar" />
+                <PresetPortrait preset={player.preset} appearance={player.appearance} name={player.name} className="roster-avatar" />
                 <div className="roster-info">
                   <div className="roster-name-row">
                     <strong>{player.name}</strong>
                     {isSelf && <span className="you-tag">YOU</span>}
                     {!player.connected && <span className="away-tag">AWAY</span>}
                   </div>
-                  <span className="roster-role">{roleName(player.preset)} · Floor {player.floor}</span>
-                  <div className="roster-meta">
-                    <span className="mini-energy">
-                      <span style={{ width: `${energyPct}%` }} />
-                    </span>
-                    <span className="roster-earned">{money(player.earned)}</span>
-                    <span className="roster-jobs">
-                      <ClipboardIcon size={12} />
-                      {player.tasksDone}
-                    </span>
-                  </div>
+                  <span className="roster-role">{isOffsite || player.appearance ? floorLabel(player.floor) : `${roleName(player.preset)} · ${floorLabel(player.floor)}`}</span>
                 </div>
               </div>
             );
@@ -87,7 +78,7 @@ export function RosterPanel() {
         </div>
 
         <footer className="drawer-foot">
-          <p>Need backup? A coworker makes every copier jam more survivable.</p>
+          <p>{isOffsite ? "Share the room link with your team in Meet." : "Invite a teammate to explore and play office games."}</p>
           <button
             type="button"
             className="secondary-button full"

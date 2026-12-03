@@ -1,73 +1,45 @@
 import type { Direction, EmoteId, FloorId, PresetId } from "./constants";
-
-export type RoomPhase = "work" | "payday";
+import type { OffsiteCommand, OffsiteView } from "./offsite";
+import type { AvatarAppearance } from "./avatar";
 
 export interface PlayerView {
   id: string;
   name: string;
   preset: PresetId;
+  appearance: AvatarAppearance | null;
   floor: FloorId;
   x: number;
   y: number;
   dir: Direction;
   moving: boolean;
+  seatId: string;
+  usingComputer: boolean;
+  drinking: boolean;
   connected: boolean;
-  energy: number;
-  earned: number;
-  tasksDone: number;
-  taskId: string;
-}
-
-export interface TaskView {
-  id: string;
-  status: "open" | "active" | "done";
-  claimedBy: string;
-  claimedByName: string;
-  progress: number;
-  x: number;
-  y: number;
 }
 
 export interface OfficeView {
   players: PlayerView[];
-  task: TaskView | null;
-  minutes: number;
-  day: number;
-  quota: number;
-  quotaGoal: number;
-  phase: RoomPhase;
+  board: BoardNote[];
+  dots: DotAward[];
 }
 
-export interface ChatMessage {
+export interface BoardNote {
   id: string;
-  sessionId: string;
-  name: string;
-  preset: PresetId;
+  author: string;
   text: string;
-  ts: number;
-  officeMinutes?: number;
-  system?: boolean;
 }
 
-export interface PaydayRow {
-  id: string;
-  name: string;
-  preset: PresetId;
-  earned: number;
-  tasks: number;
-  top: boolean;
-}
-
-export interface PaydaySummary {
-  day: number;
-  total: number;
-  topName: string;
-  rows: PaydayRow[];
+export interface DotAward {
+  title: string;
+  winner: string;
+  detail: string;
 }
 
 export interface JoinOptions {
   name: string;
   preset: PresetId;
+  appearance?: AvatarAppearance;
   private?: boolean;
 }
 
@@ -79,10 +51,6 @@ export interface MovePayload {
   moving: boolean;
 }
 
-export interface ChatPayload {
-  text: string;
-}
-
 export interface EmotePayload {
   emote: EmoteId;
 }
@@ -91,19 +59,20 @@ export interface InteractPayload {
   stationId: string;
 }
 
+export interface BoardNotePayload { text: string; }
+
+export interface ComputerPayload {
+  action: "open" | "close";
+}
+
 export interface ElevatorPayload {
   from: FloorId;
   to: FloorId;
 }
 
-export interface TaskCompletePayload {
-  taskId: string;
-}
-
 export interface WelcomePayload {
   roomId: string;
   isPrivate: boolean;
-  day: number;
 }
 
 export type ToastTone = "info" | "success" | "warn";
@@ -111,27 +80,6 @@ export type ToastTone = "info" | "success" | "warn";
 export interface ToastPayload {
   text: string;
   tone?: ToastTone;
-}
-
-export interface TaskStartedPayload {
-  taskId: string;
-  byId: string;
-  byName: string;
-  endsAt: number;
-  duration: number;
-}
-
-export interface TaskDonePayload {
-  taskId: string;
-  byName: string;
-  reward: number;
-  quota: number;
-  quotaGoal: number;
-}
-
-export interface TaskCancelledPayload {
-  taskId: string;
-  reason: string;
 }
 
 export interface CorrectionPayload {
@@ -146,15 +94,11 @@ export interface EmoteEventPayload {
 }
 
 export interface FxPayload {
-  kind: "coffee" | "confetti" | "fix" | "coin";
+  kind: "coffee" | "confetti";
   floor: FloorId;
   x: number;
   y: number;
   playerId?: string;
-}
-
-export interface DayStartPayload {
-  day: number;
 }
 
 /**
@@ -163,12 +107,12 @@ export interface DayStartPayload {
  */
 export interface ClientMessages {
   move: MovePayload;
-  chat: ChatPayload;
   emote: EmotePayload;
   interact: InteractPayload;
+  "board:write": BoardNotePayload;
+  computer: ComputerPayload;
   elevator: ElevatorPayload;
-  "task:complete": TaskCompletePayload;
-  "task:cancel": TaskCompletePayload;
+  "offsite:command": OffsiteCommand;
 }
 
 /**
@@ -176,16 +120,11 @@ export interface ClientMessages {
  */
 export interface ServerMessages {
   welcome: WelcomePayload;
-  chat: ChatMessage;
   toast: ToastPayload;
   emote: EmoteEventPayload;
   correction: CorrectionPayload;
-  "task:started": TaskStartedPayload;
-  "task:done": TaskDonePayload;
-  "task:cancelled": TaskCancelledPayload;
-  payday: PaydaySummary;
-  "day:start": DayStartPayload;
   fx: FxPayload;
+  "offsite:state": OffsiteView;
 }
 
 export type ClientMessageType = keyof ClientMessages;

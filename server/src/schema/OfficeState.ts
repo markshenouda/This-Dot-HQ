@@ -5,48 +5,41 @@ import { schema, t, type SchemaType } from "@colyseus/schema";
  * The exported type aliases are the instance types used by Room generics.
  */
 
+export const AvatarAppearanceState = schema({
+  skin: t.string(),
+  hairColor: t.string(),
+  hairStyle: t.string(),
+  outfit: t.string(),
+  glasses: t.boolean(),
+}, "AvatarAppearanceState");
+
 export const PlayerState = schema(
   {
     name: t.string(),
     preset: t.string(),
+    appearance: AvatarAppearanceState,
     floor: t.number(),
     x: t.number(),
     y: t.number(),
     dir: t.string(),
     moving: t.boolean(),
+    seatId: t.string(),
+    usingComputer: t.boolean(),
+    drinking: t.boolean(),
     connected: t.boolean(),
-    energy: t.number(),
-    earned: t.number(),
-    tasksDone: t.number(),
-    taskId: t.string(),
   },
   "PlayerState",
 );
 export type PlayerState = SchemaType<typeof PlayerState>;
 
-export const TaskState = schema(
-  {
-    id: t.string(),
-    status: t.string(),
-    claimedBy: t.string(),
-    claimedByName: t.string(),
-    progress: t.number(),
-    x: t.number(),
-    y: t.number(),
-  },
-  "TaskState",
-);
-export type TaskState = SchemaType<typeof TaskState>;
+export const BoardNoteState = schema({ id: t.string(), author: t.string(), text: t.string() }, "BoardNoteState");
+export const DotAwardState = schema({ title: t.string(), winner: t.string(), detail: t.string() }, "DotAwardState");
 
 export const OfficeState = schema(
   {
     players: t.map(PlayerState),
-    task: TaskState,
-    minutes: t.number(),
-    day: t.number(),
-    quota: t.number(),
-    quotaGoal: t.number(),
-    phase: t.string(),
+    board: t.array(BoardNoteState),
+    dots: t.array(DotAwardState),
   },
   "OfficeState",
 );

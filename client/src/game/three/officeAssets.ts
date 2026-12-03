@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { BoardNote } from "@shared/protocol";
 
 /**
  * Loads the generated material swatches and builds the small procedural
@@ -36,33 +37,6 @@ async function loadTexture(
   texture.repeat.set(repeatX, repeatY);
   texture.anisotropy = 8;
   return texture;
-}
-
-function makeSignTexture(): THREE.CanvasTexture {
-  return canvasTexture(1024, 256, (ctx, w, h) => {
-    const gradient = ctx.createLinearGradient(0, 0, 0, h);
-    gradient.addColorStop(0, "#3576b1");
-    gradient.addColorStop(1, "#1b4774");
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = "rgba(255,255,255,0.82)";
-    ctx.lineWidth = 8;
-    ctx.strokeRect(16, 16, w - 32, h - 32);
-    ctx.fillStyle = "#ffffff";
-    ctx.textAlign = "center";
-    ctx.font = "700 88px Arial, Helvetica, sans-serif";
-    ctx.fillText("DUNDER MIFFLIN", w / 2, 125);
-    ctx.fillStyle = "rgba(255,255,255,0.82)";
-    ctx.font = "600 28px Arial, Helvetica, sans-serif";
-    ctx.letterSpacing = "8px";
-    ctx.fillText("SCRANTON, PENNSYLVANIA", w / 2, 183);
-    ctx.strokeStyle = "rgba(255,255,255,0.45)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(220, 150);
-    ctx.lineTo(w - 220, 150);
-    ctx.stroke();
-  });
 }
 
 function makeClockTexture(): THREE.CanvasTexture {
@@ -104,54 +78,96 @@ function makeClockTexture(): THREE.CanvasTexture {
   });
 }
 
+function drawBlankWhiteboard(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  ctx.fillStyle = "#f2f0e9";
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = "#c8c4b8";
+  ctx.lineWidth = 12;
+  ctx.strokeRect(8, 8, w - 16, h - 16);
+  ctx.strokeStyle = "#3f6e8c";
+  ctx.lineWidth = 7;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(100, 140);
+  ctx.lineTo(280, 90);
+  ctx.lineTo(420, 155);
+  ctx.stroke();
+  ctx.strokeStyle = "#a44336";
+  ctx.beginPath();
+  ctx.moveTo(100, 190);
+  ctx.lineTo(340, 190);
+  ctx.lineTo(340, 300);
+  ctx.lineTo(160, 300);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.strokeStyle = "#4f6e4a";
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(590, 120);
+  ctx.lineTo(860, 120);
+  ctx.moveTo(590, 180);
+  ctx.lineTo(800, 180);
+  ctx.moveTo(590, 240);
+  ctx.lineTo(900, 240);
+  ctx.stroke();
+  ctx.fillStyle = "#3f6e8c";
+  ctx.font = "700 52px Arial, sans-serif";
+  ctx.fillText("BUILD HEALTH", 560, 90);
+  ctx.fillStyle = "#a44336";
+  ctx.font = "700 40px Arial, sans-serif";
+  ctx.fillText("SHIP IT!", 170, 380);
+  ctx.strokeStyle = "#b08a3e";
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(560, 320);
+  ctx.lineTo(700, 280);
+  ctx.lineTo(840, 340);
+  ctx.lineTo(930, 300);
+  ctx.stroke();
+}
+
 function makeWhiteboardTexture(): THREE.CanvasTexture {
-  return canvasTexture(1024, 512, (ctx, w, h) => {
+  return canvasTexture(1024, 512, drawBlankWhiteboard);
+}
+
+export function drawBoardNotes(texture: THREE.Texture, notes: BoardNote[]): void {
+  const canvas = texture.image as HTMLCanvasElement;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  if (!notes.length) {
+    drawBlankWhiteboard(ctx, canvas.width, canvas.height);
+  } else {
     ctx.fillStyle = "#f2f0e9";
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = "#c8c4b8";
-    ctx.lineWidth = 12;
-    ctx.strokeRect(8, 8, w - 16, h - 16);
-    ctx.strokeStyle = "#3f6e8c";
-    ctx.lineWidth = 7;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(100, 140);
-    ctx.lineTo(280, 90);
-    ctx.lineTo(420, 155);
-    ctx.stroke();
-    ctx.strokeStyle = "#a44336";
-    ctx.beginPath();
-    ctx.moveTo(100, 190);
-    ctx.lineTo(340, 190);
-    ctx.lineTo(340, 300);
-    ctx.lineTo(160, 300);
-    ctx.closePath();
-    ctx.stroke();
-    ctx.strokeStyle = "#4f6e4a";
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(590, 120);
-    ctx.lineTo(860, 120);
-    ctx.moveTo(590, 180);
-    ctx.lineTo(800, 180);
-    ctx.moveTo(590, 240);
-    ctx.lineTo(900, 240);
-    ctx.stroke();
-    ctx.fillStyle = "#3f6e8c";
-    ctx.font = "700 52px Arial, sans-serif";
-    ctx.fillText("Q3 NUMBERS", 560, 90);
-    ctx.fillStyle = "#a44336";
-    ctx.font = "700 40px Arial, sans-serif";
-    ctx.fillText("PAPER!", 170, 380);
-    ctx.strokeStyle = "#b08a3e";
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(560, 320);
-    ctx.lineTo(700, 280);
-    ctx.lineTo(840, 340);
-    ctx.lineTo(930, 300);
-    ctx.stroke();
-  });
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#303d3a";
+    ctx.font = "bold 44px Arial, sans-serif";
+    ctx.fillText("OFFICE NOTES", 36, 63);
+    notes.forEach((note, i) => {
+      const x = 36 + (i % 2) * 483;
+      const y = 95 + Math.floor(i / 2) * 126;
+      ctx.fillStyle = ["#e4d7a4", "#c9dfd5", "#e3c7b0"][i % 3];
+      ctx.fillRect(x, y, 445, 106);
+      ctx.fillStyle = "#334540";
+      ctx.font = "bold 23px Arial, sans-serif";
+      ctx.fillText(note.author, x + 14, y + 29, 417);
+      ctx.font = "26px Arial, sans-serif";
+      const words = note.text.split(" ");
+      let line = "";
+      let row = 0;
+      for (const word of words) {
+        const next = line ? `${line} ${word}` : word;
+        if (line && ctx.measureText(next).width > 410 && row === 0) {
+          ctx.fillText(line, x + 14, y + 59, 417);
+          line = word;
+          row += 1;
+        } else {
+          line = next;
+        }
+      }
+      ctx.fillText(line, x + 14, y + 59 + row * 29, 417);
+    });
+  }
+  texture.needsUpdate = true;
 }
 
 function makeRugTexture(variant: string): THREE.CanvasTexture {
@@ -242,15 +258,32 @@ function makeLinoTexture(): THREE.CanvasTexture {
   });
 }
 
+function makeBasementFloorTexture(): THREE.CanvasTexture {
+  const texture = canvasTexture(128, 128, (ctx, w, h) => {
+    ctx.fillStyle = "#646d73";
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 1300; i += 1) {
+      ctx.fillStyle = i % 2 ? "#737c80" : "#596167";
+      ctx.fillRect((i * 23) % w, (i * 39 + Math.floor(i / w) * 11) % h, 2, 1);
+    }
+    ctx.fillStyle = "#414a50";
+    ctx.fillRect(0, 0, w, 2);
+    ctx.fillRect(0, 0, 2, h);
+    ctx.fillStyle = "#747d83";
+    ctx.fillRect(2, 2, w - 2, 1);
+    ctx.fillRect(2, 2, 1, h - 2);
+  });
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(22, 17.5);
+  return texture;
+}
+
 function makeScreenTexture(): THREE.CanvasTexture {
   return canvasTexture(256, 192, (ctx, w, h) => {
     ctx.fillStyle = "#102725";
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = "#2b5a50";
     ctx.fillRect(0, 0, w, 30);
-    ctx.fillStyle = "#8fb9a9";
-    ctx.font = "600 12px monospace";
-    ctx.fillText("DUNDER MIFFLIN", 12, 19);
     ctx.fillStyle = "#1e4a45";
     for (let y = 48; y < h - 20; y += 22) {
       ctx.fillRect(16, y, w - 32, 10);
@@ -264,45 +297,47 @@ function makeScreenTexture(): THREE.CanvasTexture {
   });
 }
 
-function makeDesktopTexture(): THREE.CanvasTexture {
-  return canvasTexture(256, 192, (ctx, w, h) => {
+function makeDesktopTexture(showPrompt = false): THREE.CanvasTexture {
+  return canvasTexture(512, 340, (ctx, w, h) => {
     const background = ctx.createLinearGradient(0, 0, w, h);
-    background.addColorStop(0, "#607b9a");
-    background.addColorStop(1, "#264e68");
+    background.addColorStop(0, "#172c43");
+    background.addColorStop(0.57, "#205562");
+    background.addColorStop(1, "#4e9787");
     ctx.fillStyle = background;
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = "#233d64";
-    ctx.fillRect(0, 176, w, 16);
-    ctx.fillStyle = "#437454";
-    ctx.fillRect(0, 176, 54, 16);
-    ctx.fillStyle = "#d3decd";
-    ctx.font = "bold 9px sans-serif";
-    ctx.fillText("Start", 12, 187);
-    ctx.fillStyle = "#e4dfd0";
-    ctx.fillRect(43, 25, 182, 128);
-    ctx.fillStyle = "#355568";
-    ctx.fillRect(43, 25, 182, 17);
-    ctx.fillStyle = "#f3f0e3";
-    ctx.fillText("Branch Orders", 51, 37);
-    ctx.fillStyle = "#bac9ae";
-    ctx.fillRect(52, 53, 164, 16);
-    ctx.strokeStyle = "#abae9f";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let y = 69; y <= 141; y += 12) {
-      ctx.moveTo(52, y);
-      ctx.lineTo(216, y);
+    ctx.fillStyle = "#101f3533";
+    for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 1);
+    ctx.font = "15px sans-serif";
+    for (const [i, [name, color, glyph]] of [
+      ["Inbox", "#aed1c3", "✉"], ["Projects", "#e4c38d", "▤"], ["Notepad", "#ccd5eb", "≡"],
+    ].entries()) {
+      const y = 20 + i * 77;
+      ctx.fillStyle = color;
+      ctx.fillRect(31, y, 33, 31);
+      ctx.fillStyle = "#1b2d3a";
+      ctx.textAlign = "center";
+      ctx.fillText(glyph, 47, y + 21);
+      ctx.fillStyle = "#fffbe9";
+      ctx.fillText(name, 47, y + 49);
     }
-    for (const x of [52, 109, 151, 185, 216]) {
-      ctx.moveTo(x, 53);
-      ctx.lineTo(x, 141);
-    }
-    ctx.stroke();
-    ctx.fillStyle = "#62716b";
-    for (let row = 0; row < 5; row += 1) {
-      ctx.fillRect(58, 74 + row * 12, 25 + (row % 3) * 6, 2);
-      ctx.fillRect(124, 74 + row * 12, 16, 2);
-      ctx.fillRect(167, 74 + row * 12, 10, 2);
+    ctx.fillStyle = "#bec8d0";
+    ctx.fillRect(0, h - 35, w, 35);
+    ctx.fillStyle = "#f0f2e9";
+    ctx.fillRect(6, h - 29, 110, 23);
+    ctx.fillStyle = "#1b2d3a";
+    ctx.font = "bold 16px sans-serif";
+    ctx.fillText("This Dot OS", 61, h - 12);
+
+    if (showPrompt) {
+      ctx.fillStyle = "#142838";
+      ctx.fillRect(98, 100, 389, 112);
+      ctx.fillStyle = "#e1ebe6";
+      ctx.fillRect(104, 106, 377, 100);
+      ctx.fillStyle = "#1b2d3a";
+      ctx.font = "bold 35px sans-serif";
+      ctx.fillText("Open This Dot OS", 293, 149);
+      ctx.font = "22px sans-serif";
+      ctx.fillText("Select the screen or press E", 293, 181);
     }
   });
 }
@@ -332,16 +367,18 @@ function makeCoffeeSignTexture(): THREE.CanvasTexture {
     ctx.fillStyle = "#f1e7d2";
     ctx.textAlign = "center";
     ctx.font = "700 34px Georgia, serif";
-    ctx.fillText("FUEL", w / 2, 58);
+    ctx.fillText("COFFEE", w / 2, 58);
     ctx.font = "600 18px Arial, sans-serif";
     ctx.fillStyle = "#d8b46a";
-    ctx.fillText("THE PAPER", w / 2, 88);
+    ctx.fillText("CORNER", w / 2, 88);
   });
 }
 
 export interface OfficeMaterials {
   carpetFloor: THREE.MeshStandardMaterial;
   operationsFloor: THREE.MeshStandardMaterial;
+  basementFloor: THREE.MeshStandardMaterial;
+  basementWall: THREE.MeshStandardMaterial;
   woodFloor: THREE.MeshStandardMaterial;
   linoFloor: THREE.MeshStandardMaterial;
   wall: THREE.MeshStandardMaterial;
@@ -364,6 +401,7 @@ export interface OfficeMaterials {
   fabricTeal: THREE.MeshStandardMaterial;
   fabricGreen: THREE.MeshStandardMaterial;
   leather: THREE.MeshStandardMaterial;
+  pitMat: THREE.MeshStandardMaterial;
   plant: THREE.MeshStandardMaterial;
   plantDark: THREE.MeshStandardMaterial;
   pot: THREE.MeshStandardMaterial;
@@ -372,18 +410,23 @@ export interface OfficeMaterials {
   gold: THREE.MeshStandardMaterial;
   white: THREE.MeshStandardMaterial;
   red: THREE.MeshStandardMaterial;
+  brandRed: THREE.MeshBasicMaterial;
+  brandBracket: THREE.MeshBasicMaterial;
   blue: THREE.MeshStandardMaterial;
   orange: THREE.MeshStandardMaterial;
+  serverLed: THREE.MeshBasicMaterial;
+  amberLed: THREE.MeshBasicMaterial;
+  utilityLight: THREE.MeshBasicMaterial;
   mug: THREE.MeshStandardMaterial;
   water: THREE.MeshPhysicalMaterial;
   sky: THREE.MeshBasicMaterial;
-  sign: THREE.MeshBasicMaterial;
   poster: THREE.MeshBasicMaterial;
   whiteboard: THREE.MeshBasicMaterial;
   clock: THREE.MeshBasicMaterial;
   coffeeSign: THREE.MeshBasicMaterial;
   screenTexture: THREE.MeshBasicMaterial;
   desktop: THREE.MeshBasicMaterial;
+  desktopPrompt: THREE.MeshBasicMaterial;
   linoTexture: THREE.Texture;
   rugTextures: Record<string, THREE.Texture>;
   allTextures: THREE.Texture[];
@@ -403,13 +446,14 @@ export async function loadOfficeMaterials(): Promise<OfficeMaterials> {
   lino.wrapS = THREE.RepeatWrapping;
   lino.wrapT = THREE.RepeatWrapping;
   lino.repeat.set(4, 4);
+  const basementFloor = makeBasementFloorTexture();
 
-  const signTexture = makeSignTexture();
   const clockTexture = makeClockTexture();
   const whiteboardTexture = makeWhiteboardTexture();
   const posterTexture = makePosterTexture();
   const screenTexture = makeScreenTexture();
   const desktop = makeDesktopTexture();
+  const desktopPrompt = makeDesktopTexture(true);
   const fabric = makeFabricTexture();
   fabric.wrapS = fabric.wrapT = THREE.RepeatWrapping;
   fabric.repeat.set(3, 2);
@@ -428,6 +472,8 @@ export async function loadOfficeMaterials(): Promise<OfficeMaterials> {
   const materials: OfficeMaterials = {
     carpetFloor: standard({ map: carpet, color: 0xb6beb8, roughness: 0.96 }),
     operationsFloor: standard({ map: carpet, color: 0xa3b4c5, roughness: 0.96 }),
+    basementFloor: standard({ map: basementFloor, roughness: 0.92 }),
+    basementWall: standard({ map: wall, color: 0x9da4aa, roughness: 0.98 }),
     woodFloor: standard({ map: wood, color: 0xc7a06b, roughness: 0.62 }),
     linoFloor: standard({ map: lino, color: 0xffffff, roughness: 0.55 }),
     wall: standard({ map: wall, color: 0xe7ddc8, roughness: 0.95 }),
@@ -458,6 +504,7 @@ export async function loadOfficeMaterials(): Promise<OfficeMaterials> {
     fabricTeal: standard({ map: fabric, color: 0x507b76, roughness: 0.92 }),
     fabricGreen: standard({ map: fabric, color: 0x788c73, roughness: 0.93 }),
     leather: standard({ color: 0x6b4a3b, roughness: 0.78 }),
+    pitMat: standard({ color: 0x2b3d41, roughness: 0.94, metalness: 0.02 }),
     plant: standard({ color: 0x628852, roughness: 0.74, side: THREE.DoubleSide }),
     plantDark: standard({ color: 0x3a6348, roughness: 0.83, side: THREE.DoubleSide }),
     pot: standard({ color: 0x7a4d39, roughness: 0.9 }),
@@ -471,8 +518,13 @@ export async function loadOfficeMaterials(): Promise<OfficeMaterials> {
     gold: standard({ color: 0xd6b264, roughness: 0.32, metalness: 0.7 }),
     white: standard({ color: 0xf2eee3, roughness: 0.75 }),
     red: standard({ color: 0x9e4336, roughness: 0.8 }),
+    brandRed: new THREE.MeshBasicMaterial({ color: 0xf46562, toneMapped: false }),
+    brandBracket: new THREE.MeshBasicMaterial({ color: 0xa2b4cf, toneMapped: false }),
     blue: standard({ color: 0x365b7e, roughness: 0.8 }),
     orange: standard({ color: 0xc47a3b, roughness: 0.85 }),
+    serverLed: new THREE.MeshBasicMaterial({ color: 0x6fe9d8, toneMapped: false }),
+    amberLed: new THREE.MeshBasicMaterial({ color: 0xf4bf65, toneMapped: false }),
+    utilityLight: new THREE.MeshBasicMaterial({ color: 0xd1eaff, toneMapped: false }),
     mug: standard({ color: 0xf0e8d8, roughness: 0.45 }),
     water: new THREE.MeshPhysicalMaterial({
       color: 0x8fc6d5,
@@ -482,13 +534,13 @@ export async function loadOfficeMaterials(): Promise<OfficeMaterials> {
       transmission: 0.2,
     }),
     sky: new THREE.MeshBasicMaterial({ map: sky, color: 0xbfb3a1, toneMapped: true }),
-    sign: new THREE.MeshBasicMaterial({ map: signTexture, toneMapped: false }),
     poster: new THREE.MeshBasicMaterial({ map: posterTexture, toneMapped: false }),
     whiteboard: new THREE.MeshBasicMaterial({ map: whiteboardTexture, toneMapped: false }),
     clock: new THREE.MeshBasicMaterial({ map: clockTexture, transparent: true, toneMapped: false }),
     coffeeSign: new THREE.MeshBasicMaterial({ map: coffeeSignTexture, toneMapped: false }),
     screenTexture: new THREE.MeshBasicMaterial({ map: screenTexture, toneMapped: false }),
     desktop: new THREE.MeshBasicMaterial({ map: desktop, toneMapped: false }),
+    desktopPrompt: new THREE.MeshBasicMaterial({ map: desktopPrompt, toneMapped: false }),
     linoTexture: lino,
     rugTextures: rugs,
     allTextures: [
@@ -497,12 +549,13 @@ export async function loadOfficeMaterials(): Promise<OfficeMaterials> {
       wall,
       sky,
       lino,
-      signTexture,
+      basementFloor,
       clockTexture,
       whiteboardTexture,
       posterTexture,
       screenTexture,
       desktop,
+      desktopPrompt,
       fabric,
       coffeeSignTexture,
       ...Object.values(rugs),

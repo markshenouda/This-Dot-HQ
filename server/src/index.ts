@@ -12,6 +12,7 @@ const config = defineServer({
   rooms: {
     office: defineRoom(OfficeRoom, { private: false }),
     "office-private": defineRoom(OfficeRoom, { private: true }),
+    "office-offsite": defineRoom(OfficeRoom, { private: true }),
   },
   express(app: express.Application) {
     app.use((req, res, next) => {

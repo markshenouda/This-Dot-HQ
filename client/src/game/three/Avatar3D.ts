@@ -52,14 +52,21 @@ export interface AvatarOptions {
   isNpc?: boolean;
 }
 
-interface AvatarLimbs {
-  legL: THREE.Group;
-  legR: THREE.Group;
-  armL: THREE.Group;
-  armR: THREE.Group;
+interface Limb {
+  pivot: THREE.Group;
+  joint: THREE.Group;
 }
 
-/** Owns the coworker's model, facing, and name/chat/emote labels. */
+interface AvatarLimbs {
+  legL: Limb;
+  legR: Limb;
+  armL: Limb;
+  armR: Limb;
+  skirt: THREE.Group | null;
+  cup: THREE.Group | null;
+}
+
+/** Owns the coworker's model, facing, and name/dialogue/emote labels. */
 export class Avatar3D {
   readonly root: THREE.Group;
   readonly body: THREE.Group;
@@ -73,6 +80,7 @@ export class Avatar3D {
   private readonly bubbleEl: HTMLDivElement;
   private readonly bubbleObject: CSS2DObject;
   private readonly nameObject: CSS2DObject;
+  private readonly shadowMaterial: THREE.MeshBasicMaterial;
 
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
@@ -83,6 +91,13 @@ export class Avatar3D {
   private targetAngle = DOWN;
   private currentAngle = DOWN;
   private moving = false;
+  private seatAngle: number | null = null;
+  private drinking = false;
+  private seatAmount = 0;
+  private seatDrop = 0.26;
+  private drinkAmount = 0;
+  private usingComputer = false;
+  private computerAmount = 0;
   private away = false;
   private bubbleTimer: number | undefined;
   private emoteTimer: number | undefined;
@@ -98,15 +113,13 @@ export class Avatar3D {
     this.body = new THREE.Group();
     this.root.add(this.body);
 
-    const shadow = new THREE.Mesh(
-      this.trackGeo(new THREE.PlaneGeometry(1.05, 1.05)),
-      new THREE.MeshBasicMaterial({
-        map: getShadowTexture(),
-        transparent: true,
-        opacity: 0.8,
-        depthWrite: false,
-      }),
-    );
+    this.shadowMaterial = new THREE.MeshBasicMaterial({
+      map: getShadowTexture(),
+      transparent: true,
+      opacity: 0.8,
+      depthWrite: false,
+    });
+    const shadow = new THREE.Mesh(this.trackGeo(new THREE.PlaneGeometry(1.05, 1.05)), this.shadowMaterial);
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.012;
     shadow.renderOrder = 2;
@@ -183,6 +196,19 @@ export class Avatar3D {
     this.moving = moving;
   }
 
+  setSeated(angle: number | null, drop = 0.26): void {
+    this.seatAngle = angle;
+    if (angle !== null) this.seatDrop = drop;
+  }
+
+  setDrinking(drinking: boolean): void {
+    this.drinking = drinking;
+  }
+
+  setUsingComputer(usingComputer: boolean): void {
+    this.usingComputer = usingComputer;
+  }
+
   setAway(away: boolean): void {
     if (this.away === away) return;
     this.away = away;
@@ -217,7 +243,7 @@ export class Avatar3D {
     glyph.textContent = EMOTE_EMOJI[emote] ?? "✨";
     el.appendChild(glyph);
     const object = new CSS2DObject(el);
-    object.position.set(0, 2.32, 0);
+    object.position.set(0, 2.32 - this.seatAmount * this.seatDrop, 0);
     this.root.add(object);
     window.setTimeout(() => {
       this.root.remove(object);
@@ -226,33 +252,50 @@ export class Avatar3D {
   }
 
   tick(dt: number, time: number): void {
-    this.currentAngle = dampAngle(this.currentAngle, this.targetAngle, 12, dt);
+    this.currentAngle = dampAngle(this.currentAngle, this.seatAngle ?? this.targetAngle, 12, dt);
     this.body.rotation.y = this.currentAngle;
-    const { legL, legR, armL, armR } = this.limbs;
+    const { legL, legR, armL, armR, skirt, cup } = this.limbs;
+    const sitting = this.seatAngle !== null;
+    const walking = this.moving && !sitting && !this.drinking;
+    if (walking) this.walkPhase += dt * 8.6;
+    const stride = walking ? Math.sin(this.walkPhase) : 0;
+    this.seatAmount = THREE.MathUtils.damp(this.seatAmount, sitting ? 1 : 0, 15, dt);
+    this.drinkAmount = THREE.MathUtils.damp(this.drinkAmount, this.drinking ? 1 : 0, 12, dt);
+    this.computerAmount = THREE.MathUtils.damp(this.computerAmount, sitting && this.usingComputer ? 1 : 0, 14, dt);
+    const seat = this.seatAmount;
+    const drink = this.drinkAmount;
+    const computer = this.computerAmount;
+    const kneeAngle = (1.31 - (0.26 - this.seatDrop) * 2.5) * seat;
+    legL.pivot.rotation.x = THREE.MathUtils.damp(legL.pivot.rotation.x, stride * 0.5 - kneeAngle, 17, dt);
+    legR.pivot.rotation.x = THREE.MathUtils.damp(legR.pivot.rotation.x, -stride * 0.5 - kneeAngle, 17, dt);
+    legL.joint.rotation.x = legR.joint.rotation.x = kneeAngle;
+    if (skirt) skirt.rotation.x = -1.25 * seat;
 
-    if (this.moving) {
-      this.walkPhase += dt * 8.6;
-      const swing = Math.sin(this.walkPhase);
-      legL.rotation.x = swing * 0.5;
-      legR.rotation.x = -swing * 0.5;
-      armL.rotation.x = -swing * 0.42;
-      if (!this.look.mug) armR.rotation.x = swing * 0.42;
-      else armR.rotation.x = -0.28 + swing * 0.04;
-      this.body.position.y = Math.abs(Math.sin(this.walkPhase)) * 0.025;
-      this.body.scale.set(1, 1, 1);
-      this.body.rotation.z = swing * 0.025;
-    } else {
-      const ease = Math.min(1, dt * 10);
-      legL.rotation.x += (0 - legL.rotation.x) * ease;
-      legR.rotation.x += (0 - legR.rotation.x) * ease;
-      armL.rotation.x += (0 - armL.rotation.x) * ease;
-      const targetArm = this.look.mug ? -0.28 : 0;
-      armR.rotation.x += (targetArm - armR.rotation.x) * ease;
-      this.body.position.y += (0 - this.body.position.y) * ease;
-      this.body.rotation.z *= 1 - ease;
-      const breathe = 1 + Math.sin(time * 0.0016 + this.phaseOffset) * 0.004;
-      this.body.scale.set(1, breathe, 1);
+    const typing = Math.sin(time * 0.018 + this.phaseOffset);
+    const leftArm = THREE.MathUtils.lerp(-stride * 0.42 - seat * 0.08, -0.69 + typing * 0.04, computer);
+    armL.pivot.rotation.x = THREE.MathUtils.damp(armL.pivot.rotation.x, leftArm, 17, dt);
+    armL.pivot.rotation.z = -0.105 + seat * 0.06;
+    armL.joint.rotation.x = THREE.MathUtils.lerp(-0.36 * seat, -0.91 - typing * 0.08, computer);
+    const restingArm = this.look.mug ? -0.28 + stride * 0.04 : stride * 0.42 - seat * 0.08;
+    const armSwing = THREE.MathUtils.lerp(restingArm, -0.69 - typing * 0.04, computer);
+    armR.pivot.rotation.x = THREE.MathUtils.damp(armR.pivot.rotation.x, THREE.MathUtils.lerp(armSwing, -0.48, drink), 17, dt);
+    armR.pivot.rotation.z = THREE.MathUtils.lerp(0.105 - seat * 0.06, -0.24, drink);
+    armR.joint.rotation.x = THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.36 * seat, -0.91 + typing * 0.08, computer), -2.02, drink);
+    armR.joint.rotation.z = -0.64 * drink;
+    if (cup) {
+      cup.visible = drink > 0.06;
+      cup.rotation.x = -armR.pivot.rotation.x - armR.joint.rotation.x - drink * 0.37;
+      cup.rotation.z = -armR.pivot.rotation.z - armR.joint.rotation.z;
     }
+
+    this.body.position.y = Math.abs(stride) * 0.025 * (1 - seat) - seat * this.seatDrop;
+    this.body.position.z = Math.cos(this.currentAngle) * computer * 0.1;
+    this.body.position.x = Math.sin(this.currentAngle) * computer * 0.1;
+    this.body.rotation.z = stride * 0.025;
+    const breathe = walking ? 1 : 1 + Math.sin(time * 0.0016 + this.phaseOffset) * 0.004;
+    this.body.scale.set(1, breathe, 1);
+    this.nameObject.position.y = 1.98 - seat * this.seatDrop;
+    this.bubbleObject.position.y = 2.15 - seat * this.seatDrop;
   }
 
   destroy(): void {
@@ -262,6 +305,7 @@ export class Avatar3D {
     this.root.remove(this.nameObject, this.bubbleObject);
     this.nameEl.remove();
     this.bubbleEl.remove();
+    this.shadowMaterial.dispose();
     for (const geometry of this.geometries) geometry.dispose();
     for (const material of this.materials) {
       for (const value of Object.values(material)) {
@@ -296,11 +340,15 @@ export class Avatar3D {
     );
     const brass = this.mat(0xd8b46a, { roughness: 0.34, metalness: 0.48 });
     this.addRounded(this.body, 0.345 * widthScale, 0.18, 0.242, 0.047, pants, 0, 0.87, 0);
+    let skirt: THREE.Group | null = null;
     if (look.skirt) {
       const skirtGeo = this.trackGeo(new THREE.CylinderGeometry(0.19, 0.251, 0.447, 18));
-      const skirt = new THREE.Mesh(skirtGeo, pants);
-      skirt.scale.z = 0.68;
-      skirt.position.y = 0.705;
+      const fabric = new THREE.Mesh(skirtGeo, pants);
+      fabric.scale.z = 0.68;
+      fabric.position.y = -0.147;
+      skirt = new THREE.Group();
+      skirt.position.y = 0.852;
+      skirt.add(fabric);
       this.body.add(skirt);
       this.bodyMaterials.add(pants);
     } else if (!look.crewneck) {
@@ -311,7 +359,7 @@ export class Avatar3D {
     const legMat = look.skirt ? skin : pants;
     const legL = this.makeLeg(-0.11 * widthScale, legMat, shoe, dark);
     const legR = this.makeLeg(0.11 * widthScale, legMat, shoe, dark);
-    this.body.add(legL, legR);
+    this.body.add(legL.pivot, legR.pivot);
 
     // Shape the shoulders and waist of the jacket or shirt.
     const torsoW = 0.475 * widthScale;
@@ -368,14 +416,14 @@ export class Avatar3D {
 
     const armL = this.makeArm(-0.235 * widthScale, jacket, contrast, skin, look.shortSleeves === true);
     const armR = this.makeArm(0.235 * widthScale, jacket, contrast, skin, look.shortSleeves === true);
-    this.body.add(armL, armR);
+    this.body.add(armL.pivot, armR.pivot);
     if (look.mug) {
       const ceramic = this.mat(0xf1e8d6, { roughness: 0.4 });
-      this.addCylinder(armR, 0.049, 0.037, 0.096, ceramic, 0, -0.545, 0.115);
-      this.addCylinder(armR, 0.042, 0.042, 0.006, dark, 0, -0.495, 0.115);
+      this.addCylinder(armR.joint, 0.049, 0.037, 0.096, ceramic, 0, -0.295, 0.115);
+      this.addCylinder(armR.joint, 0.042, 0.042, 0.006, dark, 0, -0.245, 0.115);
       const handle = new THREE.Mesh(this.trackGeo(new THREE.TorusGeometry(0.031, 0.009, 6, 12)), ceramic);
-      handle.position.set(0.049, -0.545, 0.115);
-      armR.add(handle);
+      handle.position.set(0.049, -0.295, 0.115);
+      armR.joint.add(handle);
     }
 
     this.addCylinder(this.body, 0.068, 0.083, 0.13, skin, 0, 1.467, 0);
@@ -400,7 +448,8 @@ export class Avatar3D {
       }
     }
 
-    return { legL, legR, armL, armR };
+    const cup = this.isNpc ? null : this.buildWaterCup(armR.joint);
+    return { legL, legR, armL, armR, skirt, cup };
   }
 
   // -----------------------------------------------------------------------
@@ -542,16 +591,19 @@ export class Avatar3D {
     legMaterial: THREE.MeshStandardMaterial,
     shoeMaterial: THREE.MeshStandardMaterial,
     soleMaterial: THREE.MeshStandardMaterial,
-  ): THREE.Group {
+  ): Limb {
     const leg = new THREE.Group();
     leg.position.set(x, 0.852, 0);
+    const knee = new THREE.Group();
+    knee.position.y = -0.35;
+    leg.add(knee);
     const skirt = this.look.skirt === true;
     this.addRounded(leg, skirt ? 0.126 : 0.166, 0.395, 0.172, 0.055, legMaterial, 0, -0.182, 0);
-    this.addRounded(leg, skirt ? 0.11 : 0.143, 0.398, 0.143, 0.045, legMaterial, 0, -0.533, 0.009, -0.024);
-    this.addRounded(leg, 0.162, 0.086, 0.254, 0.028, shoeMaterial, 0, -0.781, 0.047);
-    this.addRounded(leg, 0.164, 0.024, 0.259, 0.008, soleMaterial, 0, -0.833, 0.047);
-    if (skirt) this.addRounded(leg, 0.125, 0.025, 0.173, 0.009, shoeMaterial, 0, -0.74, 0.018);
-    return leg;
+    this.addRounded(knee, skirt ? 0.11 : 0.143, 0.398, 0.143, 0.045, legMaterial, 0, -0.183, 0.009, -0.024);
+    this.addRounded(knee, 0.162, 0.086, 0.254, 0.028, shoeMaterial, 0, -0.431, 0.047);
+    this.addRounded(knee, 0.164, 0.024, 0.259, 0.008, soleMaterial, 0, -0.483, 0.047);
+    if (skirt) this.addRounded(knee, 0.125, 0.025, 0.173, 0.009, shoeMaterial, 0, -0.39, 0.018);
+    return { pivot: leg, joint: knee };
   }
 
   private makeArm(
@@ -560,22 +612,42 @@ export class Avatar3D {
     cuff: THREE.MeshStandardMaterial,
     skin: THREE.MeshStandardMaterial,
     shortSleeves: boolean,
-  ): THREE.Group {
+  ): Limb {
     const arm = new THREE.Group();
     arm.position.set(x, 1.371, 0);
+    const elbow = new THREE.Group();
+    elbow.position.y = -0.25;
+    arm.add(elbow);
     const side = Math.sign(x);
     arm.rotation.z = side * 0.105;
     if (shortSleeves) {
       this.addRounded(arm, 0.154, 0.22, 0.169, 0.049, sleeve, side * 0.027, -0.107, 0);
-      this.addRounded(arm, 0.122, 0.33, 0.13, 0.048, skin, side * 0.045, -0.336, 0);
+      this.addRounded(elbow, 0.122, 0.33, 0.13, 0.048, skin, side * 0.045, -0.086, 0);
     } else {
       this.addRounded(arm, 0.155, 0.272, 0.162, 0.051, sleeve, side * 0.026, -0.12, 0);
-      this.addRounded(arm, 0.13, 0.263, 0.14, 0.038, sleeve, side * 0.039, -0.337, 0.015, -0.07);
-      this.addRounded(arm, 0.127, 0.038, 0.138, 0.012, cuff, side * 0.04, -0.455, 0.021);
+      this.addRounded(elbow, 0.13, 0.263, 0.14, 0.038, sleeve, side * 0.039, -0.087, 0.015, -0.07);
+      this.addRounded(elbow, 0.127, 0.038, 0.138, 0.012, cuff, side * 0.04, -0.205, 0.021);
     }
-    this.addRounded(arm, 0.105, 0.115, 0.102, 0.036, skin, side * 0.043, -0.511, 0.029);
-    this.addSphere(arm, 0.028, skin, side * 0.003, -0.502, 0.059).scale.set(0.86, 1.18, 0.82);
-    return arm;
+    this.addRounded(elbow, 0.105, 0.115, 0.102, 0.036, skin, side * 0.043, -0.261, 0.029);
+    this.addSphere(elbow, 0.028, skin, side * 0.003, -0.252, 0.059).scale.set(0.86, 1.18, 0.82);
+    return { pivot: arm, joint: elbow };
+  }
+
+  private buildWaterCup(hand: THREE.Group): THREE.Group {
+    const cup = new THREE.Group();
+    cup.name = "water-cup";
+    cup.position.set(0.032, -0.31, 0.092);
+    const shell = this.mat(0xc6e6eb, { roughness: 0.27 });
+    const water = this.mat(0x669dad, { roughness: 0.24 });
+    this.addCylinder(cup, 0.049, 0.035, 0.106, shell, 0, 0.028, 0);
+    this.addCylinder(cup, 0.042, 0.043, 0.006, water, 0, 0.082, 0);
+    const rim = new THREE.Mesh(this.trackGeo(new THREE.TorusGeometry(0.047, 0.0035, 6, 18)), shell);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.084;
+    cup.add(rim);
+    cup.visible = false;
+    hand.add(cup);
+    return cup;
   }
 
   private addRounded(

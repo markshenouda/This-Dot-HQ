@@ -1,13 +1,37 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { type FloorId } from "@shared/constants";
+import { BASEMENT_FLOOR, floorCode, type FloorId } from "@shared/constants";
 import { ELEVATOR, OFFICE_LEVELS, wallSegments, type FloorDef, type PropDef, type WallRun } from "@shared/world";
+import { SWAG_ITEMS, type SwagItemId } from "@shared/activities";
+import { BASKETBALL } from "@shared/basketball";
+import { CUP_CATCH } from "@shared/cupCatch";
+import { DESK_GOLF, SOLO_GAMES } from "@shared/soloGames";
+import { CRT_HEIGHT, CRT_WIDTH } from "../computerView";
 import type { OfficeMaterials } from "./officeAssets";
+
+const OFFSITE_LABELS: Record<string, string> = {
+  "poster-bullpen": "PROJECT DESKS",
+  "break-poster": "COFFEE CORNER",
+  "michael-poster": "THIS DOT HQ",
+  "manager-label": "DEMO ROOM",
+  "conference-label": "CONFERENCE · DOT RAID",
+};
+
+export interface ComputerScreen {
+  mesh: THREE.Mesh;
+  center: THREE.Vector3;
+  normal: THREE.Vector3;
+  right: THREE.Vector3;
+}
 
 export interface OfficeBuild {
   group: THREE.Group;
   occluders: THREE.Mesh[];
+  computerScreens: ReadonlyMap<string, ComputerScreen>;
+  elevatorDoor: THREE.Mesh | null;
+  /** Placard label faces, faded when they cover the local player. */
+  placards: ReadonlyArray<THREE.Mesh | THREE.Sprite>;
 }
 
 type Material = THREE.Material;
@@ -119,6 +143,7 @@ function buildWalls(
   mats: OfficeMaterials,
   walls: readonly WallRun[],
   occluders: THREE.Mesh[],
+  basement: boolean,
 ): void {
   for (const wall of walls) {
     const alongX = wall.axis === "x";
@@ -140,7 +165,7 @@ function buildWalls(
           const width = length / panes;
           const position = segment.start + (i + 0.5) * width;
           wallPiece(width - 0.04, wall.height - 0.11, 0.027, mats.glass, position, wall.height / 2, 0, false);
-          wallPiece(width - 0.05, 0.29, 0.045, mats.wallSage, position, 0.19);
+          wallPiece(width - 0.05, 0.29, 0.045, basement ? mats.darkMetal : mats.wallSage, position, 0.19);
         }
         for (let i = 0; i <= panes; i += 1) {
           wallPiece(0.045, wall.height, 0.065, mats.frame, segment.start + i * length / panes, wall.height / 2);
@@ -152,7 +177,7 @@ function buildWalls(
       }
 
       const reception = wall.id === "reception-back";
-      const material = reception || wall.style === "half" ? mats.wallSage : mats.wall;
+      const material = basement ? mats.basementWall : reception || wall.style === "half" ? mats.wallSage : mats.wall;
       const windows = (wall.windows ?? []).filter(([from, to]) => from >= segment.start && to <= segment.end);
       if (windows.length === 0) {
         const mesh = wallPiece(length, wall.height, wall.thickness, material, mid, wall.height / 2);
@@ -192,11 +217,11 @@ function buildWalls(
       }
 
       wallPiece(length - 0.015, 0.10, wall.thickness + 0.047, mats.trim, mid, 0.05);
-      wallPiece(length, 0.066, wall.thickness + 0.036, mats.wallWarm, mid, wall.height);
+      wallPiece(length, 0.066, wall.thickness + 0.036, basement ? mats.darkMetal : mats.wallWarm, mid, wall.height);
       if (wall.style === "wall") {
-        const paneling = reception ? mats.wood : mats.wallSage;
+        const paneling = basement ? mats.darkMetal : reception ? mats.wood : mats.wallSage;
         wallPiece(length - 0.015, 0.68, wall.thickness + 0.021, paneling, mid, 0.437);
-        wallPiece(length - 0.015, 0.032, wall.thickness + 0.045, reception ? mats.woodDark : mats.wallWarm, mid, 0.79);
+        wallPiece(length - 0.015, 0.032, wall.thickness + 0.045, basement ? mats.metal : reception ? mats.woodDark : mats.wallWarm, mid, 0.79);
       }
     }
 
@@ -211,13 +236,12 @@ function buildWalls(
   }
 }
 
-function buildFloor(group: THREE.Group, mats: OfficeMaterials, surfaces: readonly FloorDef[]): void {
+function buildFloor(group: THREE.Group, mats: OfficeMaterials, surfaces: readonly FloorDef[], basement: boolean): void {
   // Diorama base.
   rounded(group, 23.6, 0.32, 19.0, 0.07, mats.stage, 0, -0.2, 0.15);
-  box(group, 22.22, 0.073, 0.079, mats.woodDark, 0, -0.031, 8.5);
+  box(group, 22.22, 0.073, 0.079, basement ? mats.darkMetal : mats.woodDark, 0, -0.031, 8.5);
 
-  // Carpet plane.
-  const materials = { carpet: mats.carpetFloor, wood: mats.woodFloor, lino: mats.linoFloor, operations: mats.operationsFloor };
+  const materials = { carpet: mats.carpetFloor, wood: mats.woodFloor, lino: mats.linoFloor, operations: mats.operationsFloor, basement: mats.basementFloor };
   for (const floor of surfaces) {
     const plane = addMesh(
       group,
@@ -242,7 +266,7 @@ function buildComputer(
   z: number,
   rotation = 0,
   dark = false,
-): void {
+): THREE.Mesh {
   const g = new THREE.Group();
   g.position.set(x, y, z);
   g.rotation.y = rotation;
@@ -254,7 +278,7 @@ function buildComputer(
   rounded(g, 0.37, 0.29, 0.29, 0.045, plastic, 0, 0.235, 0.048);
   rounded(g, 0.46, 0.35, 0.105, 0.028, plastic, 0, 0.249, -0.117);
   rounded(g, 0.388, 0.267, 0.018, 0.016, mats.darkMetal, 0, 0.263, -0.174);
-  addMesh(g, new THREE.PlaneGeometry(0.344, 0.228), mats.desktop, 0, 0.263, -0.185, false, 0, Math.PI);
+  const screen = addMesh(g, new THREE.PlaneGeometry(CRT_WIDTH, CRT_HEIGHT), mats.desktop, 0, 0.263, -0.185, false, 0, Math.PI);
   box(g, 0.022, 0.007, 0.008, mats.plant, 0.155, 0.099, -0.172, false);
   for (let i = 0; i < 4; i += 1) {
     box(g, 0.23 - i * 0.015, 0.01, 0.007, mats.fabricGray, 0, 0.31 - i * 0.025, 0.193, false);
@@ -266,6 +290,7 @@ function buildComputer(
     }
   }
   rounded(g, 0.064, 0.028, 0.099, 0.012, plastic, -0.285, 0.015, -0.28, true, 0, 0.13);
+  return screen;
 }
 
 function buildPaperwork(
@@ -306,7 +331,7 @@ function buildDeskLamp(g: THREE.Group, mats: OfficeMaterials, x: number, y: numb
   cyl(g, 0.078, 0.078, 0.009, mats.paper, x + 0.145, y + 0.253, z - 0.057, false, 12, 0.18, 0, 0.31);
 }
 
-function buildDesk(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
+function buildDesk(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): THREE.Mesh {
   const w = prop.w ?? 2.0;
   const d = prop.d ?? 1.0;
   const boss = prop.variant === "boss";
@@ -339,8 +364,8 @@ function buildDesk(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): vo
 
   const jim = prop.variant === "jim";
   const dwight = prop.variant === "dwight";
-  const darkComputer = jim || prop.variant === "shipping" || prop.variant === "support";
-  buildComputer(g, mats, boss ? -0.38 : -0.15, top, 0.07, jim ? -0.18 : 0.13, darkComputer);
+  const darkComputer = jim || prop.variant === "qa" || prop.variant === "support";
+  const screen = buildComputer(g, mats, boss ? -0.38 : -0.15, top, 0.07, jim ? -0.18 : 0.13, darkComputer);
   if (boss) {
     box(g, 0.55, 0.009, 0.31, mats.leather, 0.36, top + 0.004, -0.1);
     buildPhone(g, mats, 0.77, top, 0.04, -0.19);
@@ -365,7 +390,7 @@ function buildDesk(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): vo
       box(g, 0.056, 0.053, 0.004, mats.paper, x, top + 0.173, 0.333, false);
     }
     buildCup(g, mats, -0.72, top, 0.12, mats.mug);
-  } else if (prop.variant === "shipping") {
+  } else if (prop.variant === "qa") {
     for (let i = 0; i < 2; i += 1) {
       const y = top + i * 0.071;
       box(g, 0.39, 0.038, 0.257, mats.darkMetal, 0.63, y + 0.019, 0.208);
@@ -381,6 +406,7 @@ function buildDesk(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): vo
     buildPaperwork(g, mats, 0.55, top, -0.22, 0.21, darkComputer ? mats.fabricTeal : mats.red);
     buildCup(g, mats, -0.72, top, 0.15, darkComputer ? mats.mug : mats.fabricTeal);
   }
+  return screen;
 }
 
 function buildChair(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
@@ -416,6 +442,7 @@ function buildPartition(group: THREE.Group, prop: PropDef, mats: OfficeMaterials
   const h = prop.h ?? 1.35;
   const g = new THREE.Group();
   g.position.set(prop.x, 0, prop.z);
+  g.rotation.y = prop.rotation ?? 0;
   group.add(g);
   box(g, w - 0.06, 0.12, d, mats.darkMetal, 0, 0.09, 0);
   box(g, w - 0.04, h - 0.24, d, mats.fabricTeal, 0, h / 2 + 0.055, 0);
@@ -469,44 +496,43 @@ function buildReception(group: THREE.Group, prop: PropDef, mats: OfficeMaterials
   buildFoliage(g, mats, -1.64, surface, -0.036, 0.4);
 }
 
-function buildCopier(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
-  const g = new THREE.Group();
-  g.position.set(prop.x, 0, prop.z);
-  group.add(g);
-  rounded(g, 0.91, 0.1, 0.72, 0.024, mats.darkMetal, 0, 0.063, 0);
-  rounded(g, 0.96, 0.69, 0.73, 0.035, mats.white, 0, 0.451, 0);
-  rounded(g, 0.958, 0.31, 0.69, 0.022, mats.darkMetal, 0, 0.857, -0.015);
-  rounded(g, 0.97, 0.164, 0.72, 0.026, mats.white, 0, 1.037, -0.01);
-  rounded(g, 0.72, 0.082, 0.49, 0.026, mats.paper, -0.035, 1.148, -0.085, true, -0.055);
-  box(g, 0.186, 0.027, 0.041, mats.darkMetal, -0.035, 1.151, 0.171);
-  for (let i = 0; i < 3; i += 1) {
-    const y = 0.244 + i * 0.173;
-    rounded(g, 0.824, 0.153, 0.044, 0.012, mats.paper, 0, y, 0.369);
-    box(g, 0.211, 0.024, 0.029, mats.darkMetal, 0, y + 0.037, 0.39);
-  }
-  box(g, 0.61, 0.117, 0.017, mats.black, 0.109, 0.865, 0.339);
-  box(g, 0.609, 0.028, 0.17, mats.white, 0.11, 0.807, 0.313);
-  box(g, 0.29, 0.008, 0.18, mats.paper, 0.16, 0.826, 0.308, false, 0, 0.1);
-  rounded(g, 0.286, 0.028, 0.155, 0.009, mats.darkMetal, 0.25, 1.117, 0.243, true, 0.17);
-  box(g, 0.103, 0.012, 0.068, mats.screen, 0.187, 1.131, 0.244, false, 0.17);
-  for (const [x, material] of [[0.26, mats.white], [0.31, mats.red], [0.36, mats.plant]] as const) {
-    cyl(g, 0.014, 0.014, 0.01, material, x, 1.133, 0.254, false, 8);
-  }
+function buildModernMonitor(parent: THREE.Group, mats: OfficeMaterials, x: number, top: number, z: number): void {
+  box(parent, 0.27, 0.035, 0.22, mats.darkMetal, x, top + 0.018, z);
+  box(parent, 0.06, 0.18, 0.057, mats.metal, x, top + 0.12, z);
+  rounded(parent, 0.81, 0.48, 0.065, 0.025, mats.black, x, top + 0.4, z);
+  addMesh(parent, new THREE.PlaneGeometry(0.76, 0.41), mats.screenTexture, x, top + 0.41, z + 0.036, false);
 }
 
-function buildPrinter(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
-  const g = new THREE.Group();
-  g.position.set(prop.x, 0, prop.z);
-  group.add(g);
-  const w = prop.solid ? prop.solid.w : 0.7;
-  const d = prop.solid ? prop.solid.d : 0.6;
-  buildSideTable(g, { ...prop, x: 0, z: 0, w, d }, mats, false);
-  rounded(g, w - 0.09, 0.222, d - 0.12, 0.035, mats.white, 0, 0.726, -0.024);
-  box(g, 0.31, 0.046, 0.018, mats.darkMetal, 0, 0.753, 0.216);
-  box(g, 0.34, 0.027, 0.127, mats.metal, 0, 0.712, 0.239);
-  box(g, 0.24, 0.007, 0.112, mats.paper, -0.021, 0.728, 0.242, false, 0, 0.13);
-  box(g, 0.219, 0.012, 0.141, mats.darkMetal, 0, 0.841, -0.079);
-  cyl(g, 0.013, 0.013, 0.008, mats.plant, 0.196, 0.84, 0.137, false, 8);
+function buildCiConsole(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
+  const console = new THREE.Group();
+  console.position.set(prop.x, 0, prop.z);
+  console.rotation.y = -Math.PI / 2;
+  group.add(console);
+  rounded(console, 0.64, 0.77, 0.57, 0.034, mats.frame, 0, 0.412, 0);
+  rounded(console, 0.77, 0.074, 0.64, 0.026, mats.darkMetal, 0, 0.839, 0.06);
+  for (let i = 0; i < 3; i++) {
+    const y = 0.3 + i * 0.115;
+    box(console, 0.53, 0.09, 0.023, mats.black, 0, y, 0.295);
+    box(console, 0.08, 0.021, 0.024, i === 2 ? mats.brandRed : mats.serverLed, 0.155, y, 0.31);
+  }
+  buildModernMonitor(console, mats, 0, 0.877, -0.12);
+  box(console, 0.45, 0.027, 0.145, mats.fabricGray, 0, 0.891, 0.195);
+  addMesh(console, new THREE.PlaneGeometry(0.7, 0.125), placardMaterial("BUILD CONSOLE"), 0, 1.63, -0.086, false);
+}
+
+function buildDeviceDock(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
+  const dock = new THREE.Group();
+  dock.position.set(prop.x, 0, prop.z);
+  dock.rotation.y = -Math.PI / 2;
+  group.add(dock);
+  const w = prop.solid ? Math.min(prop.solid.w, prop.solid.d) : 0.6;
+  buildSideTable(dock, { ...prop, x: 0, z: 0, w, d: w }, mats, false);
+  box(dock, w - 0.09, 0.048, 0.26, mats.darkMetal, 0, 0.639, -0.012);
+  for (const x of [-0.11, 0.11]) {
+    rounded(dock, 0.14, 0.27, 0.028, 0.012, mats.black, x, 0.77, -0.033, false, -0.16);
+    addMesh(dock, new THREE.PlaneGeometry(0.118, 0.216), mats.screenTexture, x, 0.774, -0.014, false, -0.16);
+    box(dock, 0.046, 0.012, 0.018, mats.serverLed, x, 0.667, 0.073, false);
+  }
 }
 
 function buildCoffeeCart(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
@@ -556,6 +582,36 @@ function buildWaterCooler(group: THREE.Group, prop: PropDef, mats: OfficeMateria
   const g = new THREE.Group();
   g.position.set(prop.x, 0, prop.z);
   group.add(g);
+  if (prop.variant === "cup-catch") {
+    const { width, depth, trayY, spoutY, spoutZ, taps } = CUP_CATCH;
+    const headY = spoutY + 0.132;
+    rounded(g, width, trayY, depth, 0.045, mats.white, 0, trayY / 2, 0);
+    rounded(g, width, 0.198, depth, 0.045, mats.white, 0, headY, 0);
+    box(g, width - 0.09, spoutY - trayY + 0.07, 0.12, mats.darkMetal, 0, (spoutY + trayY) / 2, -0.234);
+    for (const side of [-1, 1]) {
+      rounded(g, 0.095, headY - trayY, depth - 0.03, 0.03, mats.white,
+        side * (width / 2 - 0.049), (headY + trayY) / 2, 0);
+    }
+    rounded(g, width - 0.12, 0.033, 0.43, 0.015, mats.darkMetal, 0, trayY - 0.017, 0.142);
+    for (let i = -7; i <= 7; i++) {
+      box(g, 0.008, 0.006, 0.29, mats.metal, i * 0.051, trayY + 0.001, 0.193);
+    }
+    for (const [index, x] of taps.entries()) {
+      const accent = [mats.blue, mats.fabricTeal, mats.blue][index];
+      rounded(g, 0.104, 0.084, 0.141, 0.015, mats.metal, x, spoutY + 0.045, spoutZ - 0.033);
+      cyl(g, 0.030, 0.025, 0.047, mats.darkMetal, x, spoutY + 0.024, spoutZ);
+      rounded(g, 0.103, 0.058, 0.021, 0.013, accent, x, spoutY + 0.109, depth / 2 + 0.008);
+    }
+    box(g, width - 0.084, 0.041, depth - 0.07, mats.frame, 0, 0.027, 0);
+    addMesh(g, new THREE.PlaneGeometry(0.44, 0.111), placardMaterial(SOLO_GAMES["cup-catch"].sign),
+      0, 0.547, depth / 2 + 0.001, false);
+    cyl(g, 0.159, 0.164, 0.065, mats.blue, 0, headY + 0.112, -0.055, true, 24);
+    cyl(g, 0.187, 0.193, 0.36, mats.water, 0, headY + 0.3, -0.055, false, 24);
+    for (const y of [headY + 0.204, headY + 0.377]) {
+      addMesh(g, new THREE.TorusGeometry(0.187, 0.008, 6, 24), mats.water, 0, y, -0.055, false, Math.PI / 2);
+    }
+    return;
+  }
   rounded(g, 0.48, 0.72, 0.46, 0.05, mats.white, 0, 0.38, 0);
   cyl(g, 0.2, 0.18, 0.18, mats.white, 0, 0.83, 0);
   cyl(g, 0.22, 0.18, 0.52, mats.water, 0, 1.16, 0, false, 16);
@@ -629,17 +685,35 @@ function buildTable(
   const w = prop.w ?? (kind === "conference" ? 3.8 : 1.8);
   const d = prop.d ?? (kind === "conference" ? 1.4 : 1.0);
   const topY = kind === "coffee" ? 0.42 : 0.76;
-  rounded(g, w, 0.09, d, 0.03, mats.wood, 0, topY, 0);
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      box(g, 0.1, topY, 0.1, mats.woodDark, sx * (w / 2 - 0.2), topY / 2, sz * (d / 2 - 0.15));
+  const surface = topY + 0.045;
+  if (kind === "break") {
+    // Break-room and training tables: bright laminate, dark edge band and
+    // slim chrome legs. Deliberately different from the wood conference table.
+    rounded(g, w, 0.09, d, 0.025, mats.white, 0, topY, 0);
+    box(g, w - 0.12, 0.016, 0.014, mats.frame, 0, topY - 0.031, d / 2 - 0.007);
+    box(g, w - 0.12, 0.016, 0.014, mats.frame, 0, topY - 0.031, -d / 2 + 0.007);
+    box(g, 0.014, 0.016, d - 0.12, mats.frame, w / 2 - 0.007, topY - 0.031, 0);
+    box(g, 0.014, 0.016, d - 0.12, mats.frame, -w / 2 + 0.007, topY - 0.031, 0);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        cyl(g, 0.043, 0.05, topY - 0.045, mats.metal,
+          sx * (w / 2 - 0.18), (topY - 0.045) / 2, sz * (d / 2 - 0.14), true, 12);
+      }
     }
-  }
-  if (kind === "conference") {
-    const surface = topY + 0.045;
-    buildPaperwork(g, mats, -0.7, surface, 0.24, 0.1, mats.blue);
+    box(g, w - 0.42, 0.032, d - 0.28, mats.frame, 0, 0.22, 0);
+    if (prop.id.startsWith("training-table-")) {
+      cyl(g, 0.06, 0.05, 0.16, mats.mug, -0.25, topY + 0.11, 0.1);
+      box(g, 0.35, 0.02, 0.28, mats.paper, 0.44, topY + 0.06, -0.08, false, 0, 0.1);
+    }
+  } else if (kind === "conference") {
+    rounded(g, w, 0.09, d, 0.03, mats.wood, 0, topY, 0);
+    for (const sx of [-1, 1]) {
+      rounded(g, 0.16, topY - 0.02, d - 0.34, 0.03, mats.woodDark, sx * (w / 2 - 0.5), (topY - 0.02) / 2, 0);
+    }
+    box(g, w - 2.0, 0.5, 0.055, mats.woodDark, 0, 0.36, 0);
+    buildPaperwork(g, mats, 0.92, surface, 0.24, 0.1, mats.blue);
     buildPaperwork(g, mats, 0.6, surface, -0.29, -0.15, mats.red);
-    buildCup(g, mats, -1.45, surface, -0.2, mats.mug);
+    buildCup(g, mats, 1.09, surface, -0.2, mats.mug);
     buildCup(g, mats, 1.46, surface, -0.2, mats.fabricTeal);
     rounded(g, 0.21, 0.073, 0.22, 0.032, mats.darkMetal, 0, surface + 0.036, 0);
     cyl(g, 0.065, 0.065, 0.012, mats.black, 0, surface + 0.077, 0, false, 12);
@@ -647,6 +721,16 @@ function buildTable(
       box(g, 0.032, 0.007, 0.027, mats.fabricGray, side * 0.07, surface + 0.073, 0.055, false);
     }
   } else {
+    // Lounge coffee table: lower shelf with a small magazine stack.
+    rounded(g, w, 0.09, d, 0.03, mats.wood, 0, topY, 0);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        box(g, 0.08, topY, 0.08, mats.woodDark, sx * (w / 2 - 0.18), topY / 2, sz * (d / 2 - 0.14));
+      }
+    }
+    box(g, w - 0.3, 0.028, d - 0.2, mats.woodDark, 0, 0.16, 0);
+    box(g, 0.28, 0.025, 0.21, mats.blue, -w / 4, 0.187, 0, false, 0, 0.16);
+    box(g, 0.26, 0.022, 0.2, mats.paper, -w / 4 + 0.02, 0.211, 0.01, false, 0, -0.09);
     cyl(g, 0.06, 0.05, 0.16, mats.mug, -0.25, topY + 0.11, 0.1);
     box(g, 0.35, 0.02, 0.28, mats.paper, 0.44, topY + 0.06, -0.08, false, 0, 0.1);
   }
@@ -796,7 +880,7 @@ function buildPoster(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): 
   const w = prop.w ?? 1.2;
   const h = prop.h ?? 0.8;
   box(g, w + 0.08, h + 0.08, 0.035, mats.frame, 0, 0, 0);
-  addMesh(g, new THREE.PlaneGeometry(w, h), mats.poster, 0, 0, 0.025, false);
+  addMesh(g, new THREE.PlaneGeometry(w, h), prop.label ? placardMaterial(prop.label) : mats.poster, 0, 0, 0.025, false);
 }
 
 function buildClock(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
@@ -809,15 +893,32 @@ function buildClock(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): v
   addMesh(g, new THREE.CircleGeometry(r * 0.94, 24), mats.clock, 0, 0, 0.025, false);
 }
 
-function buildSign(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
-  const g = new THREE.Group();
-  g.position.set(prop.x, prop.y ?? 1.9, prop.z);
-  g.rotation.y = prop.rotation ?? 0;
-  group.add(g);
-  const w = prop.w ?? 3.8;
-  const h = prop.h ?? 0.82;
-  box(g, w + 0.1, h + 0.1, 0.04, mats.frame, 0, 0, 0, false);
-  addMesh(g, new THREE.PlaneGeometry(w, h), mats.sign, 0, 0, 0.03, false);
+function buildBrandEmblem(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
+  const emblem = new THREE.Group();
+  emblem.position.set(prop.x, prop.y ?? 2, prop.z);
+  emblem.rotation.y = prop.rotation ?? 0;
+  group.add(emblem);
+
+  const width = prop.w ?? 1.65;
+  const depth = 0.055;
+  for (const side of [-1, 1]) {
+    const bracket = new THREE.Shape();
+    bracket.moveTo(side * 0.12, 0.285);
+    bracket.lineTo(side * 0.275, 0.285);
+    bracket.lineTo(side * 0.5, 0);
+    bracket.lineTo(side * 0.275, -0.285);
+    bracket.lineTo(side * 0.12, -0.285);
+    bracket.lineTo(side * 0.343, 0);
+    bracket.closePath();
+
+    const geometry = new THREE.ExtrudeGeometry(bracket, { depth, bevelEnabled: false });
+    geometry.scale(width, width, 1);
+    addMesh(emblem, geometry, mats.brandBracket);
+  }
+
+  const dotRadius = 0.176 * width;
+  const dot = new THREE.CylinderGeometry(dotRadius, dotRadius, depth, 40);
+  addMesh(emblem, dot, mats.brandRed, 0, 0, depth / 2, true, Math.PI / 2);
 }
 
 function buildTrash(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
@@ -844,12 +945,20 @@ function buildSideTable(group: THREE.Group, prop: PropDef, mats: OfficeMaterials
   if (paperwork) buildPaperwork(g, mats, 0, 0.615, 0, 0.16, mats.fabricTeal);
 }
 
-function buildPaperBox(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
-  const g = new THREE.Group();
-  g.position.set(prop.x, 0, prop.z);
-  group.add(g);
-  rounded(g, 0.55, 0.45, 0.45, 0.02, mats.woodLight, 0, 0.23, 0);
-  box(g, 0.3, 0.012, 0.2, mats.paper, 0, 0.47, 0, false, 0, 0.2);
+function addHardwareCase(parent: THREE.Group, mats: OfficeMaterials, x: number, y: number, z: number, w: number, d = 0.32): void {
+  rounded(parent, w, 0.19, d, 0.021, mats.darkMetal, x, y + 0.097, z);
+  box(parent, w * 0.92, 0.017, d + 0.012, mats.frame, x, y + 0.13, z, false);
+  for (const side of [-1, 1]) {
+    box(parent, 0.031, 0.05, 0.021, mats.metal, x + side * w * 0.29, y + 0.132, z + d / 2 + 0.009, false);
+  }
+  rounded(parent, w * 0.27, 0.032, 0.058, 0.012, mats.black, x, y + 0.072, z + d / 2 + 0.022, false);
+}
+
+function buildHardwareCase(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
+  const w = prop.solid ? prop.solid.w : 0.55;
+  const d = prop.solid ? prop.solid.d : 0.45;
+  addHardwareCase(group, mats, prop.x, 0, prop.z, w, d);
+  addHardwareCase(group, mats, prop.x, 0.19, prop.z, w * 0.86, d * 0.88);
 }
 
 function buildVending(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
@@ -894,7 +1003,7 @@ function buildTv(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void
   box(g, 1.02, 0.55, 0.02, mats.screenTexture, 0, 0.95, 0.055, false);
 }
 
-function buildDundie(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
+function buildDot(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
   const g = new THREE.Group();
   g.position.set(prop.x, prop.y ?? 0.8, prop.z);
   group.add(g);
@@ -1011,11 +1120,13 @@ function buildPlacard(group: THREE.Group, prop: PropDef, mats: OfficeMaterials):
     const face = new THREE.Sprite(new THREE.SpriteMaterial({
       map,
       toneMapped: false,
-      transparent: false,
+      transparent: true,
+      opacity: 1,
     }));
     face.name = prop.id;
     face.position.z = 0.045;
     face.scale.set(w, h, 1);
+    face.userData.signFace = true;
     const signPosition = new THREE.Vector3();
     const doorPosition = new THREE.Vector3();
     face.onBeforeRender = (_renderer, _scene, camera) => {
@@ -1035,7 +1146,14 @@ function buildPlacard(group: THREE.Group, prop: PropDef, mats: OfficeMaterials):
     box(sign, 0.05, y - 0.12, 0.05, mats.frame, w * 0.36, (0.12 - y) / 2, 0);
   }
   box(sign, w, 0.28, 0.045, mats.frame, 0, 0, 0, false);
-  addMesh(sign, new THREE.PlaneGeometry(w - 0.035, 0.254), placardMaterial(prop.label ?? ""), 0, 0, 0.024, false);
+  const face = addMesh(sign, new THREE.PlaneGeometry(w - 0.035, 0.254), placardMaterial(prop.label ?? ""), 0, 0, 0.024, false);
+  const material = face.material as THREE.MeshBasicMaterial;
+  // Labels are the widest occluders in the office. They fade instead of
+  // hiding the avatar when the chase camera lines them up between the two.
+  material.transparent = true;
+  material.depthWrite = false;
+  face.userData.signFace = true;
+  face.renderOrder = 2;
 }
 
 function buildElevator(group: THREE.Group, prop: PropDef, mats: OfficeMaterials, floor: FloorId): THREE.Mesh {
@@ -1046,7 +1164,7 @@ function buildElevator(group: THREE.Group, prop: PropDef, mats: OfficeMaterials,
   const w = prop.w ?? 2.24;
   const d = prop.d ?? 0.64;
   const front = d / 2;
-  const casing = box(shell, w, 2.75, d, mats.wall, 0, 1.375, 0);
+  const casing = box(shell, w, 2.75, d, floor === BASEMENT_FLOOR ? mats.basementWall : mats.wall, 0, 1.375, 0);
   box(shell, w - 0.28, 2.26, 0.07, mats.frame, -0.035, 1.13, front - 0.02);
   for (const side of [-1, 1]) {
     const doorX = side * (w - 0.37) / 4 - 0.035;
@@ -1059,67 +1177,106 @@ function buildElevator(group: THREE.Group, prop: PropDef, mats: OfficeMaterials,
   box(shell, 0.105, 0.258, 0.045, mats.black, w / 2 - 0.086, 1.16, front + 0.022);
   cyl(shell, 0.028, 0.028, 0.023, mats.gold, w / 2 - 0.086, 1.205, front + 0.052, false, 12, Math.PI / 2);
   cyl(shell, 0.023, 0.023, 0.022, mats.metal, w / 2 - 0.086, 1.118, front + 0.052, false, 12, Math.PI / 2);
-  addMesh(shell, new THREE.PlaneGeometry(1.48, 0.27), placardMaterial(`ELEVATOR   ·   ${floor}`), -0.03, 2.48, front + 0.026, false);
+  addMesh(shell, new THREE.PlaneGeometry(1.48, 0.27), placardMaterial(`ELEVATOR   ·   ${floorCode(floor)}`), -0.03, 2.48, front + 0.026, false);
   return casing;
 }
 
-function buildCarton(group: THREE.Group, mats: OfficeMaterials, x: number, y: number, z: number, w: number): void {
-  rounded(group, w, 0.25, 0.36, 0.013, mats.woodLight, x, y + 0.125, z);
-  box(group, 0.053, 0.006, 0.364, mats.gold, x, y + 0.252, z, false);
-  box(group, 0.135, 0.055, 0.006, mats.paper, x - 0.059, y + 0.14, z + 0.182, false);
-  box(group, 0.07, 0.009, 0.003, mats.blue, x - 0.077, y + 0.145, z + 0.186, false);
+function buildSwagItem(parent: THREE.Group, mats: OfficeMaterials, item: SwagItemId, x: number, y: number, z: number): void {
+  if (item === "mug") {
+    cyl(parent, 0.089, 0.061, 0.22, mats.fabricTeal, x, y + 0.112, z, true, 24);
+    cyl(parent, 0.094, 0.094, 0.027, mats.darkMetal, x, y + 0.227, z, true, 24);
+    addMesh(parent, new THREE.TorusGeometry(0.048, 0.012, 8, 16), mats.fabricTeal, x + 0.102, y + 0.145, z);
+    addMesh(parent, new THREE.CircleGeometry(0.025, 16), mats.brandRed, x, y + 0.125, z + 0.077, false);
+    return;
+  }
+
+  if (item === "shirt") {
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.105, 0.31);
+    shape.lineTo(-0.185, 0.23);
+    shape.lineTo(-0.143, 0.166);
+    shape.lineTo(-0.104, 0.193);
+    shape.lineTo(-0.104, 0.028);
+    shape.lineTo(0.104, 0.028);
+    shape.lineTo(0.104, 0.193);
+    shape.lineTo(0.143, 0.166);
+    shape.lineTo(0.185, 0.23);
+    shape.lineTo(0.105, 0.31);
+    shape.lineTo(0.057, 0.32);
+    shape.quadraticCurveTo(0, 0.244, -0.057, 0.32);
+    shape.closePath();
+    box(parent, 0.238, 0.027, 0.19, mats.darkMetal, x, y + 0.014, z, false);
+    addMesh(parent, new THREE.ExtrudeGeometry(shape, { depth: 0.021, bevelEnabled: false }), mats.fabricGray, x, y, z);
+    addMesh(parent, new THREE.CircleGeometry(0.023, 16), mats.brandRed, x, y + 0.183, z + 0.022, false);
+    return;
+  }
+
+  rounded(parent, 0.166, 0.217, 0.029, 0.012, mats.brandBracket, x, y + 0.108, z, false);
+  addMesh(parent, new THREE.CircleGeometry(0.04, 18), mats.brandRed, x - 0.013, y + 0.144, z + 0.016, false);
+  box(parent, 0.053, 0.048, 0.008, mats.brandBracket, x + 0.027, y + 0.073, z + 0.017, false, 0, 0, 0.32);
+  box(parent, 0.074, 0.013, 0.008, mats.darkMetal, x, y + 0.043, z + 0.017, false);
 }
 
-function buildStockShelf(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
+function buildDisplayShelf(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
   const shelf = new THREE.Group();
   shelf.position.set(prop.x, 0, prop.z);
   shelf.rotation.y = prop.rotation ?? 0;
   group.add(shelf);
+  const swag = prop.kind === "swag-shelf";
   const w = prop.w ?? 1.75;
   const d = prop.d ?? 0.55;
   const h = prop.h ?? 1.9;
+  const frame = swag ? mats.woodDark : mats.darkMetal;
+  const surface = swag ? mats.woodLight : mats.metal;
   for (const x of [-w / 2 + 0.026, w / 2 - 0.026]) {
     for (const z of [-d / 2 + 0.026, d / 2 - 0.026]) {
-      box(shelf, 0.052, h, 0.05, mats.darkMetal, x, h / 2, z);
+      box(shelf, 0.052, h, 0.05, frame, x, h / 2, z);
     }
   }
-  box(shelf, w, 0.04, d, mats.metal, 0, h - 0.03, 0);
+  box(shelf, w, 0.04, d, surface, 0, h - 0.03, 0);
   const levels = h > 1.5 ? 3 : 2;
   const slots = Math.floor(w / 0.48);
-  for (let rack = 0; rack < levels; rack += 1) {
+  for (let rack = 0; rack < levels; rack++) {
     const y = 0.17 + rack * ((h - 0.35) / levels);
-    box(shelf, w - 0.03, 0.04, d, mats.metal, 0, y, 0);
-    for (let slot = 0; slot < slots; slot += 1) {
-      if ((slot + rack) % 5 === 4) continue;
-      buildCarton(shelf, mats, (slot + 0.5) * w / slots - w / 2, y + 0.02, -0.028, Math.min(0.43, w / slots - 0.08));
+    box(shelf, w - 0.03, 0.04, d, surface, 0, y, 0);
+    for (let slot = 0; slot < slots; slot++) {
+      const x = (slot + 0.5) * w / slots - w / 2;
+      if (swag) {
+        buildSwagItem(shelf, mats, SWAG_ITEMS[(rack + slot) % SWAG_ITEMS.length].id, x, y + 0.02, 0.02);
+      } else {
+        addHardwareCase(shelf, mats, x, y + 0.02, -0.028, Math.min(0.4, w / slots - 0.08));
+      }
     }
   }
 }
 
-function buildPackingBench(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
+function buildWorkbench(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
   const bench = new THREE.Group();
   bench.position.set(prop.x, 0, prop.z);
   group.add(bench);
   const w = prop.w ?? 2.4;
   const d = prop.d ?? 0.94;
   const top = 0.9;
+  const swag = prop.kind === "swag-display";
   rounded(bench, w, 0.075, d, 0.021, mats.woodLight, 0, top - 0.0375, 0);
+  if (swag) {
+    box(bench, w - 0.07, 0.66, 0.12, mats.receptionTop, 0, 0.437, d / 2 - 0.07);
+    for (const [index, item] of SWAG_ITEMS.entries()) {
+      const x = (index - 1) * 0.62;
+      box(bench, 0.4, 0.12, 0.35, mats.frame, x, top + 0.06, 0.04);
+      buildSwagItem(bench, mats, item.id, x, top + 0.12, 0.04);
+    }
+    addMesh(bench, new THREE.PlaneGeometry(1.36, 0.22), placardMaterial("THIS DOT SWAG"), 0, 0.46, d / 2, false);
+  } else {
+    buildModernMonitor(bench, mats, -w * 0.2, top, -0.18);
+    box(bench, 0.38, 0.026, 0.144, mats.fabricGray, -w * 0.2, top + 0.017, 0.11);
+    addHardwareCase(bench, mats, w * 0.25, top, -0.08, 0.48);
+  }
   box(bench, w - 0.08, 0.045, d - 0.07, mats.darkMetal, 0, 0.23, 0);
   for (const x of [-w / 2 + 0.075, w / 2 - 0.075]) {
     for (const z of [-d / 2 + 0.075, d / 2 - 0.075]) {
       box(bench, 0.069, top - 0.05, 0.069, mats.frame, x, (top - 0.05) / 2, z);
     }
-  }
-  if (prop.variant === "archive") {
-    buildPaperwork(bench, mats, -0.33, top, 0.1, -0.13, mats.blue);
-    buildPaperwork(bench, mats, 0.33, top, -0.15, 0.18, mats.red);
-    buildPaperwork(bench, mats, 0.33, top + 0.035, -0.12, -0.03, mats.fabricTeal);
-  } else {
-    buildCarton(bench, mats, -w / 2 + 0.35, top, -0.11, 0.54);
-    buildCarton(bench, mats, w / 2 - 0.36, 0.25, -0.03, 0.54);
-    buildPaperwork(bench, mats, w / 2 - 0.27, top, 0.11, -0.08, mats.blue);
-    const tape = addMesh(bench, new THREE.TorusGeometry(0.053, 0.016, 8, 16), mats.gold, 0.24, top + 0.019, 0.13);
-    tape.rotation.x = Math.PI / 2;
   }
 }
 
@@ -1137,18 +1294,374 @@ function buildTrophyCase(group: THREE.Group, prop: PropDef, mats: OfficeMaterial
     box(display, w, 0.06, d, mats.wood, 0, y, 0);
   }
   for (const [i, x] of [-0.78, 0, 0.78].entries()) {
-    buildDundie(display, { id: `award-${i}`, kind: "dundie", x, z: 0.045, y: 0.81 }, mats);
+    buildDot(display, { id: `award-${i}`, kind: "dot", x, z: 0.045, y: 0.81 }, mats);
     box(display, 0.17, 0.045, 0.012, mats.gold, x, 0.795, d / 2 + 0.012, false);
   }
-  buildCarton(display, mats, -0.65, 0.17, 0, 0.51);
-  buildPaperwork(display, mats, 0.48, 0.17, 0.07, 0.16, mats.red);
+  buildSwagItem(display, mats, "mug", -0.65, 0.17, 0);
+  buildSwagItem(display, mats, "stickers", 0.48, 0.17, 0.07);
+}
+
+function buildServerRack(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
+  const rack = new THREE.Group();
+  rack.position.set(prop.x, 0, prop.z);
+  group.add(rack);
+  const w = prop.w ?? 1.02;
+  const d = prop.d ?? 1.12;
+  const front = d / 2;
+  box(rack, w, 2.22, d - 0.12, mats.darkMetal, 0, 1.11, -0.06);
+  box(rack, w - 0.13, 1.86, 0.035, mats.black, 0, 1.11, front - 0.095);
+  for (const side of [-1, 1]) {
+    box(rack, 0.064, 2.11, 0.16, mats.frame, side * (w / 2 - 0.041), 1.11, front - 0.08);
+    box(rack, 0.012, 1.82, d - 0.25, mats.frame, side * (w / 2 + 0.003), 1.06, -0.046);
+  }
+  box(rack, w - 0.035, 0.12, 0.17, mats.frame, 0, 2.12, front - 0.085);
+  addMesh(rack, new THREE.PlaneGeometry(0.29, 0.069), placardMaterial(prop.label ?? ""), 0, 2.123, front + 0.003, false);
+  for (let slot = 0; slot < 9; slot += 1) {
+    const y = 0.26 + slot * 0.193;
+    box(rack, w - 0.18, 0.15, 0.065, slot % 3 === 0 ? mats.frame : mats.darkMetal, 0, y, front - 0.054);
+    for (const slit of [-0.032, 0, 0.032]) {
+      box(rack, 0.41, 0.014, 0.008, mats.black, -0.078, y + slit, front - 0.018, false);
+    }
+    box(rack, 0.06, 0.043, 0.018, mats.black, 0.257, y + 0.017, front - 0.013, false);
+    box(rack, 0.022, 0.016, 0.012, slot % 4 === 2 ? mats.amberLed : mats.serverLed, 0.24, y + 0.017, front, false);
+    box(rack, 0.014, 0.012, 0.01, mats.serverLed, 0.278, y + 0.017, front, false);
+  }
+}
+
+function buildCoolingUnit(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
+  const unit = new THREE.Group();
+  unit.position.set(prop.x, 0, prop.z);
+  group.add(unit);
+  const w = prop.w ?? 1.45;
+  const d = prop.d ?? 1.0;
+  const front = d / 2;
+  rounded(unit, w, 2.19, d, 0.03, mats.metal, 0, 1.095, 0);
+  box(unit, w - 0.18, 1.57, 0.04, mats.darkMetal, 0, 1.16, front, false);
+  for (const y of [0.79, 1.52]) {
+    cyl(unit, 0.295, 0.295, 0.034, mats.black, 0, y, front + 0.027, false, 20, Math.PI / 2);
+    for (const angle of [0, Math.PI / 3, 2 * Math.PI / 3]) {
+      box(unit, 0.48, 0.052, 0.018, mats.frame, 0, y, front + 0.052, false, 0, 0, angle);
+    }
+    cyl(unit, 0.084, 0.084, 0.03, mats.metal, 0, y, front + 0.065, false, 12, Math.PI / 2);
+  }
+  box(unit, 0.165, 0.072, 0.025, mats.screen, w / 2 - 0.27, 2.03, front + 0.012, false);
+  box(unit, 0.031, 0.025, 0.015, mats.serverLed, w / 2 - 0.27, 2.03, front + 0.031, false);
+}
+
+function buildServerConsole(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
+  const console = new THREE.Group();
+  console.position.set(prop.x, 0, prop.z);
+  group.add(console);
+  const w = prop.w ?? 2.65;
+  const d = prop.d ?? 0.9;
+  rounded(console, w, 0.075, d, 0.018, mats.darkMetal, 0, 0.8625, 0);
+  box(console, w - 0.18, 0.79, 0.091, mats.frame, 0, 0.45, -d / 2 + 0.075);
+  for (const x of [-w / 2 + 0.11, w / 2 - 0.11]) {
+    box(console, 0.11, 0.84, d - 0.10, mats.darkMetal, x, 0.42, 0);
+  }
+  for (const x of [-0.39, 0.39]) {
+    box(console, 0.19, 0.033, 0.15, mats.frame, x, 0.92, -0.16);
+    box(console, 0.045, 0.17, 0.033, mats.metal, x, 1.016, -0.19);
+    rounded(console, 0.64, 0.38, 0.079, 0.022, mats.black, x, 1.25, -0.16);
+    addMesh(console, new THREE.PlaneGeometry(0.58, 0.32), mats.screenTexture, x, 1.25, -0.119, false);
+  }
+  box(console, 0.41, 0.027, 0.144, mats.fabricGray, 0, 0.915, 0.14);
+  buildPaperwork(console, mats, -0.91, 0.9, 0.07, -0.16, mats.blue);
+  buildPhone(console, mats, 0.95, 0.9, 0, 0);
+}
+
+function addBasementFixtures(group: THREE.Group, mats: OfficeMaterials): void {
+  for (const [y, material] of [[2.47, mats.darkMetal], [2.28, mats.red]] as const) {
+    cyl(group, 0.047, 0.047, 20.6, material, 0, y, -8.72, true, 10, 0, 0, Math.PI / 2);
+  }
+  for (const x of [-8.2, -3.05, 2.1, 7.7]) {
+    box(group, 1.64, 0.121, 0.14, mats.frame, x, 2.63, -8.83);
+    box(group, 1.47, 0.061, 0.033, mats.utilityLight, x, 2.62, -8.743, false);
+  }
+  for (const x of [-9.65, 3.35]) {
+    box(group, 0.037, 0.004, 7.75, mats.amberLed, x, 0.012, -4.27, false);
+  }
+}
+
+function buildBasketball(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
+  const court = new THREE.Group();
+  court.position.set(prop.x, 0, prop.z);
+  group.add(court);
+
+  const rimX = BASKETBALL.rimX - prop.x;
+  const boardX = BASKETBALL.boardX - prop.x;
+  const wallX = BASKETBALL.wallX - prop.x;
+  const { rimY, rimRadius, rimThickness } = BASKETBALL;
+  const rimPaint = new THREE.MeshStandardMaterial({ color: 0xef5824, roughness: 0.37, metalness: 0.16 });
+  const courtPaint = new THREE.MeshStandardMaterial({ color: 0x234147, roughness: 0.85 });
+  box(court, boardX + 1.1, 0.012, 2.68, courtPaint, (boardX - 1.1) / 2, 0.006);
+  for (let panel = -2.5; panel <= 2.5; panel += 1) {
+    const pad = box(court, 0.02, 2.5, 0.44, courtPaint, wallX + 0.01, 1.25, panel * 0.45, false);
+    pad.receiveShadow = true;
+  }
+  for (const z of [-1.06, 1.06]) {
+    box(court, boardX, 0.004, 0.035, mats.white, boardX / 2, 0.015, z, false);
+  }
+  box(court, 0.043, 0.004, 2.15, mats.white, 0, 0.015, 0, false);
+  addMesh(court, new THREE.TorusGeometry(1.06, 0.018, 4, 32, Math.PI), mats.white,
+    0, 0.014, 0, false, -Math.PI / 2, 0, Math.PI / 2);
+
+  box(court, 0.08, 0.64, 1.22, mats.frame, boardX + 0.04, rimY + 0.21);
+  box(court, 0.027, 0.57, 1.15, mats.white, boardX - 0.014, rimY + 0.21);
+  for (const z of [-0.25, 0.25]) {
+    box(court, 0.009, 0.29, 0.023, rimPaint, boardX - 0.03, rimY + 0.146, z);
+  }
+  for (const y of [rimY + 0.013, rimY + 0.28]) {
+    box(court, 0.009, 0.023, 0.51, rimPaint, boardX - 0.03, y);
+  }
+  box(court, 0.15, 0.045, 0.135, rimPaint, boardX - 0.075, rimY - 0.026);
+  addMesh(court, new THREE.TorusGeometry(rimRadius, rimThickness, 10, 36), rimPaint,
+    rimX, rimY, 0, true, -Math.PI / 2);
+
+  const cords = 10;
+  const ringPoint = (segment: number, radius: number, y: number) => {
+    const angle = segment * 2 * Math.PI / cords;
+    return new THREE.Vector3(rimX + radius * Math.cos(angle), y, radius * Math.sin(angle));
+  };
+  const thread = (start: THREE.Vector3, end: THREE.Vector3) => {
+    const direction = end.clone().sub(start);
+    const middle = start.clone().lerp(end, 0.5);
+    const mesh = cyl(court, 0.005, 0.005, direction.length(), mats.white, middle.x, middle.y, middle.z, false, 5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+  };
+  for (let i = 0; i < cords; i += 1) {
+    const top = ringPoint(i, rimRadius, rimY);
+    const bottom = ringPoint(i, 0.16, rimY - 0.33);
+    const middle = ringPoint(i + 0.5, 0.21, rimY - 0.18);
+    thread(top, middle);
+    thread(ringPoint(i + 1, rimRadius, rimY), middle);
+    thread(middle, bottom);
+    thread(middle, ringPoint(i + 1, 0.16, rimY - 0.33));
+    thread(bottom, ringPoint(i + 1, 0.16, rimY - 0.33));
+  }
+}
+
+function buildDeskGolf(group: THREE.Group, mats: OfficeMaterials): void {
+  const { x, nearZ, farZ, halfWidth, holes } = DESK_GOLF;
+  const length = nearZ - farZ;
+  const middle = (nearZ + farZ) / 2;
+  const felt = new THREE.MeshStandardMaterial({ color: 0x286443, roughness: 0.95 });
+  box(group, halfWidth * 2, 0.018, length, felt, x, 0.009, middle);
+  for (const side of [-1, 1]) box(group, 0.061, 0.082, length, mats.woodDark, x + halfWidth * side, 0.044, middle);
+  for (const z of [nearZ, farZ]) box(group, halfWidth * 2, 0.082, 0.061, mats.woodDark, x, 0.044, z);
+  for (const [index, { tee }] of holes.entries()) {
+    box(group, 0.14, 0.006, 0.041, index === 0 ? mats.white : mats.orange, x + tee[0], 0.021, tee[1]);
+  }
+}
+
+function buildActivityBench(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
+  const w = prop.w ?? 1.2;
+  const d = prop.d ?? 0.6;
+  const h = prop.h ?? 0.84;
+  const { x, z } = prop;
+  const id = prop.id.replace(/-bench$/, "");
+  const legs = (material: Material, size = 0.048, inset = 0.075) => {
+    for (const dx of [-1, 1]) for (const dz of [-1, 1]) {
+      box(group, size, h - 0.11, size, material,
+        x + dx * (w / 2 - inset), (h - 0.11) / 2, z + dz * (d / 2 - inset));
+    }
+  };
+  const shelf = (material: Material, height = 0.23, thickness = 0.045) =>
+    box(group, w - 0.20, thickness, d - 0.14, material, x, height, z);
+
+  if (id === "coffee-pour") {
+    // Café prep cart: warm wood, slatted lower shelf and a milk crate.
+    rounded(group, w, 0.075, d, 0.028, mats.woodLight, x, h - 0.0375, z);
+    box(group, w - 0.08, 0.07, d - 0.09, mats.woodDark, x, h - 0.085, z);
+    legs(mats.woodDark, 0.06, 0.085);
+    shelf(mats.wood, 0.235, 0.03);
+    for (let i = 0; i < 5; i += 1) {
+      box(group, 0.07, 0.012, d - 0.18, mats.woodDark,
+        x - (w - 0.36) / 2 + i * (w - 0.36) / 4, 0.255, z, false);
+    }
+    box(group, 0.24, 0.15, 0.18, mats.wood, x - w / 2 + 0.23, 0.325, z - 0.02, false);
+    for (const dx of [-0.055, 0.055]) {
+      box(group, 0.07, 0.1, 0.07, mats.paper, x - w / 2 + 0.23 + dx, 0.45, z - 0.04, false);
+    }
+    box(group, 0.2, 0.018, 0.14, mats.metal, x + w / 2 - 0.2, 0.265, z, false);
+    for (const dx of [-0.045, 0.045]) {
+      cyl(group, 0.038, 0.032, 0.075, mats.mug, x + w / 2 - 0.2 + dx, 0.312, z, false, 14);
+    }
+  } else if (id === "swag-sprint") {
+    // Packing bench: warm wood top, teal apron and cardboard shipping boxes.
+    rounded(group, w, 0.07, d, 0.02, mats.wood, x, h - 0.035, z);
+    box(group, w - 0.06, 0.075, d - 0.08, mats.fabricTeal, x, h - 0.09, z);
+    box(group, w - 0.1, 0.012, 0.014, mats.fabricTeal, x, h - 0.004, z + d / 2 - 0.007);
+    box(group, w - 0.1, 0.012, 0.014, mats.fabricTeal, x, h - 0.004, z - d / 2 + 0.007);
+    legs(mats.frame, 0.052, 0.08);
+    shelf(mats.woodLight, 0.23, 0.04);
+    for (const [bw, bh, bd, bx, bz] of [
+      [0.24, 0.15, 0.17, -0.28, -0.04],
+      [0.17, 0.11, 0.15, -0.04, 0.05],
+      [0.14, 0.08, 0.13, 0.24, -0.03],
+    ]) {
+      box(group, bw, bh, bd, mats.woodLight, x + bx * w, 0.25 + bh / 2, z + bz * d, false);
+      box(group, bw + 0.01, 0.014, 0.03, mats.paper, x + bx * w, 0.25 + bh - 0.01, z + bz * d, false, 0, 0.2);
+    }
+    const tape = addMesh(group, new THREE.TorusGeometry(0.052, 0.018, 8, 20), mats.orange,
+      x + w * 0.3, 0.276, z + 0.15, false, Math.PI / 2);
+    tape.rotation.z = 0.4;
+    box(group, 0.2, 0.048, 0.012, mats.white, x - w * 0.18, h - 0.09, z + d / 2 - 0.035, false);
+  } else if (id === "sticker-flick") {
+    // Design table: white laminate, brick-red apron and thin black legs.
+    rounded(group, w, 0.065, d, 0.02, mats.white, x, h - 0.0325, z);
+    box(group, w - 0.07, 0.065, d - 0.08, mats.red, x, h - 0.0825, z);
+    box(group, w - 0.1, 0.012, 0.014, mats.red, x, h - 0.004, z + d / 2 - 0.007);
+    box(group, w - 0.1, 0.012, 0.014, mats.red, x, h - 0.004, z - d / 2 + 0.007);
+    for (const dx of [-1, 1]) for (const dz of [-1, 1]) {
+      cyl(group, 0.028, 0.028, h - 0.09, mats.black,
+        x + dx * (w / 2 - 0.08), (h - 0.09) / 2, z + dz * (d / 2 - 0.08), true, 10);
+    }
+    box(group, w - 0.16, 0.02, 0.02, mats.black, x, 0.17, z + d / 2 - 0.08);
+    box(group, w - 0.16, 0.02, 0.02, mats.black, x, 0.17, z - d / 2 + 0.08);
+    shelf(mats.white, 0.21, 0.028);
+    for (const [sw, sd, sx, sz, material] of [
+      [0.3, 0.21, -0.24, -0.03, mats.orange],
+      [0.26, 0.18, 0.08, 0.05, mats.fabricTeal],
+      [0.22, 0.16, 0.3, -0.04, mats.blue],
+    ] as const) {
+      box(group, sw, 0.012, sd, material, x + sx, 0.231, z + sz, false, 0, 0.2);
+    }
+  } else if (id === "find-bug") {
+    // QA lab bench: grey metal top, dark frame and a drawer pedestal.
+    rounded(group, w, 0.07, d, 0.02, mats.metal, x, h - 0.035, z);
+    box(group, w - 0.07, 0.07, d - 0.08, mats.frame, x, h - 0.085, z);
+    legs(mats.darkMetal, 0.05, 0.08);
+    shelf(mats.frame, 0.22, 0.035);
+    const pedestalW = w * 0.36;
+    box(group, pedestalW, h - 0.1, d - 0.13, mats.fabricGray, x + w * 0.27, (h - 0.1) / 2, z);
+    for (let i = 0; i < 3; i += 1) {
+      const y = 0.2 + i * 0.18;
+      box(group, pedestalW - 0.06, 0.15, 0.012, mats.white,
+        x + w * 0.27, y, z + (d - 0.13) / 2 + 0.007, false);
+      box(group, 0.085, 0.016, 0.018, mats.metal,
+        x + w * 0.27, y, z + (d - 0.13) / 2 + 0.017, false);
+    }
+    cyl(group, 0.09, 0.075, 0.21, mats.darkMetal, x - w * 0.28, 0.335, z + 0.05, false, 14);
+  } else if (id === "patch-panel") {
+    // Network bench: dark metal frame, rack rails, cable spool and LED strip.
+    rounded(group, w, 0.065, d, 0.018, mats.frame, x, h - 0.0325, z);
+    box(group, w - 0.07, 0.07, d - 0.08, mats.darkMetal, x, h - 0.085, z);
+    legs(mats.frame, 0.052, 0.075);
+    for (const dx of [-1, 1]) {
+      box(group, 0.03, h - 0.14, d - 0.09, mats.metal, x + dx * (w / 2 - 0.045), (h - 0.14) / 2, z);
+    }
+    box(group, w - 0.15, 0.012, 0.012, mats.amberLed, x, h - 0.074, z + d / 2 - 0.02, false);
+    shelf(mats.darkMetal, 0.225, 0.04);
+    addMesh(group, new THREE.TorusGeometry(0.085, 0.018, 8, 20), mats.black,
+      x - w * 0.25, 0.292, z, false, Math.PI / 2);
+    box(group, 0.2, 0.12, 0.16, mats.blue, x + w * 0.24, 0.335, z + 0.01, false);
+    box(group, 0.15, 0.045, 0.1, mats.paper, x + w * 0.24, 0.418, z + 0.01, false);
+  } else {
+    // Card table: darker wood, thick legs, card box and cups on the shelf.
+    rounded(group, w, 0.08, d, 0.03, mats.woodDark, x, h - 0.04, z);
+    box(group, w - 0.07, 0.07, d - 0.09, mats.wood, x, h - 0.09, z);
+    legs(mats.woodDark, 0.075, 0.09);
+    shelf(mats.wood, 0.235, 0.035);
+    box(group, 0.25, 0.07, 0.18, mats.paper, x - w * 0.24, 0.285, z);
+    box(group, 0.17, 0.05, 0.13, mats.red, x + w * 0.06, 0.275, z + 0.03, false, 0, 0.18);
+    box(group, 0.17, 0.045, 0.13, mats.blue, x + w * 0.06, 0.322, z + 0.03, false, 0, -0.12);
+    for (const dx of [-0.05, 0.05]) {
+      cyl(group, 0.045, 0.038, 0.085, mats.mug, x + w * 0.28 + dx, 0.295, z + 0.02, false, 14);
+    }
+    for (const dz of [-1, 1]) {
+      box(group, 0.16, 0.035, 0.012, mats.gold, x, h - 0.085, z + dz * (d / 2 - 0.04), false);
+    }
+  }
+}
+
+function buildRcPit(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
+  const w = prop.w ?? 1.72;
+  const d = prop.d ?? 1.22;
+  const pit = new THREE.Group();
+  pit.position.set(prop.x, 0, prop.z);
+  group.add(pit);
+
+  // A low pit mat and a checkered start/finish line down its middle. The game
+  // starts its car here, then sends it around the real office floor.
+  rounded(pit, w, 0.012, d, 0.008, mats.pitMat, 0, 0.006, 0);
+  for (const side of [-1, 1]) {
+    box(pit, w - 0.08, 0.003, 0.032, mats.paper, 0, 0.014, side * (d / 2 - 0.04), false);
+    box(pit, 0.032, 0.003, d - 0.08, mats.paper, side * (w / 2 - 0.04), 0.014, 0, false);
+  }
+  for (let row = 0; row < 10; row++) {
+    for (let col = 0; col < 2; col++) {
+      box(pit, 0.085, 0.002, 0.082, (row + col) % 2 ? mats.black : mats.paper,
+        -0.70 + (col ? 0.052 : -0.052), 0.016, -0.41 + row * 0.091, false);
+    }
+  }
+
+  // Parked RC car on a low stand, nose pointing down the pit lane.
+  const car = new THREE.Group();
+  car.position.set(0.50, 0.03, 0.32);
+  pit.add(car);
+  box(car, 0.46, 0.032, 0.24, mats.darkMetal, 0, 0.018, 0, false);
+  for (const side of [-1, 1]) {
+    box(car, 0.40, 0.012, 0.016, mats.frame, 0, 0.008, side * 0.10, false);
+  }
+  const carBody = new THREE.Group();
+  carBody.position.y = 0.105;
+  car.add(carBody);
+  box(carBody, 0.35, 0.035, 0.19, mats.black, 0, 0.012, 0, false);
+  rounded(carBody, 0.31, 0.058, 0.17, 0.018, mats.fabricTeal, 0, 0.052, 0);
+  rounded(carBody, 0.14, 0.044, 0.12, 0.014, mats.white, 0.015, 0.088, 0);
+  box(carBody, 0.10, 0.026, 0.105, mats.black, 0.022, 0.094, 0, false);
+  box(carBody, 0.028, 0.0025, 0.17, mats.paper, -0.045, 0.084, 0, false);
+  box(carBody, 0.055, 0.018, 0.20, mats.orange, -0.176, 0.108, 0, false);
+  box(carBody, 0.014, 0.045, 0.012, mats.frame, -0.155, 0.09, 0, false);
+  for (const x of [-0.105, 0.115]) {
+    for (const z of [-0.108, 0.108]) {
+      cyl(carBody, 0.043, 0.043, 0.028, mats.black, x, 0.006, z, false, 14, 0, 0, Math.PI / 2);
+    }
+  }
+  cyl(carBody, 0.004, 0.004, 0.10, mats.frame, 0.08, 0.16, -0.04, false, 8);
+  sphere(carBody, 0.013, mats.orange, 0.08, 0.212, -0.04, false);
+
+  // Spare tires, a toolbox and a battery sit on the pit side.
+  for (let index = 0; index < 3; index++) {
+    cyl(pit, 0.092, 0.092, 0.032, mats.black, -0.66, 0.022 + index * 0.034, 0.38, false, 18);
+    cyl(pit, 0.047, 0.047, 0.033, mats.paper, -0.66, 0.023 + index * 0.034, 0.38, false, 14);
+  }
+  box(pit, 0.29, 0.12, 0.17, mats.orange, -0.20, 0.076, 0.43, false);
+  box(pit, 0.27, 0.012, 0.15, mats.black, -0.20, 0.142, 0.43, false);
+  box(pit, 0.10, 0.018, 0.026, mats.frame, -0.20, 0.157, 0.43, false);
+  box(pit, 0.08, 0.045, 0.12, mats.darkMetal, 0.02, 0.037, 0.48, false);
+  box(pit, 0.05, 0.008, 0.012, mats.serverLed, 0.02, 0.062, 0.48, false);
+
+  // Two pennants mark the pit box without putting anything on the racing line.
+  for (const side of [-1, 1]) {
+    const x = side * 0.80;
+    cyl(pit, 0.006, 0.008, 0.33, mats.frame, x, 0.18, -0.51, false, 8);
+    box(pit, 0.11, 0.065, 0.005, mats.orange, x + side * 0.05, 0.32, -0.51, false);
+  }
+
+  // A pit board stands behind the mat so the approach to the station sees the
+  // cars first and the sign above them. Both faces fade like other placards.
+  const sign = new THREE.Group();
+  sign.position.set(0.45, 0, -0.63);
+  pit.add(sign);
+  for (const side of [-1, 1]) {
+    box(sign, 0.032, 0.92, 0.032, mats.frame, side * 0.44, 0.46, 0);
+  }
+  box(sign, 0.98, 0.26, 0.035, mats.frame, 0, 0.86, 0, false);
+  for (const [z, turn] of [[0.020, 0], [-0.020, Math.PI]] as const) {
+    const face = addMesh(sign, new THREE.PlaneGeometry(0.94, 0.225), placardMaterial(SOLO_GAMES["rc-race"].sign),
+      0, 0.86, z, false, 0, turn, 0);
+    const signMaterial = face.material as THREE.MeshBasicMaterial;
+    signMaterial.transparent = true;
+    signMaterial.depthWrite = false;
+    face.userData.signFace = true;
+    face.renderOrder = 2;
+  }
 }
 
 function buildProp(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
   switch (prop.kind) {
-    case "desk":
-      buildDesk(group, prop, mats);
-      break;
     case "chair":
       buildChair(group, prop, mats);
       break;
@@ -1158,11 +1671,11 @@ function buildProp(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): vo
     case "reception":
       buildReception(group, prop, mats);
       break;
-    case "copier":
-      buildCopier(group, prop, mats);
+    case "build-console":
+      buildCiConsole(group, prop, mats);
       break;
-    case "printer":
-      buildPrinter(group, prop, mats);
+    case "device-dock":
+      buildDeviceDock(group, prop, mats);
       break;
     case "coffee-cart":
       buildCoffeeCart(group, prop, mats);
@@ -1212,8 +1725,8 @@ function buildProp(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): vo
     case "clock":
       buildClock(group, prop, mats);
       break;
-    case "sign":
-      buildSign(group, prop, mats);
+    case "brand-emblem":
+      buildBrandEmblem(group, prop, mats);
       break;
     case "trash":
       buildTrash(group, prop, mats);
@@ -1221,8 +1734,8 @@ function buildProp(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): vo
     case "side-table":
       buildSideTable(group, prop, mats);
       break;
-    case "paper-box":
-      buildPaperBox(group, prop, mats);
+    case "hardware-case":
+      buildHardwareCase(group, prop, mats);
       break;
     case "vending":
       buildVending(group, prop, mats);
@@ -1230,8 +1743,8 @@ function buildProp(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): vo
     case "tv":
       buildTv(group, prop, mats);
       break;
-    case "dundie":
-      buildDundie(group, prop, mats);
+    case "dot":
+      buildDot(group, prop, mats);
       break;
     case "mug":
       buildMug(group, prop, mats);
@@ -1245,23 +1758,46 @@ function buildProp(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): vo
     case "placard":
       buildPlacard(group, prop, mats);
       break;
-    case "stock-shelf":
-      buildStockShelf(group, prop, mats);
+    case "hardware-shelf":
+    case "swag-shelf":
+      buildDisplayShelf(group, prop, mats);
       break;
-    case "packing-bench":
-      buildPackingBench(group, prop, mats);
+    case "tech-bench":
+    case "swag-display":
+      buildWorkbench(group, prop, mats);
       break;
     case "trophy-case":
       buildTrophyCase(group, prop, mats);
+      break;
+    case "basketball":
+      buildBasketball(group, prop, mats);
+      break;
+    case "desk-golf":
+      buildDeskGolf(group, mats);
+      break;
+    case "activity-bench":
+      buildActivityBench(group, prop, mats);
+      break;
+    case "rc-pit":
+      buildRcPit(group, prop, mats);
+      break;
+    case "server-rack":
+      buildServerRack(group, prop, mats);
+      break;
+    case "cooling-unit":
+      buildCoolingUnit(group, prop, mats);
+      break;
+    case "server-console":
+      buildServerConsole(group, prop, mats);
       break;
     default:
       break;
   }
 }
 
-function addLights(group: THREE.Group): void {
-  const sun = new THREE.DirectionalLight(0xffe2b9, 2.85);
-  sun.position.set(-5.5, 10.5, -14);
+function addLights(group: THREE.Group, basement: boolean): void {
+  const sun = new THREE.DirectionalLight(basement ? 0xc4def5 : 0xffe2b9, basement ? 1.55 : 2.85);
+  sun.position.set(-5.5, 10.5, basement ? 6 : -14);
   sun.target.position.set(0, 0, 0.5);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -1277,7 +1813,7 @@ function addLights(group: THREE.Group): void {
 
   // Fill from the camera side: the sun is at the north windows, so without
   // this the visible fronts of desks and people sit in shadow.
-  const fill = new THREE.DirectionalLight(0xfff0db, 1.10);
+  const fill = new THREE.DirectionalLight(basement ? 0xd8edff : 0xfff0db, basement ? 0.64 : 1.10);
   fill.position.set(6, 9, 17);
   fill.target.position.set(0, 0.8, 0);
   group.add(fill, fill.target);
@@ -1287,16 +1823,21 @@ function addLights(group: THREE.Group): void {
   rim.target.position.set(0, 0.8, 0);
   group.add(rim, rim.target);
 
-  group.add(new THREE.HemisphereLight(0xf1f2e8, 0x74725e, 1.34));
+  group.add(new THREE.HemisphereLight(basement ? 0xd6e8ff : 0xf1f2e8, basement ? 0x56616e : 0x74725e, 1.34));
 
-  const points: Array<[number, number, number, number, number]> = [
+  const points: Array<[number, number, number, number, number]> = basement ? [
+    [-5.4, 2.67, -4.73, 23, 7],
+    [0.75, 2.67, -4.73, 24, 7],
+    [7.46, 2.65, -5.8, 20, 6.4],
+    [5.55, 2.62, 4.1, 15, 6.4],
+  ] : [
     [1.5, 2.7, 6.6, 23, 6.4],
     [-5.0, 2.8, 1.6, 17, 7.0],
     [7.3, 2.8, 0.7, 16, 6.5],
     [8.4, 2.7, -6.0, 15, 5.5],
   ];
   for (const [x, y, z, intensity, distance] of points) {
-    const light = new THREE.PointLight(0xffe0b6, intensity, distance, 2);
+    const light = new THREE.PointLight(basement ? 0xc5eaff : 0xffe0b6, intensity, distance, 2);
     light.position.set(x, y, z);
     group.add(light);
   }
@@ -1338,12 +1879,12 @@ function buildGround(group: THREE.Group): void {
 }
 
 /** Draw opaque furniture in material batches while keeping each area independently culled. */
-function batchFurniture(furniture: THREE.Group): void {
+function batchFurniture(furniture: THREE.Group, unbatched: ReadonlySet<THREE.Mesh>): void {
   furniture.updateMatrixWorld(true);
   const chunks = new Map<string, THREE.Mesh[]>();
   const position = new THREE.Vector3();
   furniture.traverse((child) => {
-    if (!(child instanceof THREE.Mesh) || Array.isArray(child.material) || child.material.transparent) return;
+    if (!(child instanceof THREE.Mesh) || unbatched.has(child) || Array.isArray(child.material) || child.material.transparent) return;
     child.getWorldPosition(position);
     const x = Math.floor((position.x + 11) / 7.4);
     const z = Math.floor((position.z + 9) / 6);
@@ -1372,26 +1913,48 @@ function batchFurniture(furniture: THREE.Group): void {
   }
 }
 
-export function buildOffice(mats: OfficeMaterials, floor: FloorId): OfficeBuild {
+export function buildOffice(mats: OfficeMaterials, floor: FloorId, offsite = false): OfficeBuild {
   const group = new THREE.Group();
   group.name = `office-floor-${floor}`;
   const occluders: THREE.Mesh[] = [];
+  const computerScreens = new Map<string, ComputerScreen>();
+  const placards: Array<THREE.Mesh | THREE.Sprite> = [];
+  let elevatorDoor: THREE.Mesh | null = null;
   const level = OFFICE_LEVELS[floor];
+  const basement = floor === BASEMENT_FLOOR;
 
   buildGround(group);
-  buildFloor(group, mats, level.surfaces);
-  buildWalls(group, mats, level.walls, occluders);
+  buildFloor(group, mats, level.surfaces, basement);
+  buildWalls(group, mats, level.walls, occluders, basement);
   const furniture = new THREE.Group();
-  for (const prop of level.props) {
+  for (const entry of level.props) {
+    const label = offsite ? OFFSITE_LABELS[entry.id] : undefined;
+    const prop = label ? { ...entry, label } : entry;
     if (prop.kind === "elevator") {
-      occluders.push(buildElevator(group, prop, mats, floor));
+      elevatorDoor = buildElevator(group, prop, mats, floor);
+      occluders.push(elevatorDoor);
+    } else if (prop.kind === "desk") {
+      const screen = buildDesk(furniture, prop, mats);
+      screen.updateWorldMatrix(true, false);
+      computerScreens.set(prop.id, {
+        mesh: screen,
+        center: screen.getWorldPosition(new THREE.Vector3()),
+        normal: new THREE.Vector3(0, 0, 1).transformDirection(screen.matrixWorld),
+        right: new THREE.Vector3(1, 0, 0).transformDirection(screen.matrixWorld),
+      });
     } else {
       buildProp(furniture, prop, mats);
     }
   }
-  batchFurniture(furniture);
+  if (basement) addBasementFixtures(furniture, mats);
+  batchFurniture(furniture, new Set([...computerScreens.values()].map(({ mesh }) => mesh)));
+  furniture.traverse((child) => {
+    if (child.userData.signFace && (child instanceof THREE.Mesh || child instanceof THREE.Sprite)) {
+      placards.push(child);
+    }
+  });
   group.add(furniture);
-  addLights(group);
+  addLights(group, basement);
 
-  return { group, occluders };
+  return { group, occluders, computerScreens, elevatorDoor, placards };
 }

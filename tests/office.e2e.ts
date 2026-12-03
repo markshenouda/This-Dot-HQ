@@ -1,115 +1,421 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-test("a new hire can clock in, chat, and emote", async ({ page }) => {
+async function openAvatarEditor(page: Page, name: string) {
+  await page.getByRole("button", { name: "Join", exact: true }).click();
+  await page.getByRole("textbox", { name: "Your name" }).fill(name);
+}
+
+async function holdUntil(page: Page, key: string, condition: () => Promise<unknown>) {
+  await page.keyboard.down(key);
+  try {
+    await condition();
+  } finally {
+    await page.keyboard.up(key);
+  }
+}
+
+async function walkToCoordinate(page: Page, floor: number, key: string, axis: "x" | "y", limit: number, increasing: boolean) {
+  const reachedCoordinate = () => page.evaluate(async ({ floor, axis, limit, increasing }) => {
+    const moduleUrl = performance.getEntriesByType("resource")
+      .find(({ name }) => new URL(name).pathname === "/src/game/net.ts")?.name;
+    if (!moduleUrl) return false;
+    const { net } = await import(moduleUrl);
+    const player = net.latest?.players.find((entry: { id: string }) => entry.id === net.selfId);
+    return player?.floor === floor && (increasing ? player[axis] >= limit : player[axis] <= limit);
+  }, { floor, axis, limit, increasing });
+  await holdUntil(page, key, () => expect.poll(reachedCoordinate, { timeout: 8_000, intervals: [30] }).toBe(true));
+}
+
+test("a visitor can join and emote without chat", async ({ page }) => {
   const name = `E2E Coworker ${Date.now().toString(36).slice(-4)}`;
-  const message = "Testing the office line.";
 
   await page.goto("/");
-  await expect(page.locator(".lobby-card")).toBeVisible();
-  await expect(page.getByText("You're hired.")).toBeVisible();
+  await expect(page).toHaveTitle("This Dot HQ");
+  await expect(page.getByRole("heading", { name: "This Dot HQ" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("button")).toHaveCount(1);
+  await expect(page.getByRole("textbox", { name: "Your name" })).toHaveCount(0);
 
-  await page.getByPlaceholder("e.g. Sam from accounting").fill(name);
-  await page.getByRole("button", { name: /The Boss/ }).click();
-  await page.getByRole("button", { name: /^Clock in$/ }).click();
+  await openAvatarEditor(page, name);
+  await expect(page.getByRole("heading", { name: "Your avatar" })).toBeVisible();
+  await expect(page.locator(".hud")).toHaveCount(0);
+  await page.getByRole("button", { name: "Join office" }).click();
 
   await expect(page.locator(".hud")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".loading-screen")).toHaveCount(0, { timeout: 25_000 });
   await expect(page.locator(".scene-layer canvas")).toBeVisible();
-  await expect(page.locator(".timecard")).toContainText("ON THE CLOCK");
-  await expect(page.locator(".clock-display")).toContainText("AM");
-  await expect(page.locator(".chat-panel")).toBeVisible();
-
-  await page.locator(".chat-form input").click();
-  await page.locator(".chat-form input").fill(message);
-  await page.locator(".chat-form input").press("Enter");
-  await expect(page.locator(".chat-list")).toContainText(message);
-  await expect(page.locator(".chat-list")).toContainText(name);
+  await expect(page.getByRole("meter", { name: "Energy" })).toHaveCount(0);
+  await expect(page.locator(".clock-display")).toHaveCount(0);
+  await expect(page.getByText("Commission", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Chat", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Chat message" })).toHaveCount(0);
+  await expect(page.locator(".chat-panel")).toHaveCount(0);
 
   await page.keyboard.press("q");
   await expect(page.locator(".emote-panel")).toBeVisible();
   await page.getByRole("button", { name: /Wave/ }).click();
   await expect(page.locator(".emote-panel")).toHaveCount(0);
 
-  await expect(page.getByRole("button", { name: /Employee directory/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Game menu" })).toBeVisible();
+});
+
+test("a private office has no workday, paid jobs, or payday", async ({ page }) => {
+  await page.goto("/");
+  await openAvatarEditor(page, "Office Visitor");
+  await page.getByRole("combobox", { name: "Room" }).selectOption("private");
+  await page.getByRole("button", { name: "Start private office" }).click();
+  await expect(page.locator(".scene-name.is-local")).toHaveText("Office Visitor");
+  await expect(page.getByRole("button", { name: "Chat", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("meter", { name: "Energy" })).toHaveCount(0);
+  await expect(page.locator(".clock-display, .scene-task-icon, .payday-card")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Projects", exact: true })).toHaveCount(0);
+
+  await walkToCoordinate(page, 1, "d", "x", 8.8, true);
+  await walkToCoordinate(page, 1, "w", "y", 0.8, false);
+  await expect(page.getByRole("button", { name: /Recover the failing build/ })).toHaveCount(0);
+  await page.keyboard.press("e");
+  await expect(page.getByRole("region", { name: "Build recovery minigame" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Game menu" }).click();
+  await page.getByRole("button", { name: "People", exact: true }).click();
+  await expect(page.locator(".roster-row").filter({ hasText: "Office Visitor" })).toContainText("Floor 1");
+  await expect(page.locator(".roster-earned, .roster-jobs, .mini-energy")).toHaveCount(0);
+  await page.getByRole("button", { name: "Close directory" }).click();
+  await page.getByRole("button", { name: "Game menu" }).click();
+  await page.getByRole("button", { name: "Leave office", exact: true }).click();
+  await page.getByRole("dialog", { name: "Leave the office", exact: true })
+    .getByRole("button", { name: "Leave office", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "This Dot HQ" })).toBeVisible();
+});
+
+test("an offsite player can walk into the Swag Store and browse the display", async ({ page }) => {
+  await page.goto("/");
+  await openAvatarEditor(page, "Swag Visitor");
+  await page.getByRole("combobox", { name: "Room" }).selectOption("offsite");
+  await page.getByRole("button", { name: "Host offsite" }).click();
+  await expect(page.locator(".scene-name.is-local")).toHaveText("Swag Visitor");
+  const elevator = page.getByRole("button", { name: /Use the elevator/ });
+  await holdUntil(page, "d", () => expect(elevator).toBeVisible());
+  await elevator.click();
+  await page.getByRole("button", { name: /Floor 2/ }).click();
+  await expect(page.getByRole("dialog", { name: "Elevator" })).toHaveCount(0);
+  await expect(page.locator(".floor-status")).toHaveText("Floor 2 · Team rooms");
+  await walkToCoordinate(page, 2, "a", "x", 6.35, false);
+  await walkToCoordinate(page, 2, "w", "y", -1.2, false);
+  await walkToCoordinate(page, 2, "d", "x", 7.9, true);
+
+  const browse = page.getByRole("button", { name: /Browse the Swag Store/ });
+  await holdUntil(page, "w", () => expect(browse).toBeVisible());
+  await browse.click();
+  const swagStore = page.getByRole("dialog", { name: "Swag Store" });
+  await expect(swagStore.getByText("Yeti mug")).toBeVisible();
+  await expect(swagStore.getByText("This Dot T-shirt")).toBeVisible();
+  await expect(swagStore.getByText("Sticker pack")).toBeVisible();
+});
+
+test("an offsite player can aim, finish a basketball round, and return to the office", async ({ page }) => {
+  await page.goto("/");
+  await openAvatarEditor(page, "Basketball Player");
+  await page.getByRole("combobox", { name: "Room" }).selectOption("offsite");
+  await page.getByRole("button", { name: "Host offsite" }).click();
+  await expect(page.locator(".scene-name.is-local")).toBeVisible();
+  const elevator = page.getByRole("button", { name: /Use the elevator/ });
+  await holdUntil(page, "d", () => expect(elevator).toBeVisible());
+  await elevator.click();
+  await page.getByRole("button", { name: /Floor 3/ }).click();
+  await expect(page.getByRole("dialog", { name: "Elevator" })).toHaveCount(0);
+  await expect(page.locator(".floor-status")).toHaveText("Floor 3 · Conference room");
+  await walkToCoordinate(page, 3, "a", "x", 7.2, false);
+
+  const play = page.getByRole("button", { name: /Play basketball/ });
+  await holdUntil(page, "w", () => expect(play).toBeVisible());
+  await play.click();
+  const court = page.getByRole("region", { name: "Basketball" });
+  const shoot = court.getByRole("button", { name: "Shoot" });
+  const score = court.getByLabel("Baskets");
+  await expect(court).toBeFocused();
+  await expect(page.getByRole("button", { name: "Offsite games" })).toHaveCount(0);
+  await expect(page.locator(".scene-name.is-local")).toBeHidden();
+  await expect(score).toHaveText("0 / 5");
+
+  await page.keyboard.press("Space");
+  await expect(court.getByText("Miss", { exact: true })).toBeVisible();
+  await page.mouse.move(850, 490);
+  await page.mouse.down();
+  await page.mouse.move(821, 490);
+  await page.mouse.up();
+  await shoot.click();
+  await expect(court.getByText("Basket!", { exact: true })).toBeVisible();
+  await expect(score).toHaveText("1 / 5");
+
+  for (let attempt = 3; attempt <= 5; attempt++) {
+    await shoot.click();
+    await expect(court.getByRole("img", { name: `${attempt} of 5 shots taken` })).toBeVisible();
+  }
+  await court.getByRole("button", { name: "Play again" }).click();
+  await expect(score).toHaveText("0 / 5");
+  await expect(shoot).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(court).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Offsite games" })).toBeVisible();
+  await expect(page.locator(".scene-name.is-local")).toBeVisible();
+  await expect(play).toBeVisible();
+});
+
+test("Cup Catch scores drops, loses hearts on misses, and restarts at the cooler", async ({ page }) => {
+  await page.goto("/");
+  await openAvatarEditor(page, "Cup Catcher");
+  await page.getByRole("combobox", { name: "Room" }).selectOption("private");
+  await page.getByRole("button", { name: "Start private office" }).click();
+  await expect(page.locator(".scene-name.is-local")).toBeVisible();
+  await walkToCoordinate(page, 1, "d", "x", 4.43, true);
+  const play = page.getByRole("button", { name: /Play Water Cooler Cup Catch/ });
+  await holdUntil(page, "w", () => expect(play).toBeVisible());
+  await play.click();
+
+  const cooler = page.getByRole("region", { name: "Water Cooler Cup Catch" });
+  const score = cooler.getByLabel("Score");
+  const hearts = (remaining: number) => cooler.getByRole("img", { name: `${remaining} of 3 hearts remaining` });
+  await expect(hearts(3)).toBeVisible();
+  await expect(score).toHaveText("1");
+  await page.keyboard.press("ArrowLeft");
+  await expect(score).toHaveText("2");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(score).toHaveText("3");
+  await expect(hearts(3)).toBeVisible();
+
+  await expect(hearts(2)).toBeVisible();
+  await expect(hearts(1)).toBeVisible();
+  await expect(cooler.getByText("Game over")).toBeVisible();
+  await expect(hearts(0)).toBeVisible();
+  await cooler.getByRole("button", { name: "Play again" }).click();
+  await expect(score).toHaveText("0");
+  await expect(hearts(3)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(cooler).toHaveCount(0);
+  await expect(play).toBeVisible();
+});
+
+test("Office RC Grand Prix races around the office floor", async ({ page }) => {
+  await page.goto("/");
+  await openAvatarEditor(page, "Race Driver");
+  await page.getByRole("combobox", { name: "Room" }).selectOption("offsite");
+  await page.getByRole("button", { name: "Host offsite" }).click();
+  await expect(page.locator(".scene-name.is-local")).toBeVisible();
+  await walkToCoordinate(page, 1, "d", "x", 4.43, true);
+  await walkToCoordinate(page, 1, "w", "y", -1.02, false);
+
+  const play = page.getByRole("button", { name: /Play Office RC Grand Prix/ });
+  await holdUntil(page, "a", () => expect(play).toBeVisible());
+  await play.click();
+  const track = page.getByRole("region", { name: "Office RC Grand Prix" });
+  await expect(track).toBeVisible();
+  await expect(page.locator(".scene-name.is-local")).toBeHidden();
+  await expect(page.locator(".scene-layer canvas")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run program" })).toHaveCount(0);
+  await expect(track.getByText(/Lap 1 \/ 3/)).toBeVisible();
+  const countdown = track.locator(".activity-countdown");
+  await expect(countdown).toHaveText(/^[321]$/);
+  const time = track.getByLabel("Score");
+  await expect(time).toHaveText("0:00.0");
+  await holdUntil(page, "w", () => expect(time).toHaveText(/0:0[1-9]\.\d/, { timeout: 8_000 }));
+  await expect(countdown).toHaveCount(0);
+  await expect(track.getByText(/Next: North aisle/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(track).toHaveCount(0);
+  await expect(page.locator(".scene-name.is-local")).toBeVisible();
+});
+
+test("Desk Golf opens from the lounge and returns to the office after a putt", async ({ page }) => {
+  await page.goto("/");
+  await openAvatarEditor(page, "Golfer");
+  await page.getByRole("combobox", { name: "Room" }).selectOption("offsite");
+  await page.getByRole("button", { name: "Host offsite" }).click();
+  await expect(page.locator(".scene-name.is-local")).toBeVisible();
+  const elevator = page.getByRole("button", { name: /Use the elevator/ });
+  await holdUntil(page, "d", () => expect(elevator).toBeVisible());
+  await elevator.click();
+  await page.getByRole("button", { name: /Floor 3/ }).click();
+  await expect(page.getByRole("dialog", { name: "Elevator" })).toHaveCount(0);
+  await expect(page.locator(".floor-status")).toHaveText("Floor 3 · Conference room");
+  // Let the camera and floor snapshot settle before the long walk; a key
+  // pressed during the transition can otherwise be consumed by the arrival.
+  await page.waitForTimeout(800);
+  await walkToCoordinate(page, 3, "a", "x", 5.05, false);
+
+  const play = page.getByRole("button", { name: /Play Desk Golf/ });
+  await holdUntil(page, "w", () => expect(play).toBeVisible());
+  await play.click();
+  const golf = page.getByRole("region", { name: "Desk Golf" });
+  await expect(golf).toBeFocused();
+  await expect(page.locator(".scene-name.is-local")).toBeHidden();
+  for (let step = 0; step < 3; step++) await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Space");
+  await expect(golf.getByText("Sunk!", { exact: true })).toBeVisible();
+  await golf.getByRole("button", { name: "Next hole" }).click();
+  await expect(golf.getByLabel("Current hole")).toHaveText("2 / 3");
+
+  await golf.getByRole("slider", { name: "Power" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(golf).toHaveCount(0);
+  await expect(page.locator(".scene-name.is-local")).toBeVisible();
 });
 
 test("a custom avatar is visible to coworkers in a private office", async ({ page, browser }) => {
   const name = "Custom Coworker";
   await page.goto("/");
-  await page.getByPlaceholder("e.g. Sam from accounting").fill(name);
-  const option = page.getByRole("button", { name: /Custom Avatar/ });
-  await option.click();
-  await expect(option).toHaveAttribute("aria-pressed", "true");
-  await expect.poll(() => option.locator("img").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  await openAvatarEditor(page, name);
+  await expect(page.locator(".avatar-preview canvas")).toBeVisible();
+  await page.getByRole("button", { name: "Randomize" }).click();
+  await page.getByRole("combobox", { name: "Hair style" }).selectOption("curlyLong");
+  await page.getByRole("checkbox", { name: "Glasses" }).check();
+  const outfit = page.getByRole("group", { name: "Outfit color" }).getByRole("button", { name: "Coral" });
+  await outfit.click();
+  await expect(outfit).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Back" }).click();
+  await openAvatarEditor(page, name);
+  await expect(outfit).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("combobox", { name: "Hair style" })).toHaveValue("curlyLong");
 
-  await page.getByRole("button", { name: "Start a private office" }).click();
+  await page.getByRole("combobox", { name: "Room" }).selectOption("private");
+  await page.getByRole("button", { name: "Start private office" }).click();
   await expect(page).toHaveURL(/[?&]room=/);
-  await expect(page.locator(".hud-identity")).toContainText("Custom Avatar");
   await expect(page.locator(".scene-name.is-local")).toHaveText(name);
 
   const coworker = await browser.newPage();
   try {
     await coworker.goto(page.url());
-    await coworker.getByPlaceholder("e.g. Sam from accounting").fill("Office Guest");
-    await coworker.getByRole("button", { name: "Join this office" }).click();
+    await openAvatarEditor(coworker, "Office Guest");
+    await expect(coworker.getByRole("combobox", { name: "Room" })).toHaveValue("code");
+    await coworker.getByRole("button", { name: "Join office" }).click();
     const remote = coworker.locator(".scene-name:not(.is-local)").filter({ hasText: name });
     await expect(remote).toHaveText(name);
     await expect(remote).toBeVisible();
-    await coworker.getByRole("button", { name: /Employee directory/ }).click();
+    await coworker.getByRole("button", { name: "Game menu" }).click();
+    await coworker.getByRole("button", { name: "People", exact: true }).click();
     const row = coworker.locator(".roster-row").filter({ hasText: name });
-    await expect(row).toContainText("Custom Avatar");
+    await expect(row.locator(".roster-avatar")).toHaveCSS("--avatar-color", "#d96761");
   } finally {
     await coworker.close();
   }
 });
 
-test("the elevator moves one coworker between all three floors", async ({ page, browser }) => {
+test("the elevator moves one coworker between the office floors and server room", async ({ page, browser }) => {
+  async function walkToPrompt(keys: string[], label: string) {
+    // Opening the guest tab can leave the office page throttled in the
+    // background. Bring it forward and give a pending blur/focus a moment
+    // to settle before holding movement keys.
+    await page.bringToFront();
+    await page.waitForTimeout(200);
+    for (const key of keys) await page.keyboard.down(key);
+    try {
+      await page.waitForFunction(
+        (text) => document.querySelector(".prompt-pill")?.textContent?.includes(text),
+        label,
+        { timeout: 15_000 },
+      );
+    } finally {
+      for (const key of keys) await page.keyboard.up(key);
+    }
+  }
+
   await page.goto("/");
-  await page.getByPlaceholder("e.g. Sam from accounting").fill("Floor Traveler");
-  await page.getByRole("button", { name: "Start a private office" }).click();
-  await expect(page.locator(".floor-status")).toHaveText("Floor 1 · Sales & Reception");
+  await openAvatarEditor(page, "Floor Traveler");
+  await page.getByRole("combobox", { name: "Room" }).selectOption("private");
+  await page.getByRole("button", { name: "Start private office" }).click();
+  await expect(page.locator(".floor-status")).toHaveText("Floor 1 · Project Desks & Reception");
   await expect(page.locator(".scene-name.is-local")).toHaveText("Floor Traveler");
 
   const guest = await browser.newPage();
   try {
     await guest.goto(page.url());
-    await guest.getByPlaceholder("e.g. Sam from accounting").fill("Lobby Coworker");
-    await guest.getByRole("button", { name: "Join this office" }).click();
+    await openAvatarEditor(guest, "Lobby Coworker");
+    await guest.getByRole("button", { name: "Join office" }).click();
     const traveler = guest.locator(".scene-name:not(.is-local)").filter({ hasText: "Floor Traveler" });
     await expect(traveler).toHaveText("Floor Traveler");
 
-    await page.bringToFront();
     const elevator = page.getByRole("button", { name: /Use the elevator/ });
-    await page.keyboard.down("d");
-    try {
-      await page.waitForFunction(
-        () => document.querySelector(".prompt-pill")?.textContent?.includes("Use the elevator"),
-        null,
-        { timeout: 15_000 },
-      );
-    } finally {
-      await page.keyboard.up("d");
-    }
+    await walkToPrompt(["d"], "Use the elevator");
 
     await elevator.click();
     const dialog = page.getByRole("dialog", { name: "Elevator" });
     await expect(dialog.getByRole("button", { name: /Floor 1/ })).toBeDisabled();
     await dialog.getByRole("button", { name: /Floor 2/ }).click();
-    await expect(page.locator(".floor-status")).toHaveText("Floor 2 · Operations");
+    await expect(page.locator(".floor-status")).toHaveText("Floor 2 · Team Rooms");
     await expect(traveler).toHaveCount(0);
-    await expect(guest.locator(".floor-status")).toHaveText("Floor 1 · Sales & Reception");
-    await guest.getByRole("button", { name: /Employee directory/ }).click();
+    await expect(guest.locator(".floor-status")).toHaveText("Floor 1 · Project Desks & Reception");
+    await guest.getByRole("button", { name: "Game menu" }).click();
+    await guest.getByRole("button", { name: "People", exact: true }).click();
     await expect(guest.locator(".roster-row").filter({ hasText: "Floor Traveler" })).toContainText("Floor 2");
 
     await elevator.click();
     await dialog.getByRole("button", { name: /Floor 3/ }).click();
-    await expect(page.locator(".floor-status")).toHaveText("Floor 3 · Management & Lounge");
-    await expect(page.locator(".scene-name.is-npc").filter({ hasText: "Pam" })).toHaveCount(0);
+    await expect(page.locator(".floor-status")).toHaveText("Floor 3 · Conference & Lounge");
+    await expect(page.locator(".scene-name.is-npc").filter({ hasText: "Sam" })).toHaveCount(0);
 
     await elevator.click();
+    await dialog.getByRole("button", { name: /B1 · Server Room/ }).click();
+    await expect(page.locator(".floor-status")).toHaveText("B1 · Server Room");
+    await expect(guest.locator(".roster-row").filter({ hasText: "Floor Traveler" })).toContainText("B1");
+    await expect(traveler).toHaveCount(0);
+    await page.bringToFront();
+    await elevator.click();
+    await expect(dialog.getByRole("button", { name: /B1 · Server Room/ })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Close elevator" }).click();
+    await walkToPrompt(["w", "a"], "View server status");
+    await page.getByRole("button", { name: /View server status/ }).click();
+    await expect(page.getByText("All racks are online.")).toBeVisible();
+    await walkToPrompt(["s", "d"], "Use the elevator");
+    await elevator.click();
     await dialog.getByRole("button", { name: /Floor 1/ }).click();
-    await expect(page.locator(".floor-status")).toHaveText("Floor 1 · Sales & Reception");
+    await expect(page.locator(".floor-status")).toHaveText("Floor 1 · Project Desks & Reception");
     await expect(traveler).toHaveText("Floor Traveler");
+  } finally {
+    await guest.close();
+  }
+});
+
+test("a chair seats one coworker at a time and becomes free when they stand", async ({ page, browser }) => {
+  const approachChair = async (coworker: Page, label: string) => {
+    await coworker.bringToFront();
+    await coworker.keyboard.down("a");
+    try {
+      await coworker.waitForFunction(
+        (text) => document.querySelector(".prompt-pill")?.textContent?.includes(text),
+        label,
+      );
+    } finally {
+      await coworker.keyboard.up("a");
+    }
+  };
+
+  await page.goto("/");
+  await openAvatarEditor(page, "Seated Coworker");
+  await page.getByRole("combobox", { name: "Room" }).selectOption("private");
+  await page.getByRole("button", { name: "Start private office" }).click();
+  await expect(page.locator(".scene-name.is-local")).toHaveText("Seated Coworker");
+  await approachChair(page, "Sit on chair");
+  await page.getByRole("button", { name: /Sit on chair/ }).click();
+  const stand = page.getByRole("button", { name: /Stand up/ });
+  await expect(stand).toBeVisible();
+
+  const guest = await browser.newPage();
+  try {
+    await guest.goto(page.url());
+    await openAvatarEditor(guest, "Second Coworker");
+    await guest.getByRole("button", { name: "Join office" }).click();
+    await expect(guest.locator(".scene-name.is-local")).toHaveText("Second Coworker");
+    await approachChair(guest, "Chair occupied");
+    await guest.getByRole("button", { name: /Chair occupied/ }).click();
+    await expect(guest.getByText("Someone is already sitting there.")).toBeVisible();
+    await page.bringToFront();
+    await stand.click();
+    await expect(stand).toHaveCount(0);
+
+    await guest.bringToFront();
+    await guest.getByRole("button", { name: /Sit on chair/ }).click();
+    await expect(guest.getByRole("button", { name: /Stand up/ })).toBeVisible();
   } finally {
     await guest.close();
   }

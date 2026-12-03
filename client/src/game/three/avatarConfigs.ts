@@ -1,4 +1,4 @@
-export type HairStyle = "short" | "curlyShort" | "curlyLong" | "ponytail" | "side" | "wavy" | "quiff";
+import { HAIR_COLORS, OUTFIT_COLORS, SKIN_TONES, type AvatarAppearance, type HairStyle } from "@shared/avatar";
 
 export interface AvatarLook {
   skin: number;
@@ -131,6 +131,14 @@ export const AVATAR_LOOKS: Record<string, AvatarLook> = {
   },
 };
 
-export function lookForPreset(preset: string): AvatarLook {
-  return AVATAR_LOOKS[preset] ?? AVATAR_LOOKS.manager;
+export function lookForPlayer(preset: string, appearance: AvatarAppearance | null): AvatarLook {
+  if (!appearance) return AVATAR_LOOKS[preset] ?? AVATAR_LOOKS.manager;
+  return {
+    ...AVATAR_LOOKS.custom,
+    skin: SKIN_TONES[appearance.skin].color,
+    hair: HAIR_COLORS[appearance.hairColor].color,
+    hairStyle: appearance.hairStyle,
+    shirt: OUTFIT_COLORS[appearance.outfit].color,
+    glasses: appearance.glasses ? "round" : false,
+  };
 }

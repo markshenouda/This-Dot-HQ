@@ -1,35 +1,28 @@
 import type {
-  ChatMessage,
   CorrectionPayload,
-  DayStartPayload,
   EmoteEventPayload,
   FxPayload,
   OfficeView,
-  PaydaySummary,
-  TaskCancelledPayload,
-  TaskDonePayload,
-  TaskStartedPayload,
   ToastPayload,
   WelcomePayload,
 } from "@shared/protocol";
 import type { EmoteId } from "@shared/constants";
+import type { OffsiteView } from "@shared/offsite";
 
 export interface GameBusEvents {
   welcome: WelcomePayload;
   snapshot: OfficeView;
-  chat: ChatMessage;
+  offsite: OffsiteView;
   toast: ToastPayload;
   emote: EmoteEventPayload;
   fx: FxPayload;
   correction: CorrectionPayload;
-  taskStarted: TaskStartedPayload;
-  taskDone: TaskDonePayload;
-  taskCancelled: TaskCancelledPayload;
-  payday: PaydaySummary;
-  dayStart: DayStartPayload;
   left: { code?: number };
   ready: undefined;
   interact: undefined;
+  basketball: "shoot" | "replay";
+  golf: { action: "putt" | "advance" } | { action: "power"; value: number };
+  activity: { action: "primary" } | { action: "power"; value: number } | { action: "drive"; key: string; down: boolean };
   emotePicked: EmoteId;
 }
 

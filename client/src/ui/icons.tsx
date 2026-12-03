@@ -34,6 +34,14 @@ export function CoffeeIcon({ size = 20, className }: IconProps) {
   );
 }
 
+export function EnergyIcon({ size = 20, className }: IconProps) {
+  return <svg {...base(size)} className={className}><path d="m13 2-8 12h6l-1 8 9-12h-6l0-8Z" /></svg>;
+}
+
+export function MenuIcon({ size = 20, className }: IconProps) {
+  return <svg {...base(size)} className={className}><path d="M5 7h14M5 12h14M5 17h14" /></svg>;
+}
+
 export function CoinIcon({ size = 20, className }: IconProps) {
   return (
     <svg {...base(size)} className={className}>
@@ -72,27 +80,10 @@ export function LinkIcon({ size = 20, className }: IconProps) {
   );
 }
 
-export function ChatIcon({ size = 20, className }: IconProps) {
-  return (
-    <svg {...base(size)} className={className}>
-      <path d="M4 5.8A2.3 2.3 0 0 1 6.3 3.5h11.4A2.3 2.3 0 0 1 20 5.8v8.4a2.3 2.3 0 0 1-2.3 2.3H9.6L5 20v-3.5h-.7A2.3 2.3 0 0 1 4 5.8Z" />
-      <path d="M8 8.5h8M8 11.8h5" />
-    </svg>
-  );
-}
-
 export function CloseIcon({ size = 20, className }: IconProps) {
   return (
     <svg {...base(size)} className={className}>
       <path d="m6 6 12 12M18 6 6 18" />
-    </svg>
-  );
-}
-
-export function SendIcon({ size = 20, className }: IconProps) {
-  return (
-    <svg {...base(size)} className={className}>
-      <path d="M21 3 10.4 13.6M21 3l-6.5 18-4.1-7.4L3 9.5 21 3Z" />
     </svg>
   );
 }
@@ -159,15 +150,18 @@ export function DoorIcon({ size = 20, className }: IconProps) {
 }
 
 export const PROMPT_ICONS: Record<string, string> = {
-  copier: "🖨️",
   coffee: "☕",
   water: "💧",
+  chair: "🪑",
   reception: "☎️",
   talk: "💬",
-  dundie: "🏆",
+  dot: "🏆",
   jello: "🍮",
   elevator: "🛗",
-  archive: "📁",
-  paper: "📄",
-  shipping: "📦",
+  swag: "🎁",
+  phone: "☎️",
+  computer: "🖥️",
+  whiteboard: "📝",
+  snack: "🍫",
+  lunch: "🍱",
 };

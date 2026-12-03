@@ -1,26 +1,25 @@
 import { Client } from "@colyseus/sdk";
+import type { OffsiteCommand, OffsiteView } from "@shared/offsite";
+import { readAppearance } from "@shared/avatar";
 import type {
-  ChatMessage,
+  BoardNote,
+  ComputerPayload,
   CorrectionPayload,
-  DayStartPayload,
+  DotAward,
   ElevatorPayload,
   EmoteEventPayload,
   FxPayload,
   JoinOptions,
   MovePayload,
   OfficeView,
-  PaydaySummary,
   PlayerView,
-  TaskCancelledPayload,
-  TaskDonePayload,
-  TaskStartedPayload,
   ToastPayload,
   WelcomePayload,
 } from "@shared/protocol";
 import { GROUND_FLOOR, isFloorId, type Direction, type EmoteId, type PresetId } from "@shared/constants";
 import { bus } from "./bus";
 
-type JoinMode = "public" | "private" | "code";
+type JoinMode = "public" | "private" | "code" | "offsite";
 
 const ENDPOINT =
   (import.meta.env.VITE_SERVER_URL as string | undefined)?.replace(/\/$/, "") ||
@@ -33,39 +32,23 @@ function mapState(state: any): OfficeView {
       id,
       name: player.name ?? "Coworker",
       preset: (player.preset ?? "manager") as PresetId,
+      appearance: readAppearance(player.appearance),
       floor: isFloorId(player.floor) ? player.floor : GROUND_FLOOR,
       x: Number(player.x) || 0,
       y: Number(player.y) || 0,
       dir: (player.dir ?? "down") as Direction,
       moving: player.moving === true,
+      seatId: player.seatId ?? "",
+      usingComputer: player.usingComputer === true,
+      drinking: player.drinking === true,
       connected: player.connected !== false,
-      energy: Number(player.energy) || 0,
-      earned: Number(player.earned) || 0,
-      tasksDone: Number(player.tasksDone) || 0,
-      taskId: player.taskId ?? "",
     });
   });
 
-  const task = state.task;
   return {
     players,
-    task:
-      task && task.id
-        ? {
-            id: task.id,
-            status: task.status,
-            claimedBy: task.claimedBy ?? "",
-            claimedByName: task.claimedByName ?? "",
-            progress: Number(task.progress) || 0,
-            x: Number(task.x) || 0,
-            y: Number(task.y) || 0,
-          }
-        : null,
-    minutes: Number(state.minutes) || 540,
-    day: Number(state.day) || 1,
-    quota: Number(state.quota) || 0,
-    quotaGoal: Number(state.quotaGoal) || 6,
-    phase: state.phase === "payday" ? "payday" : "work",
+    board: Array.from<BoardNote, BoardNote>(state.board ?? [], ({ id, author, text }) => ({ id, author, text })),
+    dots: Array.from<DotAward, DotAward>(state.dots ?? [], ({ title, winner, detail }) => ({ title, winner, detail })),
   };
 }
 
@@ -77,6 +60,7 @@ class NetClient {
   selfId = "";
   latest: OfficeView | null = null;
   isPrivate = false;
+  isOffsite = false;
 
   get connected(): boolean {
     return this.room !== null;
@@ -90,7 +74,7 @@ class NetClient {
     mode: JoinMode,
     options: JoinOptions,
     roomId?: string,
-  ): Promise<{ roomId: string; isPrivate: boolean }> {
+  ): Promise<{ roomId: string; isPrivate: boolean; isOffsite: boolean }> {
     if (this.room) {
       this.intentionalLeave = true;
       try {
@@ -105,32 +89,25 @@ class NetClient {
     this.client = client;
 
     let room: any;
-    if (mode === "private") {
-      room = await client.create("office-private", {
-        name: options.name,
-        preset: options.preset,
-      });
+    if (mode === "private" || mode === "offsite") {
+      room = await client.create(mode === "offsite" ? "office-offsite" : "office-private", options);
     } else if (mode === "code" && roomId) {
-      room = await client.joinById(roomId, {
-        name: options.name,
-        preset: options.preset,
-      });
+      room = await client.joinById(roomId, options);
     } else {
-      room = await client.joinOrCreate("office", {
-        name: options.name,
-        preset: options.preset,
-      });
+      room = await client.joinOrCreate("office", options);
     }
 
     this.room = room;
     this.selfId = room.sessionId;
-    this.isPrivate = room.name === "office-private";
+    this.isOffsite = room.name === "office-offsite";
+    this.isPrivate = this.isOffsite || room.name === "office-private";
     this.bindHandlers();
 
     // The SDK resolves the join after the initial state has arrived.
     if (room.state) this.handleState(room.state);
+    if (this.isOffsite) this.offsite({ action: "sync" });
 
-    return { roomId: room.roomId, isPrivate: this.isPrivate };
+    return { roomId: room.roomId, isPrivate: this.isPrivate, isOffsite: this.isOffsite };
   }
 
   private bindHandlers() {
@@ -151,18 +128,11 @@ class NetClient {
       this.isPrivate = payload.isPrivate;
       bus.emit("welcome", payload);
     });
-    on("chat", (payload: ChatMessage) => bus.emit("chat", payload));
     on("toast", (payload: ToastPayload) => bus.emit("toast", payload));
     on("emote", (payload: EmoteEventPayload) => bus.emit("emote", payload));
     on("fx", (payload: FxPayload) => bus.emit("fx", payload));
     on("correction", (payload: CorrectionPayload) => bus.emit("correction", payload));
-    on("task:started", (payload: TaskStartedPayload) => bus.emit("taskStarted", payload));
-    on("task:done", (payload: TaskDonePayload) => bus.emit("taskDone", payload));
-    on("task:cancelled", (payload: TaskCancelledPayload) =>
-      bus.emit("taskCancelled", payload),
-    );
-    on("payday", (payload: PaydaySummary) => bus.emit("payday", payload));
-    on("day:start", (payload: DayStartPayload) => bus.emit("dayStart", payload));
+    if (this.isOffsite) on("offsite:state", (payload: OffsiteView) => bus.emit("offsite", payload));
 
     room.onError((code: number, message?: string) => {
       console.error("[net] room error", code, message);
@@ -178,6 +148,7 @@ class NetClient {
     });
 
     room.onReconnect(() => {
+      if (this.isOffsite) this.offsite({ action: "sync" });
       bus.emit("toast", { text: "Back online. Nobody noticed.", tone: "success" });
     });
 
@@ -201,10 +172,6 @@ class NetClient {
     this.room?.send("move", payload);
   }
 
-  sendChat(text: string): void {
-    this.room?.send("chat", { text });
-  }
-
   sendEmote(emote: EmoteId): void {
     this.room?.send("emote", { emote });
   }
@@ -213,16 +180,20 @@ class NetClient {
     this.room?.send("interact", { stationId });
   }
 
+  writeBoard(text: string): void {
+    this.room?.send("board:write", { text });
+  }
+
+  computer(payload: ComputerPayload): void {
+    this.room?.send("computer", payload);
+  }
+
+  offsite(command: OffsiteCommand): void {
+    this.room?.send("offsite:command", command);
+  }
+
   takeElevator(payload: ElevatorPayload): void {
     this.room?.send("elevator", payload);
-  }
-
-  completeTask(taskId: string): void {
-    this.room?.send("task:complete", { taskId });
-  }
-
-  cancelTask(taskId: string): void {
-    this.room?.send("task:cancel", { taskId });
   }
 
   async leave(): Promise<void> {
@@ -241,6 +212,7 @@ class NetClient {
     this.latest = null;
     this.selfId = "";
     this.isPrivate = false;
+    this.isOffsite = false;
   }
 }
 
