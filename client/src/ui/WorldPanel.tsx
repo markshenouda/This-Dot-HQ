@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { BOARD_NOTE_LIMIT, SWAG_ITEMS } from "@shared/activities";
+import { BOARD_NOTE_LIMIT } from "@shared/activities";
 import { isSoloGame } from "@shared/soloGames";
 import { canAlignMonitor, CRT_HEIGHT, CRT_WIDTH, monitorLayoutWidth, subscribeMonitorViewport } from "../game/computerView";
 import { net } from "../game/net";
@@ -61,8 +61,7 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
   if (!panel || panel === "offsite" || panel === "basketball" || isSoloGame(panel)) return null;
   const whiteboard = panel === "whiteboard";
   const computer = panel === "computer";
-  const swagStore = panel === "swag-store";
-  const titles = { whiteboard: "Office whiteboard", dots: "The Dots", computer: "Office computer", "swag-store": "Swag Store", menu: "Game menu" };
+  const titles = { whiteboard: "Office whiteboard", dots: "The Dots", computer: "Office computer", menu: "Game menu" };
   const aligned = computer && fitsMonitor;
   const ready = !computer || cameraReady;
   const player = computer ? view?.players.find((entry) => entry.id === selfId) : undefined;
@@ -116,15 +115,6 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
         </>
       ) : panel === "menu" ? (
         <GameMenu onLeave={onLeave} />
-      ) : swagStore ? (
-        <ul className="world-panel-list swag-list" aria-label="This Dot swag">
-          {SWAG_ITEMS.map((item) => (
-            <li key={item.id}>
-              <span className="swag-item-icon" aria-hidden="true">{item.icon}</span>
-              <div><strong>{item.name}</strong><span>{item.description}</span></div>
-            </li>
-          ))}
-        </ul>
       ) : (
         <ul className="world-panel-list" aria-label="Award winners">
           {!view?.dots.length && <li>Game winners appear here after each offsite round.</li>}

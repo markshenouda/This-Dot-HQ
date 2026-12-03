@@ -843,7 +843,7 @@ export class OfficeScene {
       useGame.getState().setWorldPanel(stationId);
       return;
     }
-    if (stationId === "whiteboard" || stationId === "dots" || stationId === "computer" || stationId === "swag-store") {
+    if (stationId === "whiteboard" || stationId === "dots" || stationId === "computer") {
       useGame.getState().setWorldPanel(stationId);
       return;
     }

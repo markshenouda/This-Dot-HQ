@@ -516,7 +516,6 @@ const OPERATIONS_STATIONS: StationDef[] = [
   { id: "whiteboard", label: "Write on the whiteboard", shortLabel: "Team whiteboard", x: -2.75, z: -7.95, radius: 1.2, network: false, icon: "whiteboard" },
   { id: "water", label: "Drink water", shortLabel: "Water cooler", x: 3.92, z: -2.12, radius: 1.45, network: true, icon: "water" },
   { id: "qa-bench", label: "Inspect the QA devices", shortLabel: "QA lab", x: -8.03, z: -5.73, radius: 1.3, network: true, icon: "computer" },
-  { id: "swag-store", label: "Browse the Swag Store", shortLabel: "Swag Store", x: 8.45, z: -4.94, radius: 1.35, network: false, icon: "swag" },
   { id: "demo-desk", label: "Inspect the demo setup", shortLabel: "Demo desk", x: 8.5, z: 2.55, radius: 1.45, network: true, icon: "computer" },
 ];
 
@@ -662,7 +661,8 @@ function soloProps(floor: FloorId): PropDef[] {
     }
     const { sign, x, z } = SOLO_GAMES[id];
     const mount = id === "desk-golf" ? undefined : ACTIVITY_MOUNTS[id];
-    const placard: PropDef = { id: `${id}-sign`, kind: "placard", variant: "post", label: sign, x,
+    const placard: PropDef = { id: `${id}-sign`, kind: "placard", variant: "post", label: sign,
+      x: id === "swag-sprint" ? ACTIVITY_MOUNTS[id].x : x,
       z: mount?.bench ? mount.z - mount.depth / 2 - 0.08 : z - 0.64,
       y: mount?.bench ? 1.65 : 1.32, w: sign.length > 15 ? 1.6 : 1.26, solid: false };
     if (!mount?.bench) return [placard];

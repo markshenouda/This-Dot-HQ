@@ -8,7 +8,7 @@ export const OFFSITE_FLOORS = {
   2: { name: "Team rooms", description: "Swag Store, Sticker Flick and Find the Bug" },
   3: { name: "Conference room", description: "Dot Raid, basketball, golf and card match" },
 };
-export const OFFSITE_STATIONS = new Set(["water", "conference", "whiteboard", "dots", "elevator", "swag-store", BASKETBALL.id, ...SOLO_GAME_IDS]);
+export const OFFSITE_STATIONS = new Set(["water", "conference", "whiteboard", "dots", "elevator", BASKETBALL.id, ...SOLO_GAME_IDS]);
 
 export const OFFSITE_GAMES = {
   raid: {

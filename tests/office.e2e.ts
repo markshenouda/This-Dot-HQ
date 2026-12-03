@@ -1,4 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import * as THREE from "three";
+import { ACTIVITY_MOUNTS } from "../shared/soloGames";
+import { SWAG_CATALOG, SWAG_SPRINT } from "../shared/swagSprint";
 
 async function openAvatarEditor(page: Page, name: string) {
   await page.getByRole("button", { name: "Join", exact: true }).click();
@@ -88,7 +91,7 @@ test("a private office has no workday, paid jobs, or payday", async ({ page }) =
   await expect(page.getByRole("heading", { name: "This Dot HQ" })).toBeVisible();
 });
 
-test("an offsite player can walk into the Swag Store and browse the display", async ({ page }) => {
+test("Swag Store fulfills ten first-person orders and scores accuracy and time", async ({ page }) => {
   await page.goto("/");
   await openAvatarEditor(page, "Swag Visitor");
   await page.getByRole("combobox", { name: "Room" }).selectOption("offsite");
@@ -104,13 +107,113 @@ test("an offsite player can walk into the Swag Store and browse the display", as
   await walkToCoordinate(page, 2, "w", "y", -1.2, false);
   await walkToCoordinate(page, 2, "d", "x", 7.9, true);
 
-  const browse = page.getByRole("button", { name: /Browse the Swag Store/ });
-  await holdUntil(page, "w", () => expect(browse).toBeVisible());
-  await browse.click();
-  const swagStore = page.getByRole("dialog", { name: "Swag Store" });
-  await expect(swagStore.getByText("Yeti mug")).toBeVisible();
-  await expect(swagStore.getByText("This Dot T-shirt")).toBeVisible();
-  await expect(swagStore.getByText("Sticker pack")).toBeVisible();
+  const play = page.getByRole("button", { name: /Play Swag Box Sprint/ });
+  await holdUntil(page, "w", () => expect(play).toBeVisible());
+  await play.click();
+  const game = page.getByRole("region", { name: "Swag Box Sprint" });
+  const ticket = game.getByRole("complementary", { name: "Current order" });
+  const done = game.getByRole("button", { name: "Done · ship order" });
+  const desk = (count: number) => ticket.getByText(`On desk: ${count} / 6`, { exact: true });
+  await expect(game).toBeFocused();
+  await expect(ticket.getByText("ORDER 1 / 10", { exact: true })).toBeVisible();
+  await expect(page.locator(".scene-name.is-local")).toBeHidden();
+  await expect(game.getByLabel("Score")).toHaveText("0 pts");
+
+  // Project points on the real props, then use normal pointer input to pick and return.
+  const clickProp = async (x: number, y: number, z: number) => {
+    const bounds = await page.locator(".scene-layer canvas").boundingBox();
+    if (!bounds) throw new Error("Missing 3D canvas");
+    const mount = ACTIVITY_MOUNTS["swag-sprint"];
+    const camera = new THREE.PerspectiveCamera(42, bounds.width / bounds.height, 0.1, 90);
+    camera.position.set(...mount.eye!);
+    camera.lookAt(new THREE.Vector3(...mount.focus!));
+    camera.zoom = Math.min(1, camera.aspect / (mount.framingAspect ?? 1.12));
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    const point = new THREE.Vector3(x, y, z).project(camera);
+    await page.mouse.click(bounds.x + (point.x + 1) * bounds.width / 2,
+      bounds.y + (1 - point.y) * bounds.height / 2);
+  };
+  await clickProp(-0.50, 0.08, -0.17);
+  await expect(desk(1)).toBeVisible();
+  await clickProp(-0.50, 0.09, 0.15);
+  await expect(desk(0)).toBeVisible();
+  for (let index = 0; index < 7; index++) await page.keyboard.press("1");
+  await expect(desk(6)).toBeVisible();
+  await expect(game.getByText("Desk full · return an item before adding another.")).toBeVisible();
+  for (let index = 0; index < 6; index++) await page.keyboard.press("Backspace");
+  await expect(desk(0)).toBeVisible();
+
+  let expectedCorrect = 0, expectedExtra = 0, expectedMissing = 0;
+  const recipients = new Set<string>();
+  for (let order = 0; order < 10; order++) {
+    await expect(ticket.getByText(`ORDER ${order + 1} / 10`, { exact: true })).toBeVisible();
+    recipients.add(await ticket.getByRole("heading").innerText());
+    const requested = (await ticket.getByRole("listitem").allTextContents()).flatMap((text) => {
+      const id = SWAG_CATALOG.findIndex((item) => text.includes(item.name));
+      const quantity = Number(text.match(/×(\d+)/)?.[1]);
+      expect(id).toBeGreaterThanOrEqual(0);
+      return Array.from({ length: quantity }, () => id);
+    });
+    // Order one misses a requested item and includes a duplicate beyond its quantity.
+    const packed = order === 0 ? [...requested.slice(0, -1), requested[0]] : requested;
+    expectedCorrect += order === 0 ? requested.length - 1 : requested.length;
+    expectedExtra += order === 0 ? 1 : 0;
+    expectedMissing += order === 0 ? 1 : 0;
+    for (const id of packed) await page.keyboard.press(String(id + 1));
+    await expect(desk(packed.length)).toBeVisible();
+    if (order === 0) await page.screenshot({ path: "test-results/swag-packing-desktop.png" });
+    // Both the physical Done button and the HUD action ship to the next person.
+    if (order === 0) await clickProp(0.45, 0.264, -0.194);
+    else await done.click();
+    if (order < 9) await expect(desk(0)).toBeVisible();
+  }
+  expect(recipients.size).toBe(10);
+  const results = game.getByRole("region", { name: "Shipping results" });
+  const value = (label: string) => results.locator("dl div").filter({ has: page.getByText(label, { exact: true }) }).locator("dd");
+  const totalRequired = SWAG_SPRINT.orderSizes.reduce<number>((total, count) => total + count, 0);
+  await expect(game.getByText("All 10 orders shipped", { exact: true })).toBeVisible();
+  await expect(value("Correct items")).toHaveText(`${expectedCorrect} / ${totalRequired}`);
+  await expect(value("Missing items")).toHaveText(String(expectedMissing));
+  await expect(value("Extra items")).toHaveText(String(expectedExtra));
+  await expect(value("Perfect orders")).toHaveText("9 / 10");
+  const itemPoints = expectedCorrect * 100 - expectedExtra * 50;
+  await expect(value("Item points")).toHaveText(String(itemPoints));
+  const elapsedText = await results.locator(".swag-result-headline span").innerText();
+  const [minutes, seconds] = elapsedText.replace(" total time", "").split(":").map(Number);
+  const elapsed = minutes * 60 + seconds;
+  const speedBonus = Number((await value("Speed bonus").innerText()).replace("+", ""));
+  expect(speedBonus).toBeGreaterThan(0);
+  expect(Math.abs(speedBonus - Math.round(2000 * expectedCorrect / (totalRequired + expectedExtra) / (1 + elapsed / 60)))).toBeLessThanOrEqual(3);
+  await expect(game.getByLabel("Score")).toHaveText(`${itemPoints + speedBonus} pts`);
+  await page.screenshot({ path: "test-results/swag-results-desktop.png" });
+  const frozenTime = await results.locator(".swag-result-headline span").innerText();
+  await page.waitForTimeout(250);
+  await expect(results.locator(".swag-result-headline span")).toHaveText(frozenTime);
+
+  await game.getByRole("button", { name: "Play again" }).click();
+  await expect(game.getByLabel("Score")).toHaveText("0 pts");
+  await expect(ticket.getByText("ORDER 1 / 10", { exact: true })).toBeVisible();
+  await expect(desk(0)).toBeVisible();
+  // Empty orders are allowed, but earn neither item points nor a speed bonus.
+  for (let index = 0; index < 10; index++) await done.click();
+  await expect(value("Correct items")).toHaveText(`0 / ${totalRequired}`);
+  await expect(value("Missing items")).toHaveText(String(totalRequired));
+  await expect(value("Speed bonus")).toHaveText("+0");
+  await expect(game.getByLabel("Score")).toHaveText("0 pts");
+
+  await game.getByRole("button", { name: "Play again" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".scene-layer canvas")).toHaveCSS("width", "390px");
+  await clickProp(-0.50, 0.08, -0.17);
+  await expect(desk(1)).toBeVisible();
+  await page.screenshot({ path: "test-results/swag-packing-mobile.png" });
+  await clickProp(-0.50, 0.09, 0.15);
+  await expect(desk(0)).toBeVisible();
+  await game.getByRole("button", { name: "Exit" }).click();
+  await expect(game).toHaveCount(0);
+  await expect(page.locator(".scene-name.is-local")).toBeVisible();
+  await expect(play).toBeVisible();
 });
 
 test("an offsite player can aim, finish a basketball round, and return to the office", async ({ page }) => {

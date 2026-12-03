@@ -69,3 +69,61 @@
     justify-items: end;
   }
 }
+
+.swag-ticket,
+.swag-results {
+  color: #352b20;
+  background: #f4e7ccf5;
+  border: 1px solid #d8bd91;
+  border-radius: 5px;
+  box-shadow: 0 8px 28px #090e0b55;
+}
+.swag-eyebrow { color: #695b46; font-size: 0.63rem; font-weight: 850; letter-spacing: 0.12em; }
+.swag-ticket {
+  position: absolute;
+  top: max(80px, calc(env(safe-area-inset-top) + 66px));
+  right: max(18px, env(safe-area-inset-right));
+  width: min(230px, calc(48vw - 18px));
+  padding: 15px;
+}
+.swag-ticket h3 { margin: 7px 0 12px; font-size: 1rem; }
+.swag-ticket ul { display: grid; gap: 10px; list-style: none; margin: 0 0 14px; padding: 0; }
+.swag-ticket li { display: flex; align-items: center; gap: 7px; font-size: 0.8rem; }
+.swag-ticket li strong { margin-left: auto; }
+.swag-ticket-dot { width: 9px; height: 9px; flex: 0 0 auto; border: 1px solid #352b2044; border-radius: 50%; }
+.swag-desk-count { display: block; padding-top: 10px; border-top: 1px dashed #a38b66; font-size: 0.73rem; font-weight: 750; }
+.swag-ticket small { display: block; margin-top: 6px; color: #695b46; font-size: 0.62rem; }
+.swag-results {
+  position: absolute;
+  top: 48%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(410px, calc(100vw - 36px));
+  max-height: calc(100% - 210px);
+  overflow-y: auto;
+  padding: 23px;
+  pointer-events: auto;
+  user-select: text;
+}
+.swag-results h3 { margin: 8px 0 17px; font-size: 1.18rem; }
+.swag-result-headline { display: flex; justify-content: space-between; align-items: center; gap: 15px; padding-bottom: 14px; }
+.swag-result-headline span { font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.swag-results dl { display: grid; gap: 9px; margin: 0; padding: 14px 0; border-block: 1px dashed #a38b66; }
+.swag-results dl div { display: flex; justify-content: space-between; gap: 10px; font-size: 0.81rem; }
+.swag-results dd { margin: 0; font-weight: 850; font-variant-numeric: tabular-nums; }
+.swag-results p { margin: 14px 0 0; color: #695b46; font-size: 0.68rem; line-height: 1.6; }
+@media (max-width: 600px) {
+  .swag-ticket { padding: 10px; }
+  .swag-ticket h3 { font-size: 0.86rem; }
+  .swag-ticket li { font-size: 0.72rem; gap: 5px; }
+  .swag-ticket ul { gap: 8px; }
+}
+@media (max-height: 590px) {
+  .activity-hud[data-activity="swag-sprint"] .basketball-actions { bottom: 12px; }
+  .activity-hud[data-activity="swag-sprint"] .basketball-actions small { display: none; }
+  .swag-ticket { top: 68px; padding: 10px; }
+  .swag-ticket h3 { margin: 5px 0 8px; }
+  .swag-ticket ul { gap: 6px; margin-bottom: 8px; }
+  .swag-ticket small { display: none; }
+  .swag-results { top: 49%; max-height: calc(100% - 150px); padding: 14px; }
+}

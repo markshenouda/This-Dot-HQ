@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { CUP_CATCH } from "@shared/cupCatch";
 import { DESK_GOLF, SOLO_GAMES, type SoloGameId, type StationGameId } from "@shared/soloGames";
+import { SWAG_CATALOG, SWAG_SPRINT, type SwagRound } from "@shared/swagSprint";
 import { bus } from "../../game/bus";
 import { useGame } from "../../store";
 import "./soloGames.css";
@@ -67,6 +68,42 @@ const RC_DRIVE = [
   { key: "arrowright", label: "Steer right", icon: "→" },
 ] as const;
 
+function SwagTicket({ round, touch }: { round: SwagRound; touch: boolean }) {
+  if (round.result) {
+    const result = round.result;
+    return (
+      <section className="swag-results" aria-label="Shipping results">
+        <span className="swag-eyebrow">SHIFT COMPLETE</span>
+        <h3>Ten orders. Signed, sealed, shipped.</h3>
+        <div className="swag-result-headline"><strong>{result.accuracy}% accuracy</strong><span>{round.elapsed} total time</span></div>
+        <dl>
+          <div><dt>Correct items</dt><dd>{result.correct} / {result.required}</dd></div>
+          <div><dt>Missing items</dt><dd>{result.missed}</dd></div>
+          <div><dt>Extra items</dt><dd>{result.extra}</dd></div>
+          <div><dt>Perfect orders</dt><dd>{result.perfectOrders} / {round.totalOrders}</dd></div>
+          <div><dt>Item points</dt><dd>{result.itemPoints}</dd></div>
+          <div><dt>Speed bonus</dt><dd>+{result.speedBonus}</dd></div>
+        </dl>
+        <p>100 points per correct item · −50 per extra.<br />Faster runs earn a larger bonus, scaled by accuracy.</p>
+      </section>
+    );
+  }
+  return (
+    <aside className="swag-ticket" aria-label="Current order">
+      <span className="swag-eyebrow">ORDER {round.order} / {round.totalOrders}</span>
+      <h3>Ship to {round.recipient}</h3>
+      <ul aria-label="Requested items">
+        {round.items.map(({ id, quantity }) => (
+          <li key={id}><span className="swag-ticket-dot" style={{ background: SWAG_CATALOG[id].color }} />
+            <span>{SWAG_CATALOG[id].name}</span><strong>×{quantity}</strong></li>
+        ))}
+      </ul>
+      <span className="swag-desk-count" role="status">On desk: {round.packedCount} / {SWAG_SPRINT.capacity}</span>
+      {!touch && <small>1–6 pick · Backspace return</small>}
+    </aside>
+  );
+}
+
 function ActivityHud({ id, touch }: { id: StationGameId; touch: boolean }) {
   const round = useGame((state) => state.stationRound);
   const exit = useGame((state) => state.setWorldPanel);
@@ -102,6 +139,7 @@ function ActivityHud({ id, touch }: { id: StationGameId; touch: boolean }) {
         </button>
       </div>
       {reticle && !round.finished && <span className="basketball-reticle" aria-hidden="true" />}
+      {round.swag && <SwagTicket round={round.swag} touch={touch} />}
       {round.countdown && <div className="activity-countdown" aria-live="assertive">{round.countdown}</div>}
       <div className="basketball-actions">
         {round.feedback && <span className="basketball-feedback" role="status">{round.feedback}</span>}

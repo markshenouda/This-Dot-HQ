@@ -1,158 +1,204 @@
 import * as THREE from "three";
+import { SWAG_CATALOG as ITEMS, SWAG_SPRINT, type SwagRound } from "@shared/swagSprint";
 import { shuffle, type BuildActivity, type StationActivity } from "./StationActivity";
-
-const ITEMS = [
-  { name: "Cream Yeti", kind: "mug", color: "#cabb9a" },
-  { name: "Green Yeti", kind: "mug", color: "#639581" },
-  { name: "Coral tee", kind: "shirt", color: "#be7081" },
-  { name: "Blue tee", kind: "shirt", color: "#7299bd" },
-  { name: "Dot stickers", kind: "sticker", color: "#e18266" },
-  { name: "Pizza stickers", kind: "sticker", color: "#e4b16c" },
-] as const;
-const SPOTS = [-0.47, -0.28, -0.09, 0.10, 0.30, 0.49];
-const RECIPIENTS = ["Morgan", "Harbor Studio", "Riley"];
-const SECONDS = 17;
 
 function model(station: StationActivity, item: (typeof ITEMS)[number]) {
   const object = new THREE.Group();
-  station.group.add(object);
   const paint = station.color(item.color);
   const trim = station.color("#393c34", { roughness: 0.42, metalness: 0.28 });
   if (item.kind === "mug") {
-    station.cylinder(0.057, 0.046, 0.15, paint, 0, 0.075, 0, object);
-    station.cylinder(0.06, 0.06, 0.017, trim, 0, 0.153, 0, object);
-    station.torus(0.033, 0.008, paint, 0.049, 0.085, 0, object);
+    station.cylinder(0.047, 0.039, 0.12, paint, 0, 0.06, 0, object);
+    station.cylinder(0.049, 0.049, 0.013, trim, 0, 0.124, 0, object);
+    station.torus(0.027, 0.007, paint, 0.043, 0.07, 0, object);
+    station.label(["●"], 0.037, 0.037, 0, 0.065, 0.047, { parent: object, background: item.color });
   } else if (item.kind === "shirt") {
-    station.box(0.15, 0.03, 0.14, paint, 0, 0.017, 0, object);
-    station.box(0.092, 0.016, 0.134, paint, 0.013, 0.036, 0, object);
-    station.torus(0.023, 0.006, trim, 0, 0.047, -0.04, object).rotation.x = -Math.PI / 2;
+    station.box(0.13, 0.028, 0.12, paint, 0, 0.016, 0, object);
+    station.box(0.085, 0.014, 0.115, paint, 0.01, 0.037, 0, object);
+    station.torus(0.02, 0.005, trim, 0, 0.047, -0.03, object).rotation.x = -Math.PI / 2;
+    station.label(["●"], 0.03, 0.03, 0.012, 0.046, 0.02,
+      { parent: object, background: item.color, flat: true });
   } else {
-    station.box(0.117, 0.015, 0.12, paint, 0, 0.014, 0, object).rotation.y = 0.1;
-    station.box(0.10, 0.009, 0.105, paint, 0.009, 0.025, 0.006, object).rotation.y = -0.1;
-    station.cylinder(0.025, 0.025, 0.002, trim, 0.009, 0.031, 0.006, object, item.name === "Pizza stickers" ? 3 : 18);
+    station.box(0.11, 0.014, 0.11, paint, 0, 0.014, 0, object).rotation.y = 0.1;
+    station.box(0.096, 0.008, 0.10, paint, 0.007, 0.025, 0.005, object).rotation.y = -0.1;
+    station.cylinder(0.023, 0.023, 0.003, trim, 0.007, 0.031, 0.005, object,
+      item.name === "Pizza stickers" ? 3 : 18);
   }
   return object;
 }
 
+function formatTime(seconds: number) {
+  const tenths = Math.floor(seconds * 10);
+  return `${Math.floor(tenths / 600)}:${String(Math.floor(tenths / 10) % 60).padStart(2, "0")}.${tenths % 10}`;
+}
+
 export const swagSprint: BuildActivity = (station) => {
-  const box = station.color("#ad8052");
-  const interior = station.color("#7e5b3e");
-  const rim = station.color("#cda777");
-  const shelf = station.color("#44544b");
-  station.box(1.25, 0.06, 0.27, shelf, 0, 0.041, -0.15);
-  const parcel = new THREE.Group();
-  parcel.position.set(0, 0, 0.144);
-  station.group.add(parcel);
-  const bottom = station.box(0.49, 0.027, 0.226, interior, 0, 0.020, 0, parcel);
-  for (const x of [-0.24, 0.24]) station.box(0.018, 0.105, 0.232, box, x, 0.071, 0, parcel);
-  for (const z of [-0.109, 0.109]) station.box(0.485, 0.105, 0.014, box, 0, 0.071, z, parcel);
-  station.box(0.48, 0.031, 0.138, rim, 0, 0.137, -0.17, parcel).rotation.x = -0.26;
-  const lid = station.box(0.496, 0.024, 0.23, rim, 0, 0.133, 0, parcel);
-  lid.visible = false;
-  station.label(["PACK HERE"], 0.20, 0.049, 0, 0.068, 0.119, { parent: parcel, background: "#694b32" });
+  const { capacity, binX, correctPoints, extraPenalty, maxSpeedBonus } = SWAG_SPRINT;
+  const cardboard = station.color("#b58b5c");
+  const inside = station.color("#75563b");
+  const edge = station.color("#d6b184");
+  const green = station.color("#3e6256");
+  const paper = station.color("#f1dfbc");
+  const templates = ITEMS.map((item) => model(station, item));
 
-  const models = ITEMS.map((item, index) => {
-    const object = model(station, item);
-    station.label([item.name], 0.171, 0.043, SPOTS[index], 0.055, -0.005);
-    return object;
+  // Each open supply box stays stocked. Clicking any part adds one item to the desk.
+  ITEMS.forEach((item, index) => {
+    const bin = new THREE.Group();
+    bin.name = `Supply: ${item.name}`;
+    bin.position.set(binX[index], 0.024, -0.17);
+    station.group.add(bin);
+    station.box(0.181, 0.018, 0.20, inside, 0, 0.009, 0, bin);
+    for (const x of [-0.086, 0.086]) station.box(0.012, 0.08, 0.20, cardboard, x, 0.05, 0, bin);
+    for (const z of [-0.094, 0.094]) station.box(0.18, 0.08, 0.012, cardboard, 0, 0.05, z, bin);
+    station.box(0.18, 0.013, 0.063, edge, 0, 0.107, -0.12, bin).rotation.x = -0.45;
+    const sample = templates[index].clone();
+    sample.position.y = 0.045;
+    bin.add(sample);
+    station.label([`${index + 1}  ${item.name}`], 0.173, 0.049, 0, 0.055, 0.101,
+      { parent: bin, background: "#304b42" });
+    station.choose(bin, () => take(index));
   });
-  const requests = RECIPIENTS.map(() => shuffle([0, 1, 2, 3, 4, 5]).slice(0, 3));
-  const orderCards = requests.map((request, index) => {
-    const memo = new THREE.Group();
-    memo.position.set(0, 0.317, -0.235);
-    station.group.add(memo);
-    station.box(0.49, 0.19, 0.031, shelf, 0, 0, 0, memo);
-    station.label([RECIPIENTS[index], request.map((id) => ITEMS[id].name).join(" · ")], 0.469, 0.168, 0, 0, 0.017, { parent: memo });
-    return memo;
+
+  // Six clearly separated spaces make each packed copy independently removable.
+  station.box(1.15, 0.013, 0.29, green, 0, 0.012, 0.157);
+  const slots = Array.from({ length: capacity }, (_, index) => {
+    const x = binX[index];
+    station.box(0.172, 0.005, 0.18, paper, x, 0.022, 0.15);
+    const objects = templates.map((template, id) => {
+      const object = template.clone();
+      object.name = `On desk: ${ITEMS[id].name}`;
+      object.position.set(x, 0.028, 0.15);
+      object.visible = false;
+      station.group.add(object);
+      station.choose(object, () => putBack(index));
+      return object;
+    });
+    return { objects, id: -1, pop: 0 };
   });
-  const trayLight = station.color("#91daa7", { emissive: "#4b927a" });
-  const led = station.box(0.056, 0.015, 0.009, trayLight, 0.186, 0.07, 0.12, parcel);
-  led.visible = false;
+  station.label(["PACKING DESK  ·  CLICK AN ITEM TO RETURN IT"], 0.94, 0.035, 0, 0.023, 0.282,
+    { flat: true, background: "#304b42" });
 
-  let round = 0, held = -1, score = 0, elapsed = 0, transition = 0;
-  let finished = false, feedback = "";
-  const packed: number[] = [];
-  const destinations = models.map(() => new THREE.Vector3());
+  const ship = new THREE.Group();
+  ship.position.set(0.45, 0.264, -0.22);
+  station.group.add(ship);
+  station.box(0.20, 0.076, 0.047, green, 0, 0, 0, ship);
+  station.label(["DONE →"], 0.19, 0.065, 0, 0, 0.025, { parent: ship, background: "#365e47" });
+  station.choose(ship, done);
+  station.label(["THIS DOT", "DISPATCH · 10 ORDERS"], 0.49, 0.115, -0.08, 0.30, -0.28,
+    { background: "#304b42" });
 
-  function locate() {
-    for (const [index, item] of models.entries()) {
-      const slot = packed.indexOf(index);
-      if (slot >= 0) destinations[index].set((slot - 1) * 0.142, 0.046, 0.142);
-      else if (index === held) destinations[index].set(0.30, 0.235, 0.30);
-      else destinations[index].set(SPOTS[index], 0.079, -0.16);
-      item.visible = !lid.visible || slot < 0;
-    }
-    led.visible = held !== -1;
-  }
+  const orders = shuffle(SWAG_SPRINT.recipients).map((recipient, index) => {
+    const ids = shuffle(ITEMS.map((_, id) => id)).slice(0, SWAG_SPRINT.orderSizes[index]);
+    // Some tickets ask for two of an item, so repeated picks are useful too.
+    if (index % 3 === 2) ids[ids.length - 1] = ids[0];
+    return { recipient, ids };
+  });
+  const required = orders.reduce((total, order) => total + order.ids.length, 0);
+  const startedAt = performance.now();
+  let orderIndex = 0, correct = 0, extra = 0, missed = 0, perfectOrders = 0;
+  let finished = false, feedback = "", elapsed = 0, lastTick = -1;
+  let result: SwagRound["result"];
+  const heldKeys = new Set<string>();
+  const pickHistory: number[] = [];
 
   function readout() {
-    station.publish({ progress: `Gift ${Math.min(round + 1, 3)} / 3 · ${Math.max(0, SECONDS - Math.floor(elapsed))}s`,
-      score: String(score), action: held !== -1 ? "Pack item" : "Seal box", busy: transition > 0,
-      hint: held !== -1 ? "Tap the box or press Pack item." : "Read the gift list on the bench. Pick up the matching swag.",
-      feedback });
+    const order = orders[Math.min(orderIndex, orders.length - 1)];
+    const items = ITEMS.flatMap((_, id) => {
+      const quantity = order.ids.filter((item) => item === id).length;
+      return quantity ? [{ id, quantity }] : [];
+    });
+    const itemPoints = Math.max(0, correct * correctPoints - extra * extraPenalty);
+    station.publish({
+      progress: `Order ${Math.min(orderIndex + 1, orders.length)} / ${orders.length} · ${formatTime(elapsed)}`,
+      score: `${itemPoints + (result?.speedBonus ?? 0)} pts`,
+      action: "Done · ship order", feedback,
+      hint: "Click a supply box to add an item. Click it on the desk to return it. Done ships the order.",
+      swag: { recipient: order.recipient, order: Math.min(orderIndex + 1, orders.length), totalOrders: orders.length,
+        items, packedCount: slots.filter((slot) => slot.id >= 0).length, elapsed: formatTime(elapsed), result },
+    });
   }
 
   function take(id: number) {
-    if (finished || transition > 0) return;
-    const alreadyPacked = packed.indexOf(id);
-    if (alreadyPacked !== -1) packed.splice(alreadyPacked, 1);
-    held = held === id ? -1 : id;
-    locate();
+    if (finished) return;
+    const slot = slots.find((entry) => entry.id < 0);
+    if (!slot) { feedback = "Desk full · return an item before adding another."; readout(); return; }
+    slot.id = id;
+    pickHistory.push(slots.indexOf(slot));
+    slot.pop = 1;
+    slot.objects[id].visible = true;
+    feedback = "";
     readout();
   }
 
-  function pack() {
-    if (held === -1 || transition > 0 || finished) return;
-    if (packed.length >= 3) { feedback = "Box is full"; readout(); return; }
-    packed.push(held);
-    held = -1;
-    locate();
+  function putBack(index: number) {
+    if (finished || slots[index].id < 0) return;
+    const slot = slots[index];
+    slot.objects[slot.id].visible = false;
+    slot.id = -1;
+    pickHistory.splice(pickHistory.indexOf(index), 1);
+    slot.pop = 0;
+    feedback = "";
     readout();
   }
 
-  function seal() {
-    if (transition > 0 || finished) return;
-    const correct = packed.filter((id) => requests[round].includes(id)).length;
-    score += correct;
-    feedback = `${correct} of 3 correct`;
-    transition = 0.88;
-    held = -1;
-    lid.visible = true;
-    locate();
-    readout();
+  function done() {
+    if (finished) return;
+    elapsed = (performance.now() - startedAt) / 1000;
+    const remaining: number[] = [...orders[orderIndex].ids];
+    let matched = 0, extras = 0;
+    for (const slot of slots) {
+      if (slot.id < 0) continue;
+      const match = remaining.indexOf(slot.id);
+      if (match >= 0) { matched++; remaining.splice(match, 1); }
+      else extras++;
+      slot.objects[slot.id].visible = false;
+      slot.id = -1;
+    }
+    correct += matched;
+    pickHistory.length = 0;
+    extra += extras;
+    missed += remaining.length;
+    if (!extras && !remaining.length) perfectOrders++;
+    feedback = `${orders[orderIndex].recipient}: ${matched} correct · ${remaining.length} missing · ${extras} extra`;
+    orderIndex++;
+    if (orderIndex === orders.length) {
+      finished = true;
+      const accuracy = correct / (required + extra);
+      const itemPoints = Math.max(0, correct * correctPoints - extra * extraPenalty);
+      // Scale the time bonus by accuracy so rushing empty or overfilled parcels never pays.
+      const speedBonus = Math.round(maxSpeedBonus * accuracy / (1 + elapsed / 60));
+      result = { correct, required, extra, missed, perfectOrders, accuracy: Math.round(accuracy * 100), itemPoints, speedBonus };
+      readout();
+      station.finish(`${itemPoints + speedBonus} pts`, "All 10 orders shipped");
+    } else readout();
   }
 
-  station.choose(bottom, pack);
-  models.forEach((object, index) => station.choose(object, () => take(index)));
-  orderCards.forEach((card, index) => { card.visible = index === round; });
-  locate();
-  models.forEach((object, index) => object.position.copy(destinations[index]));
   readout();
   return {
-    primary() { if (held !== -1) pack(); else seal(); },
+    primary: done,
+    key(key, down) {
+      const id = /^[1-6]$/.test(key) ? Number(key) - 1 : -1;
+      if (id < 0 && key !== "backspace") return false;
+      if (!down) heldKeys.delete(key);
+      else if (!heldKeys.has(key)) {
+        heldKeys.add(key);
+        if (id >= 0) take(id);
+        else {
+          const index = pickHistory.at(-1);
+          if (index !== undefined) putBack(index);
+        }
+      }
+      return true;
+    },
     update(dt) {
       if (finished) return;
-      if (transition > 0) {
-        transition = Math.max(0, transition - dt);
-        if (transition === 0) {
-          round++;
-          if (round === requests.length) {
-            finished = true;
-            station.finish(`${score} / 9`, "Gifts packed");
-            return;
-          }
-          packed.length = 0;
-          elapsed = 0;
-          lid.visible = false;
-          orderCards.forEach((card, index) => { card.visible = index === round; });
-          locate();
-        }
-      } else {
-        elapsed += dt;
-        if (elapsed >= SECONDS) seal();
+      for (const slot of slots) {
+        if (slot.id < 0) continue;
+        slot.pop = Math.max(0, slot.pop - dt * 5);
+        slot.objects[slot.id].position.y = 0.028 + Math.sin(slot.pop * Math.PI) * 0.045;
       }
-      for (const [i, object] of models.entries()) object.position.lerp(destinations[i], 1 - Math.exp(-dt * 16));
-      readout();
+      elapsed = (performance.now() - startedAt) / 1000;
+      const tick = Math.floor(elapsed * 10);
+      if (tick !== lastTick) { lastTick = tick; readout(); }
     },
   };
 };

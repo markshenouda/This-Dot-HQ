@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { ACTIVITY_MOUNTS, type ActivityMount, type StationGameId } from "@shared/soloGames";
+import type { SwagRound } from "@shared/swagSprint";
 
 export interface StationRound {
   progress: string;
@@ -14,6 +15,7 @@ export interface StationRound {
   driving?: boolean;
   lives?: number;
   countdown?: string;
+  swag?: SwagRound;
 }
 
 type Gesture = "down" | "move" | "up" | "cancel";
@@ -120,7 +122,7 @@ export class StationActivity {
     camera.position.copy(this.group.localToWorld(this.viewPoint));
     camera.lookAt(this.group.localToWorld(this.destination));
     camera.updateMatrixWorld();
-    const zoom = Math.min(1, camera.aspect / 1.12);
+    const zoom = Math.min(1, camera.aspect / (this.mount.framingAspect ?? 1.12));
     if (camera.zoom !== zoom) {
       camera.zoom = zoom;
       camera.updateProjectionMatrix();

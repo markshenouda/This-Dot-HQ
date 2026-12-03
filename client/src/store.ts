@@ -29,7 +29,7 @@ export interface Prompt {
 }
 
 type Screen = "lobby" | "game";
-type WorldPanel = "whiteboard" | "dots" | "computer" | "offsite" | "swag-store" | "menu" | "basketball" | SoloGameId;
+type WorldPanel = "whiteboard" | "dots" | "computer" | "offsite" | "menu" | "basketball" | SoloGameId;
 
 interface GameState {
   screen: Screen;

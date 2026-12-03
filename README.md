@@ -91,6 +91,18 @@ offsite rooms.
 | 3 · Conference & Lounge | This Dot Card Match behind the conference table, and Basketball and Desk Golf by the lounge |
 | B1 · Server Room | Patch Panel near the server console |
 
+Swag Box Sprint opens at the Swag Store counter in first person. Fulfill ten
+orders for ten people: click a labeled supply box to place an item on the desk,
+click a desk item to return it, then select **Done · ship order** to move on.
+Some orders request multiple copies. Desktop players can also use **1–6** to
+pick, **Backspace** to return the last item, and **Space** to ship. There is no
+per-order time limit; the timer measures the full run. Each correct item earns
+100 points and each extra item deducts 50 points, with item points capped at
+zero. The final speed bonus is `2000 × accuracy / (1 + seconds / 60)`, rounded
+to the nearest point; accuracy is correct items divided by requested items plus
+extras. Results show correct, missing and extra items, perfect orders, total
+time, and both parts of the score.
+
 ### Production
 
 ```bash
