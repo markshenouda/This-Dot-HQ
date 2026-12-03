@@ -157,6 +157,11 @@ export class StationActivity {
     this.selections.push({ object, select });
   }
 
+  /** Tracks a material built elsewhere so `clear` disposes it with the rest. */
+  own(material: THREE.Material): void {
+    this.materials.add(material);
+  }
+
   color(color: THREE.ColorRepresentation, options: THREE.MeshStandardMaterialParameters = {}) {
     const material = new THREE.MeshStandardMaterial({ color, roughness: 0.68, ...options });
     this.materials.add(material);

@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import { SOLO_GAMES } from "@shared/soloGames";
+import { ACTIVITY_MOUNTS, SOLO_GAMES } from "@shared/soloGames";
 import { isWalkable, slideMove } from "@shared/world";
+import { buildRcCar, RC_PLAYER_PAINT, type RcCar } from "../rcCar";
 import { clamp, type BuildActivity } from "./StationActivity";
 
 const FLOOR = SOLO_GAMES["rc-race"].floor;
@@ -18,6 +19,13 @@ const FINISH_REACH = 0.5;
 const COUNTDOWN = 3;
 const GO_TIME = 0.9;
 const ARROW_HEIGHT = 0.24;
+const POINTER_REACH = 2.2;
+const POINTER_BEND = 0.1;
+const GUIDE_WIDTH = 0.14;
+const GUIDE_HEIGHT = 0.019;
+const GUIDE_DASH = 0.3;
+const GUIDE_GAP = 0.2;
+const GUIDE_COLOR = "#6b7d77";
 
 interface GateDef {
   label: string;
@@ -93,6 +101,75 @@ function gateT(gate: GateDef): number {
 
 const GATE_TS = GATES.map(gateT);
 
+const LINE_SAMPLES = 480;
+const RACING_LINE = track.getSpacedPoints(LINE_SAMPLES);
+
+/** The car's place on the racing line: how far around it is, and how far off it. */
+function locate(x: number, z: number): { t: number; distance: number } {
+  let best = 0;
+  let bestDistance = Infinity;
+  for (let index = 0; index < LINE_SAMPLES; index++) {
+    const point = RACING_LINE[index];
+    const distance = (point.x - x) ** 2 + (point.z - z) ** 2;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = index;
+    }
+  }
+  // Refine by projecting onto the two segments that meet at the nearest sample.
+  let offset = 0;
+  for (const direction of [-1, 1]) {
+    const from = RACING_LINE[best];
+    const to = RACING_LINE[(best + direction + LINE_SAMPLES) % LINE_SAMPLES];
+    const length = from.distanceToSquared(to) || 1;
+    const along = clamp(((x - from.x) * (to.x - from.x) + (z - from.z) * (to.z - from.z)) / length, 0, 1);
+    const dx = from.x + (to.x - from.x) * along - x;
+    const dz = from.z + (to.z - from.z) * along - z;
+    if (dx * dx + dz * dz < bestDistance) {
+      bestDistance = dx * dx + dz * dz;
+      offset = direction * along;
+    }
+  }
+  return { t: (((best + offset) / LINE_SAMPLES) % 1 + 1) % 1, distance: Math.sqrt(bestDistance) };
+}
+
+/** Dashes painted on the carpet along the same line the rivals drive. */
+function buildGuide(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const point = new THREE.Vector3();
+  const tangent = new THREE.Vector3();
+  const edge = (at: number, side: number): void => {
+    track.getPointAt(at % 1, point);
+    track.getTangentAt(at % 1, tangent);
+    positions.push(
+      point.x - tangent.z * side * GUIDE_WIDTH / 2, GUIDE_HEIGHT, point.z + tangent.x * side * GUIDE_WIDTH / 2,
+    );
+  };
+  const period = GUIDE_DASH + GUIDE_GAP;
+  // The pit mat already has its own markings; the line starts at its edges.
+  const pit = ACTIVITY_MOUNTS["rc-race"];
+  for (let start = 0; start < TRACK_LENGTH; start += period) {
+    track.getPointAt(((start + GUIDE_DASH / 2) / TRACK_LENGTH) % 1, point);
+    if (Math.abs(point.x - pit.x) < pit.width / 2 && Math.abs(point.z - pit.z) < pit.depth / 2) continue;
+    for (let step = 0; step < 4; step++) {
+      const from = (start + (GUIDE_DASH * step) / 4) / TRACK_LENGTH;
+      const to = (start + (GUIDE_DASH * (step + 1)) / 4) / TRACK_LENGTH;
+      edge(from, 1);
+      edge(to, -1);
+      edge(from, -1);
+      edge(from, 1);
+      edge(to, 1);
+      edge(to, -1);
+    }
+  }
+  const normals: number[] = [];
+  for (let index = 0; index < positions.length; index += 3) normals.push(0, 1, 0);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  return geometry;
+}
+
 function formatTime(seconds: number): string {
   const value = Math.max(0, seconds);
   const minutes = Math.floor(value / 60);
@@ -103,20 +180,13 @@ function ordinal(place: number): string {
   return place === 1 ? "1st" : place === 2 ? "2nd" : "3rd";
 }
 
-interface Car {
-  root: THREE.Group;
-  body: THREE.Group;
-  wheels: THREE.Mesh[];
-  front: THREE.Group[];
-}
-
 interface GateView {
   stripe: THREE.MeshStandardMaterial;
   beam: THREE.Mesh;
   tag?: THREE.Mesh;
 }
 
-interface AiCar extends Car {
+interface AiCar extends RcCar {
   t: number;
   lap: number;
   speed: number;
@@ -128,54 +198,17 @@ interface AiCar extends Car {
 export const rcRace: BuildActivity = (station) => {
   const mount = station.mount;
   const dark = station.color("#1c2324");
-  const glass = station.color("#283d40", { metalness: 0.35, roughness: 0.3 });
   const cream = station.color("#f1e8d6");
-  const headlight = station.color("#fff2d0", { emissive: "#ffd28a", emissiveIntensity: 0.9 });
-  const tail = station.color("#b8574e", { emissive: "#8f2924", emissiveIntensity: 0.7 });
   const beamAmber = "#f4bf65";
 
-  const buildCar = (bodyColor: string, accentColor: string, number: number): Car => {
-    const root = new THREE.Group();
-    station.group.add(root);
-    const body = new THREE.Group();
-    const bodyMat = station.color(bodyColor, { metalness: 0.26, roughness: 0.42 });
-    const accent = station.color(accentColor, { metalness: 0.2, roughness: 0.5 });
-
-    station.box(0.34, 0.03, 0.19, dark, 0, 0.038, 0, body);
-    station.box(0.30, 0.052, 0.17, bodyMat, 0, 0.071, 0, body);
-    station.box(0.19, 0.045, 0.16, bodyMat, 0, 0.087, -0.018, body);
-    station.box(0.115, 0.038, 0.112, glass, 0.004, 0.107, 0.008, body);
-    station.box(0.13, 0.014, 0.13, bodyMat, 0.004, 0.13, 0.008, body);
-    station.box(0.035, 0.004, 0.16, accent, 0, 0.094, -0.002, body);
-    station.box(0.19, 0.018, 0.035, accent, 0, 0.145, 0.105, body);
-    for (const side of [-1, 1]) {
-      station.box(0.012, 0.035, 0.03, dark, side * 0.076, 0.12, 0.092, body);
-      station.box(0.045, 0.018, 0.012, headlight, side * 0.075, 0.081, -0.152, body);
-      station.box(0.038, 0.014, 0.01, tail, side * 0.075, 0.083, 0.084, body);
-    }
-    station.cylinder(0.003, 0.003, 0.095, dark, 0.085, 0.178, 0.055, body, 6);
-    station.torus(0.009, 0.0025, accent, 0.085, 0.228, 0.055, body);
-    station.label([String(number)], 0.095, 0.095, 0.004, 0.139, 0.008, {
-      flat: true, parent: body, background: "#1b2523", color: "#fff2d0",
+  const buildCar = (paint: string, number: number): RcCar => {
+    const car = buildRcCar(paint);
+    station.group.add(car.root);
+    for (const material of car.materials) station.own(material);
+    station.label([String(number)], 0.072, 0.048, car.roof.x, car.roof.y, car.roof.z, {
+      flat: true, parent: car.body, background: "#1b2523", color: "#fff2d0",
     });
-    root.add(body);
-
-    const wheels: THREE.Mesh[] = [];
-    const front: THREE.Group[] = [];
-    for (const axle of [-1, 1]) {
-      for (const side of [-1, 1]) {
-        const pivot = new THREE.Group();
-        pivot.position.set(side * 0.118, 0.043, axle * 0.106);
-        root.add(pivot);
-        const wheel = station.cylinder(0.042, 0.042, 0.027, dark, 0, 0, 0, pivot, 14);
-        wheel.rotation.z = Math.PI / 2;
-        const hub = station.cylinder(0.018, 0.018, 0.029, cream, 0, 0, 0, pivot, 10);
-        hub.rotation.z = Math.PI / 2;
-        wheels.push(wheel);
-        if (axle < 0) front.push(pivot);
-      }
-    }
-    return { root, body, wheels, front };
+    return car;
   };
 
   const buildGate = (gate: GateDef, index: number): GateView => {
@@ -246,13 +279,22 @@ export const rcRace: BuildActivity = (station) => {
   finishBeam.castShadow = false;
   const finishView: GateView = { stripe: finishStripe, beam: finishBeam };
 
+  // Floor dashes trace the racing line, so the route and its bends read from
+  // the low chase camera even when the next gate is far away.
+  const guide = station.mesh(buildGuide(), station.color(GUIDE_COLOR, {
+    emissive: "#24322f", emissiveIntensity: 0.2, roughness: 0.9,
+  }), -mount.x, 0, -mount.z);
+  guide.castShadow = false;
+
   const gateViews = GATES.map(buildGate);
 
-  const player = buildCar("#77baae", "#c7814f", 1);
+  const player = buildCar(RC_PLAYER_PAINT, 1);
 
-  // A Crazy Taxi-style guide arrow floats over the player car and always points
-  // at the next gate. It is parented to the car but counter-rotates, so it reads
-  // in world space while still bobbing along with the car.
+  // A Crazy Taxi-style guide arrow floats over the player car and aims along the
+  // racing line rather than straight at the next gate, because two legs of the
+  // course bend around furniture that a straight line cuts through. It is
+  // parented to the car but counter-rotates, so it reads in world space while
+  // still bobbing along with the car.
   const pointer = new THREE.Group();
   pointer.position.y = ARROW_HEIGHT;
   player.root.add(pointer);
@@ -289,8 +331,8 @@ export const rcRace: BuildActivity = (station) => {
   pointer.add(arrowFace);
 
   const aiCars: AiCar[] = [
-    { ...buildCar("#d8844c", "#f1e8d6", 2), t: 0.985, lap: -1, speed: 0, base: 2.42, offset: -0.085, finished: false },
-    { ...buildCar("#b8574e", "#f1e8d6", 3), t: 0.963, lap: -1, speed: 0, base: 2.56, offset: 0.085, finished: false },
+    { ...buildCar("#d8844c", 2), t: 0.985, lap: -1, speed: 0, base: 2.42, offset: -0.085, finished: false },
+    { ...buildCar("#b8574e", 3), t: 0.963, lap: -1, speed: 0, base: 2.56, offset: 0.085, finished: false },
   ];
 
   const placeAi = (car: AiCar): void => {
@@ -329,7 +371,32 @@ export const rcRace: BuildActivity = (station) => {
   let lastDt = 1 / 60;
   player.root.position.set(GRID.x - mount.x, 0.012, GRID.z - mount.z);
   player.root.rotation.y = heading;
-  let pointerYaw = Math.atan2(-(GATES[0].x - worldX), -(GATES[0].z - worldZ)) - heading;
+
+  // The arrow looks POINTER_REACH ahead on straights. Through a bend it pulls in
+  // until the straight line to its target hugs the racing line, so it never
+  // points across the inside of a corner.
+  const aimPoint = new THREE.Vector3();
+  const chordStart = new THREE.Vector3();
+  const chordMid = new THREE.Vector3();
+  const chordEnd = new THREE.Vector3();
+  const pointerTarget = (): THREE.Vector3 => {
+    const here = locate(worldX, worldZ);
+    let ahead = POINTER_REACH;
+    while (ahead > 0.4) {
+      track.getPointAt(here.t, chordStart);
+      track.getPointAt((here.t + (ahead * 0.5) / TRACK_LENGTH) % 1, chordMid);
+      track.getPointAt((here.t + ahead / TRACK_LENGTH) % 1, chordEnd);
+      const dx = chordEnd.x - chordStart.x;
+      const dz = chordEnd.z - chordStart.z;
+      const span = dx * dx + dz * dz || 1;
+      const along = clamp(((chordMid.x - chordStart.x) * dx + (chordMid.z - chordStart.z) * dz) / span, 0, 1);
+      const bend = Math.hypot(chordMid.x - chordStart.x - dx * along, chordMid.z - chordStart.z - dz * along);
+      if (bend < POINTER_BEND) break;
+      ahead -= 0.2;
+    }
+    return track.getPointAt((here.t + ahead / TRACK_LENGTH) % 1, aimPoint);
+  };
+  let pointerYaw = Math.atan2(-(pointerTarget().x - worldX), -(pointerTarget().z - worldZ)) - heading;
   let pointerTime = 0;
 
   const cameraPosition = new THREE.Vector3();
@@ -359,7 +426,7 @@ export const rcRace: BuildActivity = (station) => {
   const nextGate = (): GateDef => gateCursor < GATES.length ? GATES[gateCursor] : FINISH;
 
   const updatePointer = (dt: number): void => {
-    const target = nextGate();
+    const target = pointerTarget();
     const desiredYaw = Math.atan2(-(target.x - worldX), -(target.z - worldZ)) - heading;
     const swing = Math.atan2(Math.sin(desiredYaw - pointerYaw), Math.cos(desiredYaw - pointerYaw));
     pointerYaw += swing * (1 - Math.exp(-12 * dt));
@@ -439,8 +506,8 @@ export const rcRace: BuildActivity = (station) => {
         }
       }
       placeAi(car);
-      const spin = car.speed * dt / 0.042;
-      for (const wheel of car.wheels) wheel.rotateY(-spin);
+      const spin = car.speed * dt / car.wheelRadius;
+      for (const wheel of car.wheels) wheel.rotateX(-spin);
     }
   };
 
@@ -478,7 +545,7 @@ export const rcRace: BuildActivity = (station) => {
     player.root.rotation.y = heading;
     const lean = -steer * 0.085 * clamp(Math.abs(speed) / TOP_SPEED, 0, 1);
     player.body.rotation.z += (lean - player.body.rotation.z) * (1 - Math.exp(-10 * dt));
-    for (const wheel of player.wheels) wheel.rotateY(-speed * dt / 0.042);
+    for (const wheel of player.wheels) wheel.rotateX(-speed * dt / player.wheelRadius);
     for (const pivot of player.front) pivot.rotation.y = steer * 0.38 * steerScale;
 
     if (gateCursor < GATES.length) {

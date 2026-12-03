@@ -41,6 +41,7 @@ import { StationActivity } from "./activities/StationActivity";
 import { AVATAR_LOOKS, lookForPlayer } from "./avatarConfigs";
 import { buildOffice, type ComputerScreen, type OfficeBuild } from "./buildOffice";
 import { drawBoardNotes, loadOfficeMaterials, type OfficeMaterials } from "./officeAssets";
+import { loadRcCar } from "./rcCar";
 
 const CAMERA = {
   minPitch: 0.46,
@@ -244,8 +245,9 @@ export class OfficeScene {
 
   async start(): Promise<void> {
     try {
-      this.materials = await loadOfficeMaterials();
+      const [materials] = await Promise.all([loadOfficeMaterials(), loadRcCar()]);
       if (this.disposed) return;
+      this.materials = materials;
       this.showFloor(GROUND_FLOOR);
       this.createDust();
       this.bindBus();

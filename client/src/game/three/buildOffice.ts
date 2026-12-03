@@ -9,6 +9,7 @@ import { CUP_CATCH } from "@shared/cupCatch";
 import { DESK_GOLF, SOLO_GAMES } from "@shared/soloGames";
 import { CRT_HEIGHT, CRT_WIDTH } from "../computerView";
 import type { OfficeMaterials } from "./officeAssets";
+import { buildRcCar, RC_PLAYER_PAINT } from "./rcCar";
 
 const OFFSITE_LABELS: Record<string, string> = {
   "poster-bullpen": "PROJECT DESKS",
@@ -1597,30 +1598,17 @@ function buildRcPit(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): v
   }
 
   // Parked RC car on a low stand, nose pointing down the pit lane.
-  const car = new THREE.Group();
-  car.position.set(0.50, 0.03, 0.32);
-  pit.add(car);
-  box(car, 0.46, 0.032, 0.24, mats.darkMetal, 0, 0.018, 0, false);
+  const stand = new THREE.Group();
+  stand.position.set(0.50, 0.03, 0.32);
+  pit.add(stand);
+  box(stand, 0.46, 0.032, 0.24, mats.darkMetal, 0, 0.018, 0, false);
   for (const side of [-1, 1]) {
-    box(car, 0.40, 0.012, 0.016, mats.frame, 0, 0.008, side * 0.10, false);
+    box(stand, 0.40, 0.012, 0.016, mats.frame, 0, 0.008, side * 0.10, false);
   }
-  const carBody = new THREE.Group();
-  carBody.position.y = 0.105;
-  car.add(carBody);
-  box(carBody, 0.35, 0.035, 0.19, mats.black, 0, 0.012, 0, false);
-  rounded(carBody, 0.31, 0.058, 0.17, 0.018, mats.fabricTeal, 0, 0.052, 0);
-  rounded(carBody, 0.14, 0.044, 0.12, 0.014, mats.white, 0.015, 0.088, 0);
-  box(carBody, 0.10, 0.026, 0.105, mats.black, 0.022, 0.094, 0, false);
-  box(carBody, 0.028, 0.0025, 0.17, mats.paper, -0.045, 0.084, 0, false);
-  box(carBody, 0.055, 0.018, 0.20, mats.orange, -0.176, 0.108, 0, false);
-  box(carBody, 0.014, 0.045, 0.012, mats.frame, -0.155, 0.09, 0, false);
-  for (const x of [-0.105, 0.115]) {
-    for (const z of [-0.108, 0.108]) {
-      cyl(carBody, 0.043, 0.043, 0.028, mats.black, x, 0.006, z, false, 14, 0, 0, Math.PI / 2);
-    }
-  }
-  cyl(carBody, 0.004, 0.004, 0.10, mats.frame, 0.08, 0.16, -0.04, false, 8);
-  sphere(carBody, 0.013, mats.orange, 0.08, 0.212, -0.04, false);
+  const car = buildRcCar(RC_PLAYER_PAINT);
+  car.root.position.y = 0.035;
+  car.root.rotation.y = Math.PI / 2;
+  stand.add(car.root);
 
   // Spare tires, a toolbox and a battery sit on the pit side.
   for (let index = 0; index < 3; index++) {

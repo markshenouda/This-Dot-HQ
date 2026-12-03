@@ -80,8 +80,8 @@ end stages early. Winners appear in **The Dots**.
 
 Walk up to a game sign and press **E** or tap the action button. The camera
 moves into the station so you can use the props in the 3D office; the Office
-RC Grand Prix instead follows your car around the floor, with a floating arrow
-pointing to the next gate. Everyone can play a separate round, including in
+RC Grand Prix instead follows your car around the floor, with dashed floor
+markings for the racing line and a floating arrow that points along it. Everyone can play a separate round, including in
 offsite rooms.
 
 | Floor | Games |
@@ -225,10 +225,11 @@ Zustand 5 · Playwright · @fontsource (Inter, Special Elite).
 
 ## Art pipeline
 
-All environment geometry and characters are **procedural low-poly meshes** —
-there are no external 3D models. The four role portraits and the four surface
-textures were generated and processed locally. Full prompts and
-directions are in **[art/prompts.md](art/prompts.md)**.
+All environment geometry and characters are **procedural low-poly meshes**.
+The one external 3D model is the RC car, a public-domain model from Poly
+Pizza. The four role portraits and the four surface textures were generated and processed
+locally. Full prompts, sources, and licenses are in
+**[art/prompts.md](art/prompts.md)**.
 
 ```bash
 python3 scripts/build_3d_assets.py   # portraits, tiling textures, sky plate

@@ -1,0 +1,7 @@
+rc-car.glb — "Sports Car" by Quaternius
+Source: https://poly.pizza/m/1mkmFkAz5v
+License: Public Domain (CC0)
+Downloaded unmodified from Poly Pizza.
+
+Normalisation (facing, scale, wheel pivots, paint) happens at runtime in
+client/src/game/three/rcCar.ts. See art/prompts.md for the full notes.

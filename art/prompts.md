@@ -1,10 +1,10 @@
 # Art direction & generation notes
 
-**Clocked In** is a cozy low-poly 3D office. All walls, furniture, props,
-characters, signage, and effects are procedural Three.js geometry — there are
-no imported 3D models. The only generated raster art is the four role
-portraits, three seamless material swatches, and one skyline plate used outside
-the office windows.
+**Clocked In** is a cozy low-poly 3D office. Walls, furniture, props,
+characters, signage, and effects are procedural Three.js geometry. The one
+imported 3D model is the RC car (see "Imported models" below). The only
+generated raster art is the four role portraits, three seamless material
+swatches, and one skyline plate used outside the office windows.
 
 The art was generated and normalized locally with Pillow.
 
@@ -29,6 +29,34 @@ including its prompt notes and source assets.
 | `art/source/textures/wood.png` | Desks, reception, Michael's floor |
 | `art/source/textures/wall.png` | Painted office walls |
 | `art/source/textures/sky.png` | Scranton skyline outside the windows |
+
+## Imported models
+
+| File | Used for | Source | License |
+| --- | --- | --- | --- |
+| `client/public/assets/models/rc-car.glb` | Every RC car: the player's car and two rivals in the Office RC Grand Prix, plus the car parked on the pit stand | ["Sports Car" by Quaternius on Poly Pizza](https://poly.pizza/m/1mkmFkAz5v) | Public Domain (CC0) |
+
+The file is downloaded unmodified. `client/src/game/three/rcCar.ts` loads it
+during startup and adapts it to the office at runtime:
+
+- **Facing and scale.** The model faces +Z and is about four units long. It is
+  turned to face -Z, the direction the race drives, scaled to 0.36 units, and
+  set down with its tyres on y = 0 and the origin between the axles.
+- **Rig.** The shell is its own group so it can roll in corners while the
+  wheels stay level. The front wheels get steering pivots. The model joins the
+  rear tyres into one part, so they share a pivot on their axle and spin
+  together.
+- **Materials.** The shell is the paint and is recoloured per car: teal for the
+  player, orange and red for the rivals. The lamps are made emissive.
+- **Antenna.** A thin whip antenna with an orange tip is added in code. It is
+  the detail that reads as "radio controlled" rather than "toy car".
+
+Each car built from the model owns its geometry and materials, so the activity
+and floor disposers can free them like any other mesh.
+
+To swap in a different model, replace the file and update the part patterns,
+material names, and antenna mount in `rcCar.ts`. The model needs separate
+wheel parts for its wheels to spin and steer.
 
 ## Prompts
 
@@ -105,6 +133,8 @@ Everything else is code:
   hair, glasses, walk/idle motion, emotes, and speech bubbles.
 - `client/src/game/three/avatarConfigs.ts` — palette and outfit definitions for
   the four roles and four NPCs.
+- `client/src/game/three/rcCar.ts` — loads the imported RC car model and rigs it
+  for the race and the pit display.
 
 ## Rebuilding
 
