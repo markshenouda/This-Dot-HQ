@@ -162,6 +162,49 @@ test("an offsite player can aim, finish a basketball round, and return to the of
   await expect(play).toBeVisible();
 });
 
+for (const mode of ["private", "offsite"] as const) {
+  test(`Coffee Corner Pour-Off plays at the coffee cart in ${mode === "offsite" ? "an" : "a"} ${mode} office`, async ({ page }) => {
+    await page.goto("/");
+    await openAvatarEditor(page, "Coffee Player");
+    await page.getByRole("combobox", { name: "Room" }).selectOption(mode);
+    await page.getByRole("button", { name: mode === "private" ? "Start private office" : "Host offsite" }).click();
+    await expect(page.locator(".scene-name.is-local")).toBeVisible();
+    await walkToCoordinate(page, 1, "d", "x", 7.3, true);
+    await walkToCoordinate(page, 1, "w", "y", 5.2, false);
+
+    const play = page.getByRole("button", { name: /Play Coffee Corner Pour-Off/ });
+    await expect(play).toBeVisible();
+    await expect(page.getByRole("button", { name: /Pour a coffee/ })).toHaveCount(0);
+    await play.click();
+
+    const coffee = page.getByRole("region", { name: "Coffee Corner Pour-Off" });
+    const serve = coffee.getByRole("button", { name: "Serve latte" });
+    await expect(coffee).toBeFocused();
+    await expect(coffee.getByText("Heart · 1 / 3")).toBeVisible();
+    await expect(coffee.getByLabel("Score")).toHaveText("0%");
+    await expect(serve).toBeDisabled();
+
+    for (const next of ["Leaf · 2 / 3", "This Dot · 3 / 3", "Three lattes served"]) {
+      await page.mouse.move(800, 450);
+      await page.mouse.down();
+      await page.mouse.move(830, 455, { steps: 8 });
+      await page.mouse.up();
+      await expect(serve).toBeEnabled();
+      await serve.click();
+      await expect(coffee.getByText(next, { exact: true })).toBeVisible();
+    }
+
+    await expect(coffee.getByLabel("Score")).toHaveText(/\d+ \/ 300/);
+    await coffee.getByRole("button", { name: "Play again" }).click();
+    await expect(coffee.getByText("Heart · 1 / 3")).toBeVisible();
+    await expect(serve).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(coffee).toHaveCount(0);
+    await expect(page.locator(".scene-name.is-local")).toBeVisible();
+    await expect(play).toBeVisible();
+  });
+}
+
 test("Cup Catch scores drops, loses hearts on misses, and restarts at the cooler", async ({ page }) => {
   await page.goto("/");
   await openAvatarEditor(page, "Cup Catcher");

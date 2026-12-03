@@ -1,7 +1,6 @@
 import { Client, Room } from "colyseus";
 import { randomUUID } from "node:crypto";
 import {
-  COFFEE_COOLDOWN_MS,
   WATER_COOLDOWN_MS,
   WATER_DRINK_MS,
   EMOTE_MS,
@@ -33,7 +32,6 @@ import { AvatarAppearanceState, BoardNoteState, DotAwardState, OfficeState, Play
 import { readAppearance } from "../../../shared/avatar";
 import { Offsite } from "./Offsite";
 
-const COFFEE_STATION = stationById("coffee")!;
 const PHONE_LINES = [
   "Pizza Friday Shuffleboard is ready in the break room.",
   "Morgan is setting up a demo upstairs. The conference room is open.",
@@ -78,7 +76,6 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
 
   private isPrivate = false;
   private lastEmoteAt = new Map<string, number>();
-  private lastCoffeeAt = new Map<string, number>();
   private lastWaterAt = new Map<string, number>();
   private lastMove = new Map<string, { x: number; y: number; at: number }>();
   private chairApproaches = new Map<string, { x: number; y: number }>();
@@ -186,7 +183,6 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
     if (!player) return;
     this.state.players.delete(sessionId);
     this.lastMove.delete(sessionId);
-    this.lastCoffeeAt.delete(sessionId);
     this.lastWaterAt.delete(sessionId);
     this.lastEmoteAt.delete(sessionId);
     this.chairApproaches.delete(sessionId);
@@ -285,7 +281,7 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
     if (!player?.connected || !isFloorId(player.floor) || typeof payload?.stationId !== "string") return;
     if (player.drinking) return;
     const station = stationById(payload.stationId, player.floor);
-    if (this.offsite && station?.id !== "coffee" && station?.id !== "water" &&
+    if (this.offsite && station?.id !== "water" &&
         !seatById(payload.stationId, player.floor) && payload.stationId !== "stand") return;
     if (player.seatId) {
       if (payload.stationId === "stand") this.standUp(client.sessionId, player);
@@ -298,9 +294,7 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
     }
     if (!station?.network) return;
 
-    if (station.id === "coffee") {
-      this.handleCoffee(client, player);
-    } else if (station.id === "water") {
+    if (station.id === "water") {
       this.drinkWater(client, player, station);
     } else if (this.nearStation(player, station)) {
       const messages: Record<string, string> = {
@@ -414,24 +408,6 @@ export class OfficeRoom extends Room<{ state: OfficeState }> {
     this.lastBoardAt.set(client.sessionId, now);
     if (this.state.board.length >= BOARD_CAPACITY) this.state.board.shift();
     this.state.board.push(note);
-  }
-
-  private handleCoffee(client: Client, player: PlayerStateInstance) {
-    if (
-      distance(player.x, player.y, COFFEE_STATION.x, COFFEE_STATION.z) >
-      COFFEE_STATION.radius + 0.5
-    ) {
-      this.toast(client, "Get a little closer to the coffee cart.", "warn");
-      return;
-    }
-    const now = Date.now();
-    if (now - (this.lastCoffeeAt.get(client.sessionId) ?? 0) < COFFEE_COOLDOWN_MS) {
-      this.toast(client, "Give the pot a minute.", "info");
-      return;
-    }
-    this.lastCoffeeAt.set(client.sessionId, now);
-    this.toast(client, "You pour a coffee.");
-    this.broadcast("fx", { kind: "coffee", floor: GROUND_FLOOR, x: COFFEE_STATION.x, y: COFFEE_STATION.z, playerId: client.sessionId });
   }
 
   private uniqueName(base: string): string {

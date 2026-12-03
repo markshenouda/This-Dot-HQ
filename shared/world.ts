@@ -1,6 +1,6 @@
 import { BASEMENT_FLOOR, GROUND_FLOOR, PLAYER_RADIUS, type FloorId } from "./constants";
 import { BASKETBALL } from "./basketball";
-import { ACTIVITY_MOUNTS, DESK_GOLF, SOLO_GAME_IDS, SOLO_GAMES } from "./soloGames";
+import { ACTIVITY_MOUNTS, COFFEE_CORNER, DESK_GOLF, SOLO_GAME_IDS, SOLO_GAMES } from "./soloGames";
 import { CUP_CATCH } from "./cupCatch";
 
 /**
@@ -264,12 +264,13 @@ const SALES_PROPS: PropDef[] = [
   { id: "poster-bullpen", kind: "poster", x: -10.885, z: 3.45, y: 1.72, rotation: Math.PI / 2, w: 1.25, h: 0.8, solid: false },
   { id: "clock-north", kind: "clock", x: -4.6, z: -8.885, y: 2.25, w: 0.46, h: 0.46, solid: false },
   { id: "bullpen-plant", kind: "plant", x: -10.2, z: 4.35, solid: { w: 0.46, d: 0.46 } },
-  { id: "bullpen-trash", kind: "trash", x: -1.25, z: 1.25, solid: { w: 0.4, d: 0.4 } },
+  { id: "bullpen-trash", kind: "trash", x: -1.25, z: 1.25, solid: false },
 
   // ---- water / coffee / build console --------------------------------
   { id: "water-cooler", kind: "water-cooler", variant: "cup-catch", x: CUP_CATCH.x, z: CUP_CATCH.z,
     solid: { w: CUP_CATCH.width, d: CUP_CATCH.depth } },
-  { id: "coffee-cart", kind: "coffee-cart", x: 7.3, z: 4.2, w: 1.05, d: 0.62, solid: { w: 1.05, d: 0.62 } },
+  { id: "coffee-cart", kind: "coffee-cart", x: COFFEE_CORNER.x, z: COFFEE_CORNER.z,
+    w: COFFEE_CORNER.width, d: COFFEE_CORNER.depth, solid: { w: COFFEE_CORNER.width, d: COFFEE_CORNER.depth } },
   { id: "build-console", kind: "build-console", x: 10.05, z: 0, solid: { w: 1.0, d: 0.8 } },
   { id: "device-dock", kind: "device-dock", x: 10.0, z: -1.1, solid: { w: 0.7, d: 0.6 } },
   { id: "device-case", kind: "hardware-case", x: 9.3, z: -1.9, solid: { w: 0.55, d: 0.45 } },
@@ -284,7 +285,7 @@ const SALES_PROPS: PropDef[] = [
   { id: "break-chair-2", kind: "chair", x: 8.12, z: -5.15, rotation: Math.PI, variant: "teal", solid: { w: 0.58, d: 0.58 } },
   { id: "break-chair-3", kind: "chair", x: 6.91, z: -6.55, variant: "teal", solid: { w: 0.58, d: 0.58 } },
   { id: "break-chair-4", kind: "chair", x: 8.23, z: -6.55, variant: "teal", solid: { w: 0.58, d: 0.58 } },
-  { id: "break-trash", kind: "trash", x: 10.2, z: -4.35, solid: { w: 0.4, d: 0.4 } },
+  { id: "break-trash", kind: "trash", x: 10.2, z: -4.35, solid: false },
   { id: "break-plant", kind: "plant-small", x: 6.75, z: -4.35, solid: { w: 0.34, d: 0.34 } },
   { id: "break-poster", kind: "poster", x: 6.29, z: -6.1, y: 1.72, rotation: Math.PI / 2, w: 1.05, h: 0.72, solid: false },
 ];
@@ -358,16 +359,6 @@ const BASE_STATIONS: StationDef[] = [
   { id: "whiteboard", label: "Write on the whiteboard", shortLabel: "Whiteboard", x: -9.62, z: -0.62, radius: 1.12, network: false, icon: "whiteboard" },
   { id: "vending", label: "Grab a snack", shortLabel: "Vending machine", x: 9.47, z: -5.85, radius: 1.05, network: true, icon: "snack" },
   { id: "microwave", label: "Heat up lunch", shortLabel: "Microwave", x: 7.42, z: -7.54, radius: 1.05, network: true, icon: "lunch" },
-  {
-    id: "coffee",
-    label: "Pour a coffee",
-    shortLabel: "Coffee",
-    x: 7.3,
-    z: 5.2,
-    radius: 1.7,
-    network: true,
-    icon: "coffee",
-  },
   {
     id: "water",
     label: "Drink water",
@@ -631,7 +622,7 @@ const BASEMENT_PROPS: PropDef[] = [
   { id: "basement-spares-sign", kind: "placard", label: "SPARES", x: -2.4, z: 4.92, y: 1.92, w: 1.25, variant: "post", solid: false },
   { id: "basement-hall-poster", kind: "poster", x: -10.885, z: 3.6, y: 1.72, rotation: Math.PI / 2, w: 1.15, h: 0.76, solid: false },
   { id: "basement-elevator-plant", kind: "plant-small", x: 9.55, z: 7.1, solid: { w: 0.34, d: 0.34 } },
-  { id: "basement-trash", kind: "trash", x: 0.9, z: 5.7, solid: { w: 0.4, d: 0.4 } },
+  { id: "basement-trash", kind: "trash", x: 0.9, z: 5.7, solid: false },
 ];
 
 export interface OfficeLevel {
@@ -656,6 +647,11 @@ function soloStations(floor: FloorId): StationDef[] {
 function soloProps(floor: FloorId): PropDef[] {
   return SOLO_GAME_IDS.filter((id) => SOLO_GAMES[id].floor === floor).flatMap((id) => {
     if (id === "cup-catch") return [];
+    if (id === "coffee-pour") {
+      return [{ id: `${id}-sign`, kind: "placard", variant: "post", label: SOLO_GAMES[id].sign,
+        x: COFFEE_CORNER.x, z: COFFEE_CORNER.z - COFFEE_CORNER.depth / 2 - 0.08,
+        y: 1.65, w: 1.6, solid: false }];
+    }
     if (id === "rc-race") {
       // The race starts on this pit mat and uses the whole office floor. Keep
       // the set walkable so the grid, pit cart and parked car never block a lap.

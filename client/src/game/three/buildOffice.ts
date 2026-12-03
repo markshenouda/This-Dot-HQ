@@ -6,7 +6,7 @@ import { ELEVATOR, OFFICE_LEVELS, wallSegments, type FloorDef, type PropDef, typ
 import { SWAG_ITEMS, type SwagItemId } from "@shared/activities";
 import { BASKETBALL } from "@shared/basketball";
 import { CUP_CATCH } from "@shared/cupCatch";
-import { DESK_GOLF, SOLO_GAMES } from "@shared/soloGames";
+import { COFFEE_CORNER, DESK_GOLF, SOLO_GAMES } from "@shared/soloGames";
 import { CRT_HEIGHT, CRT_WIDTH } from "../computerView";
 import type { OfficeMaterials } from "./officeAssets";
 import { buildRcCar, RC_PLAYER_PAINT } from "./rcCar";
@@ -540,7 +540,7 @@ function buildCoffeeCart(group: THREE.Group, prop: PropDef, mats: OfficeMaterial
   const g = new THREE.Group();
   g.position.set(prop.x, 0, prop.z);
   group.add(g);
-  rounded(g, 1.05, 0.1, 0.62, 0.025, mats.wood, 0, 0.87, 0);
+  rounded(g, COFFEE_CORNER.width, 0.1, COFFEE_CORNER.depth, 0.025, mats.wood, 0, COFFEE_CORNER.topY - 0.05, 0);
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       box(g, 0.07, 0.82, 0.07, mats.woodDark, sx * 0.44, 0.44, sz * 0.24);
@@ -549,13 +549,8 @@ function buildCoffeeCart(group: THREE.Group, prop: PropDef, mats: OfficeMaterial
   }
   box(g, 0.92, 0.035, 0.52, mats.woodDark, 0, 0.36, 0);
   box(g, 0.72, 0.52, 0.42, mats.woodLight, 0, 0.62, 0);
-  buildCoffeeMaker(g, mats, -0.22, 0.92, 0.012);
-  buildCup(g, mats, 0.23, 0.92, 0.142, mats.mug);
-  buildCup(g, mats, 0.37, 0.92, 0.091, mats.fabricTeal);
-  box(g, 0.25, 0.071, 0.16, mats.woodDark, 0.284, 0.956, -0.138);
-  for (let i = 0; i < 5; i += 1) {
-    box(g, 0.022, 0.078, 0.084, i % 2 ? mats.paper : mats.orange, 0.203 + i * 0.042, 1.001, -0.13, false, 0, 0, 0.2);
-  }
+  buildCoffeeMaker(g, mats, -0.26, COFFEE_CORNER.topY, -0.04);
+  // Keep the right side clear for the Pour-Off cup and pitcher.
   const sign = addMesh(
     g,
     new THREE.PlaneGeometry(0.5, 0.24),
@@ -1470,25 +1465,7 @@ function buildActivityBench(group: THREE.Group, prop: PropDef, mats: OfficeMater
   const shelf = (material: Material, height = 0.23, thickness = 0.045) =>
     box(group, w - 0.20, thickness, d - 0.14, material, x, height, z);
 
-  if (id === "coffee-pour") {
-    // Café prep cart: warm wood, slatted lower shelf and a milk crate.
-    rounded(group, w, 0.075, d, 0.028, mats.woodLight, x, h - 0.0375, z);
-    box(group, w - 0.08, 0.07, d - 0.09, mats.woodDark, x, h - 0.085, z);
-    legs(mats.woodDark, 0.06, 0.085);
-    shelf(mats.wood, 0.235, 0.03);
-    for (let i = 0; i < 5; i += 1) {
-      box(group, 0.07, 0.012, d - 0.18, mats.woodDark,
-        x - (w - 0.36) / 2 + i * (w - 0.36) / 4, 0.255, z, false);
-    }
-    box(group, 0.24, 0.15, 0.18, mats.wood, x - w / 2 + 0.23, 0.325, z - 0.02, false);
-    for (const dx of [-0.055, 0.055]) {
-      box(group, 0.07, 0.1, 0.07, mats.paper, x - w / 2 + 0.23 + dx, 0.45, z - 0.04, false);
-    }
-    box(group, 0.2, 0.018, 0.14, mats.metal, x + w / 2 - 0.2, 0.265, z, false);
-    for (const dx of [-0.045, 0.045]) {
-      cyl(group, 0.038, 0.032, 0.075, mats.mug, x + w / 2 - 0.2 + dx, 0.312, z, false, 14);
-    }
-  } else if (id === "swag-sprint") {
+  if (id === "swag-sprint") {
     // Packing bench: warm wood top, teal apron and cardboard shipping boxes.
     rounded(group, w, 0.07, d, 0.02, mats.wood, x, h - 0.035, z);
     box(group, w - 0.06, 0.075, d - 0.08, mats.fabricTeal, x, h - 0.09, z);

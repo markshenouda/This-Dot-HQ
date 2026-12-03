@@ -19,9 +19,9 @@ const LATTE_ART = [
     curve(22, (u) => [-0.092 + u * 0.184, 0.092 - u * 0.184]),
   ] },
   { name: "This Dot", curves: [
-    curve(32, (u) => [0.115 * Math.cos(-1 + u * 2), 0.115 * Math.sin(-1 + u * 2)]),
-    curve(32, (u) => [0.115 * Math.cos(Math.PI - 1 + u * 2), 0.115 * Math.sin(Math.PI - 1 + u * 2)]),
-    curve(38, (u) => [0.044 * Math.cos(u * 2 * Math.PI), 0.044 * Math.sin(u * 2 * Math.PI)]),
+    curve(33, (u) => [-0.061 - 0.071 * (1 - Math.abs(u * 2 - 1)), -0.075 + u * 0.15]),
+    curve(33, (u) => [0.061 + 0.071 * (1 - Math.abs(u * 2 - 1)), -0.075 + u * 0.15]),
+    curve(38, (u) => [0.034 * Math.cos(u * 2 * Math.PI), 0.034 * Math.sin(u * 2 * Math.PI)]),
   ] },
 ];
 const HEIGHT = 0.124;
@@ -46,7 +46,7 @@ export const coffeePour: BuildActivity = (station) => {
   station.torus(0.042, 0.008, metal, 0.062, 0.071, 0, pitcher);
   const spout = station.mesh(new THREE.ConeGeometry(0.021, 0.065, 12), metal, -0.072, 0.109, 0, pitcher);
   spout.rotation.z = Math.PI / 2;
-  pitcher.position.set(0.35, 0, -0.025);
+  pitcher.position.set(0.22, 0, -0.185);
   const stream = station.cylinder(0.008, 0.004, 1, milk, 0, 0, 0, undefined, 10);
   stream.visible = false;
 

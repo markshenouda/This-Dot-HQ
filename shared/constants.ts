@@ -29,7 +29,6 @@ export function floorLabel(floor: FloorId): string {
   return floor === BASEMENT_FLOOR ? floorCode(floor) : `Floor ${floor}`;
 }
 
-export const COFFEE_COOLDOWN_MS = 10_000;
 export const WATER_COOLDOWN_MS = 8_000;
 export const WATER_DRINK_MS = 1_650;
 

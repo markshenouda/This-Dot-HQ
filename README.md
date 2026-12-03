@@ -143,7 +143,7 @@ on mobile.
 | Chair and couch | Sit on a free seat. Use **Stand up** to get back to the aisle. | Chairs on all floors, couches on Management |
 | Computer | Open This Dot OS and write personal notes in Notepad. | Floors 1 and 2 |
 | Water cooler | Take a drink of water. | Floors 1 and 2 |
-| Coffee cart | Pour a coffee. | Floor 1 |
+| Coffee corner | Play Coffee Corner Pour-Off at the coffee cart. | Floor 1 |
 | QA lab and demo desk | Inspect the devices and demo setup. | Floor 2 |
 | Swag Store | Browse This Dot mugs, T-shirts, and sticker packs. | Floor 2 |
 | Desk phone | Hear a client update or an office message. | Floor 1 |
@@ -164,9 +164,9 @@ in a CRT close-up. Use Notepad for personal notes saved in your browser. Choose
 
 Public and private offices have no workday timer, energy meter, paid jobs, or
 payday interruptions. Join, explore all four floors, meet coworkers, and
-play any walk-up game at your own pace. Coffee, water, snacks, and lunch are
-casual interactions. Hosted offsite games keep their own round timers, team
-scores, and Dots awards.
+play any walk-up game at your own pace. The coffee corner hosts Pour-Off;
+water, snacks, and lunch are casual interactions. Hosted offsite games keep
+their own round timers, team scores, and Dots awards.
 
 ---
 
