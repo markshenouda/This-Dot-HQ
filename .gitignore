@@ -8,3 +8,6 @@ client/dist
 art/generated
 playwright-report
 test-results
+
+.wrangler
+.dev.vars

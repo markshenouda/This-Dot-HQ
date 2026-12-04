@@ -4,7 +4,6 @@ import { ClockIcon } from "./icons";
 
 export function LoadingOverlay() {
   const ready = useGame((state) => state.gameReady);
-  const roomId = useGame((state) => state.roomId);
   const [slow, setSlow] = useState(false);
 
   useEffect(() => {
@@ -25,7 +24,7 @@ export function LoadingOverlay() {
         <span className="eyebrow">THIS DOT HQ</span>
         <h2>Connecting to the office…</h2>
         <p>
-          Office <strong>{roomId?.slice(0, 6) ?? "-----"}</strong>
+          Getting the event ready
         </p>
         <div className="loading-track" aria-hidden="true">
           <span />

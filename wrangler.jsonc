@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "this-dot-hq-event",
+  "main": "server/src/index.ts",
+  "compatibility_date": "2026-12-04",
+  "assets": {
+    "directory": "./client/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/health"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "EVENT", "class_name": "EventServer" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EventServer"] }],
+  "vars": { "EVENT_CAPACITY": "100" },
+  "observability": { "enabled": true }
+}

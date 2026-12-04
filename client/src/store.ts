@@ -13,7 +13,7 @@ import { bus } from "./game/bus";
 import type { BasketballRound } from "./game/three/BasketballGame";
 import type { GolfRound } from "./game/three/GolfGame";
 import type { StationRound } from "./game/three/activities/StationActivity";
-import { net, type JoinMode } from "./game/net";
+import { net } from "./game/net";
 
 export interface ToastItem {
   id: string;
@@ -23,29 +23,32 @@ export interface ToastItem {
 
 export interface Prompt {
   id: string;
-  kind: "station" | "npc";
+  kind: "station";
   label: string;
   icon: string;
 }
 
 type Screen = "lobby" | "game";
-type WorldPanel = "whiteboard" | "dots" | "computer" | "offsite" | "menu" | "basketball" | SoloGameId;
+type WorldPanel =
+  | "whiteboard"
+  | "dots"
+  | "computer"
+  | "offsite"
+  | "menu"
+  | "basketball"
+  | SoloGameId;
 
 interface GameState {
   screen: Screen;
   connecting: boolean;
   error: string | null;
   gameReady: boolean;
-  roomId: string | null;
-  isPrivate: boolean;
-  isOffsite: boolean;
   offsite: OffsiteView | null;
   selfId: string | null;
   view: OfficeView | null;
   toasts: ToastItem[];
   prompt: Prompt | null;
   emoteWheel: boolean;
-  inviteOpen: boolean;
   rosterOpen: boolean;
   elevatorOpen: boolean;
   worldPanel: WorldPanel | null;
@@ -54,14 +57,14 @@ interface GameState {
   stationRound: StationRound | null;
   computerViewReady: boolean;
   touchMode: boolean;
-  join: (mode: JoinMode, options: JoinOptions, code?: string) => Promise<void>;
+  join: (options: JoinOptions) => Promise<void>;
+  resume: () => Promise<void>;
   leave: () => Promise<void>;
   sendEmote: (emote: Parameters<typeof net.sendEmote>[0]) => void;
   interact: () => void;
   standUp: () => void;
   setPrompt: (prompt: Prompt | null) => void;
   toggleEmoteWheel: (open?: boolean) => void;
-  toggleInvite: (open?: boolean) => void;
   toggleRoster: (open?: boolean) => void;
   setElevatorOpen: (open: boolean) => void;
   setWorldPanel: (panel: WorldPanel | null) => void;
@@ -82,39 +85,35 @@ function friendlyError(error: unknown): string {
     (typeof candidate?.code === "string" && candidate.code) ||
     String(error ?? "");
   if (/full|seat reservation|max clients/i.test(message)) {
-    return "That office is full. Try another room in a moment.";
-  }
-  if (/not found|no rooms|room.*does not exist|expired/i.test(message)) {
-    return "That invite has expired. Ask for a fresh link.";
+    return "The event is full. Please try again shortly.";
   }
   if (/failed to fetch|networkerror|econnrefused|fetch failed/i.test(message)) {
-    return "Can't reach the office server. Is it running on port 2567?";
+    return "Can't reach the event server. Please try again.";
   }
   if (/invalid|options/i.test(message)) {
-    return "That join request was rejected. Double-check your name and invite code.";
+    return "That join request was rejected. Double-check your name.";
   }
   return "Could not join the office. Please try again.";
 }
 
 const initialTouch =
   typeof window !== "undefined" &&
-  (window.matchMedia?.("(pointer: coarse)").matches || navigator.maxTouchPoints > 0);
+  (window.matchMedia?.("(pointer: coarse)").matches ||
+    navigator.maxTouchPoints > 0);
 
 export const useGame = create<GameState>((set, get) => ({
   screen: "lobby",
   connecting: false,
   error: null,
   gameReady: false,
-  roomId: null,
-  isPrivate: false,
-  isOffsite: false,
+
   offsite: null,
   selfId: null,
   view: null,
   toasts: [],
   prompt: null,
   emoteWheel: false,
-  inviteOpen: false,
+
   rosterOpen: false,
   elevatorOpen: false,
   worldPanel: null,
@@ -124,29 +123,34 @@ export const useGame = create<GameState>((set, get) => ({
   computerViewReady: false,
   touchMode: initialTouch,
 
-  join: async (mode, options, code) => {
+  resume: async () => {
+    if (get().connecting || get().screen === "game") return;
+    set({ connecting: true });
+    try {
+      if (await net.resume())
+        set({ screen: "game", selfId: net.selfId, error: null });
+    } catch {
+      /* A fresh join remains available when a saved session expired. */
+    } finally {
+      set({ connecting: false });
+    }
+  },
+
+  join: async (options) => {
     if (get().connecting) return;
     resetSnapshotBuffer();
     set({ connecting: true, error: null, offsite: null });
     try {
-      const result = await net.connect(mode, options, code);
-      const url = new URL(window.location.href);
-      if (mode === "public") url.searchParams.delete("room");
-      else url.searchParams.set("room", result.roomId);
-      if (result.isOffsite) url.searchParams.set("offsite", "1");
-      else url.searchParams.delete("offsite");
-      window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+      await net.connect(options);
 
       set({
         screen: "game",
         connecting: false,
-        roomId: result.roomId,
-        isPrivate: result.isPrivate,
-        isOffsite: result.isOffsite,
+
         selfId: net.selfId,
         prompt: null,
         emoteWheel: false,
-        inviteOpen: false,
+
         rosterOpen: false,
         elevatorOpen: false,
         worldPanel: null,
@@ -160,23 +164,17 @@ export const useGame = create<GameState>((set, get) => ({
   leave: async () => {
     await net.leave();
     resetSnapshotBuffer();
-    const url = new URL(window.location.href);
-    url.searchParams.delete("room");
-    url.searchParams.delete("offsite");
-    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
     set({
       screen: "lobby",
       connecting: false,
-      roomId: null,
-      isPrivate: false,
-      isOffsite: false,
+
       offsite: null,
       selfId: null,
       view: null,
       toasts: [],
       prompt: null,
       emoteWheel: false,
-      inviteOpen: false,
+
       rosterOpen: false,
       elevatorOpen: false,
       worldPanel: null,
@@ -204,22 +202,27 @@ export const useGame = create<GameState>((set, get) => ({
     set({ prompt });
   },
 
-  toggleEmoteWheel: (open) => set((state) => ({ emoteWheel: open ?? !state.emoteWheel })),
-  toggleInvite: (open) => set((state) => ({ inviteOpen: open ?? !state.inviteOpen })),
-  toggleRoster: (open) => set((state) => ({ rosterOpen: open ?? !state.rosterOpen })),
+  toggleEmoteWheel: (open) =>
+    set((state) => ({ emoteWheel: open ?? !state.emoteWheel })),
+
+  toggleRoster: (open) =>
+    set((state) => ({ rosterOpen: open ?? !state.rosterOpen })),
   setElevatorOpen: (open) => set({ elevatorOpen: open, prompt: null }),
   standUp: () => net.interact("stand"),
   setWorldPanel: (panel) => {
     const wasComputer = get().worldPanel === "computer";
     const isComputer = panel === "computer";
-    if (wasComputer !== isComputer) net.computer({ action: isComputer ? "open" : "close" });
+    if (wasComputer !== isComputer)
+      net.computer({ action: isComputer ? "open" : "close" });
+    net.activity(panel);
     set({ worldPanel: panel, computerViewReady: false, prompt: null });
   },
   takeElevator: (floor) => {
     if (!get().elevatorOpen) return;
     const self = net.latest?.players.find((player) => player.id === net.selfId);
     set({ elevatorOpen: false, prompt: null });
-    if (self && self.floor !== floor) net.takeElevator({ from: self.floor, to: floor });
+    if (self && self.floor !== floor)
+      net.takeElevator({ from: self.floor, to: floor });
   },
 
   addToast: (text, tone = "info") => {
@@ -228,7 +231,9 @@ export const useGame = create<GameState>((set, get) => ({
       toasts: [...state.toasts.slice(-3), toast],
     }));
     window.setTimeout(() => {
-      set((state) => ({ toasts: state.toasts.filter((item) => item.id !== toast.id) }));
+      set((state) => ({
+        toasts: state.toasts.filter((item) => item.id !== toast.id),
+      }));
     }, 4200);
   },
 
@@ -237,7 +242,9 @@ export const useGame = create<GameState>((set, get) => ({
 
 export function selectSelf(state: GameState): PlayerView | null {
   if (!state.view || !state.selfId) return null;
-  return state.view.players.find((player) => player.id === state.selfId) ?? null;
+  return (
+    state.view.players.find((player) => player.id === state.selfId) ?? null
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -264,10 +271,20 @@ function applySnapshot() {
   lastSnapshotAt = performance.now();
   const self = view.players.find((player) => player.id === net.selfId);
   const panel = useGame.getState().worldPanel;
-  const gameFloor = panel === "basketball" ? BASKETBALL.floor : isSoloGame(panel) ? SOLO_GAMES[panel].floor : null;
-  const closePanel = (panel === "computer" && (!self?.connected || !self.seatId)) ||
+  const gameFloor =
+    panel === "basketball"
+      ? BASKETBALL.floor
+      : isSoloGame(panel)
+        ? SOLO_GAMES[panel].floor
+        : null;
+  const closePanel =
+    (panel === "computer" && (!self?.connected || !self.seatId)) ||
     (gameFloor !== null && (!self?.connected || self.floor !== gameFloor));
-  useGame.setState({ view, selfId: net.selfId, ...(closePanel && { worldPanel: null }) });
+  useGame.setState({
+    view,
+    selfId: net.selfId,
+    ...(closePanel && { worldPanel: null }),
+  });
 }
 
 function scheduleSnapshot(view: OfficeView) {
@@ -293,8 +310,11 @@ bus.on("snapshot", scheduleSnapshot);
 bus.on("offsite", (offsite) => {
   const state = useGame.getState();
   useGame.setState({ offsite });
-  if (state.offsite && state.offsite.gameId !== offsite.gameId && offsite.game) {
-    state.toggleInvite(false);
+  if (
+    state.offsite &&
+    state.offsite.gameId !== offsite.gameId &&
+    offsite.game
+  ) {
     state.toggleRoster(false);
     state.toggleEmoteWheel(false);
     state.setElevatorOpen(false);
@@ -303,7 +323,7 @@ bus.on("offsite", (offsite) => {
 });
 
 bus.on("welcome", (payload) => {
-  useGame.setState({ roomId: payload.roomId, isPrivate: payload.isPrivate });
+  useGame.setState({ selfId: payload.selfId });
 });
 
 bus.on("toast", (payload) => {
@@ -314,24 +334,25 @@ bus.on("ready", () => {
   useGame.setState({ gameReady: true });
 });
 
-bus.on("left", () => {
+bus.on("left", ({ code }) => {
   resetSnapshotBuffer();
   if (useGame.getState().screen !== "game") return;
   useGame.setState({
     screen: "lobby",
     view: null,
     selfId: null,
-    roomId: null,
-    isPrivate: false,
-    isOffsite: false,
+
     offsite: null,
     prompt: null,
     emoteWheel: false,
-    inviteOpen: false,
+
     rosterOpen: false,
     elevatorOpen: false,
     worldPanel: null,
-    error: "The office line went dead. Rejoin when you're ready.",
+    error:
+      code === 4009
+        ? "The event was opened in another tab."
+        : "Connection lost. Join the event again when you’re ready.",
   });
   void net.leave();
 });

@@ -1,18 +1,10 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { colorHex, HAIR_COLORS, HAIR_STYLES, OUTFIT_COLORS, SKIN_TONES, type AvatarAppearance } from "@shared/avatar";
-import type { JoinMode } from "../game/net";
 import { useGame } from "../store";
 
 const AvatarPreview = lazy(() =>
   import("./AvatarPreview").then((module) => ({ default: module.AvatarPreview })),
 );
-
-const ROOM_OPTIONS = {
-  public: "Public office",
-  private: "Private office",
-  offsite: "Host an offsite",
-  code: "Join with an invite code",
-} as const satisfies Record<JoinMode, string>;
 
 function randomKey<Key extends string>(choices: Record<Key, unknown>): Key {
   const keys = Object.keys(choices) as Key[];
@@ -62,14 +54,9 @@ export function Lobby() {
   const error = useGame((state) => state.error);
   const dismissError = useGame((state) => state.dismissError);
 
-  const query = new URLSearchParams(window.location.search);
-  const linkedRoom = query.get("room") ?? "";
-  const offsiteInvite = Boolean(linkedRoom) && query.has("offsite");
   const [appearance, setAppearance] = useState<AvatarAppearance | null>(null);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(() => localStorage.getItem("clockedIn.name") ?? "");
-  const [mode, setMode] = useState<JoinMode>(linkedRoom ? "code" : "public");
-  const [code, setCode] = useState(linkedRoom);
   const [localError, setLocalError] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -86,13 +73,6 @@ export function Lobby() {
     setEditing(true);
   };
 
-  const openOffsite = () => {
-    setMode("offsite");
-    setLocalError(null);
-    dismissError();
-    openEditor();
-  };
-
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!appearance || connecting) return;
@@ -101,19 +81,12 @@ export function Lobby() {
       setLocalError("Enter a name with at least two characters.");
       return;
     }
-    const inviteCode = code.trim();
-    if (mode === "code" && !inviteCode) {
-      setLocalError("Enter an invite code.");
-      return;
-    }
     setLocalError(null);
     localStorage.setItem("clockedIn.name", displayName);
-    await join(mode, { name: displayName, preset: "custom", appearance }, inviteCode);
+    await join({ name: displayName, preset: "custom", appearance });
   };
 
-  const joinLabel = mode === "offsite" ? "Host offsite"
-    : mode === "private" ? "Start private office"
-    : mode === "code" && offsiteInvite && code.trim() === linkedRoom ? "Join offsite" : "Join office";
+  const joinLabel = "Join event";
 
   return (
     <div className={`lobby${editing ? " is-avatar-editor" : ""}`}>
@@ -158,25 +131,6 @@ export function Lobby() {
               <ColorChoices label="Outfit color" options={OUTFIT_COLORS} value={appearance.outfit} onChange={(value) => choose("outfit", value)} />
               <label className="avatar-glasses"><input type="checkbox" checked={appearance.glasses} onChange={(event) => choose("glasses", event.target.checked)} /> Glasses</label>
             </fieldset>
-            <label className="avatar-field room-field">
-              <span>Room</span>
-              <select value={mode} onChange={(event) => { setMode(event.target.value as JoinMode); setLocalError(null); dismissError(); }} disabled={connecting}>
-                {Object.entries(ROOM_OPTIONS).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-              </select>
-            </label>
-            {mode === "offsite" && (
-              <p className="avatar-room-note">A 15-minute slot: teams of six play three hosted games while everyone follows along in the office.</p>
-            )}
-            {mode === "private" && (
-              <p className="avatar-room-note">Your own office for up to 12 coworkers. Share the invite link from the game menu.</p>
-            )}
-            {mode === "code" && (
-              <label className="avatar-field">
-                <span>Invite code</span>
-                <input value={code} onChange={(event) => { setCode(event.target.value); setLocalError(null); }}
-                  placeholder="Paste an invite code" maxLength={48} spellCheck={false} autoCapitalize="none" disabled={connecting} />
-              </label>
-            )}
             {(localError || error) && (
               <div className="form-error" role="alert">
                 {localError ?? error}
@@ -193,13 +147,7 @@ export function Lobby() {
           <h1>This Dot <span>HQ</span></h1>
           <div className="welcome-actions">
             <button className="primary-button welcome-join" type="button" onClick={openEditor}>Join</button>
-            <a className="welcome-offsite" href="#host-offsite" onClick={(event) => {
-              event.preventDefault();
-              openOffsite();
-            }}>
-              Host a team offsite <span aria-hidden="true">→</span>
-            </a>
-            <p className="welcome-note">15-minute team games for up to 30 coworkers.</p>
+            <p className="welcome-note">One event. One office. Everyone together.</p>
           </div>
         </main>
       )}

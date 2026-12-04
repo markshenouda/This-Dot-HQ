@@ -6,13 +6,12 @@ const MAX_OFFSET = 42;
 
 export function Joystick() {
   const touch = useGame((state) => state.touchMode);
-  const inviteOpen = useGame((state) => state.inviteOpen);
   const elevatorOpen = useGame((state) => state.elevatorOpen);
   const worldPanel = useGame((state) => state.worldPanel);
   const emoteWheel = useGame((state) => state.emoteWheel);
   const rosterOpen = useGame((state) => state.rosterOpen);
   const blocked = Boolean(
-    inviteOpen || elevatorOpen || worldPanel || emoteWheel || rosterOpen,
+    elevatorOpen || worldPanel || emoteWheel || rosterOpen,
   );
 
   const baseRef = useRef<HTMLDivElement>(null);
@@ -92,7 +91,7 @@ export function Joystick() {
 export function TouchControls() {
   const touch = useGame((state) => state.touchMode);
   const prompt = useGame((state) => state.prompt);
-  const blocked = useGame((state) => Boolean(state.inviteOpen ||
+  const blocked = useGame((state) => Boolean(
     state.elevatorOpen || state.worldPanel || state.emoteWheel || state.rosterOpen));
   const interact = useGame((state) => state.interact);
   const standUp = useGame((state) => state.standUp);

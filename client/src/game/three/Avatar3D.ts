@@ -49,7 +49,6 @@ export interface AvatarOptions {
   look: AvatarLook;
   name: string;
   isLocal?: boolean;
-  isNpc?: boolean;
 }
 
 interface Limb {
@@ -72,7 +71,6 @@ export class Avatar3D {
   readonly body: THREE.Group;
   readonly name: string;
   readonly isLocal: boolean;
-  readonly isNpc: boolean;
 
   private readonly look: AvatarLook;
   private readonly limbs: AvatarLimbs;
@@ -106,7 +104,6 @@ export class Avatar3D {
     this.look = options.look;
     this.name = options.name;
     this.isLocal = options.isLocal === true;
-    this.isNpc = options.isNpc === true;
 
     this.root = new THREE.Group();
     this.root.name = `avatar-${options.name}`;
@@ -145,7 +142,7 @@ export class Avatar3D {
 
     // Labels.
     this.nameEl = document.createElement("div");
-    this.nameEl.className = `scene-name${this.isLocal ? " is-local" : ""}${this.isNpc ? " is-npc" : ""}`;
+    this.nameEl.className = `scene-name${this.isLocal ? " is-local" : ""}`;
     this.nameEl.textContent = this.name;
     this.nameObject = new CSS2DObject(this.nameEl);
     this.nameObject.position.set(0, 1.98, 0);
@@ -448,7 +445,7 @@ export class Avatar3D {
       }
     }
 
-    const cup = this.isNpc ? null : this.buildWaterCup(armR.joint);
+    const cup = this.buildWaterCup(armR.joint);
     return { legL, legR, armL, armR, skirt, cup };
   }
 

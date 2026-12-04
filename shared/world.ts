@@ -125,17 +125,6 @@ export interface StationDef {
   icon: "coffee" | "water" | "dot" | "reception" | "talk" | "elevator" | "swag" | "phone" | "computer" | "whiteboard" | "snack" | "lunch" | "basketball" | "game";
 }
 
-export interface NpcDef {
-  id: string;
-  name: string;
-  role: string;
-  x: number;
-  z: number;
-  dir: "down" | "left" | "right" | "up";
-  variant: string;
-  barks: string[];
-}
-
 /** Interior bounds: the outer walls sit just outside these. */
 export const OFFICE = {
   minX: -10.85,
@@ -290,69 +279,6 @@ const SALES_PROPS: PropDef[] = [
   { id: "break-poster", kind: "poster", x: 6.29, z: -6.1, y: 1.72, rotation: Math.PI / 2, w: 1.05, h: 0.72, solid: false },
 ];
 
-const CAST: NpcDef[] = [
-  {
-    id: "michael",
-    name: "Morgan",
-    role: "Project Lead",
-    x: -8.0,
-    z: -7.0,
-    dir: "down",
-    variant: "michael",
-    barks: [
-      "The demo room is free if your team needs it.",
-      "Who wants to show what they shipped this week?",
-      "Coffee first. Decisions second.",
-      "I left the project notes on the whiteboard.",
-    ],
-  },
-  {
-    id: "dwight",
-    name: "Riley",
-    role: "Engineer",
-    x: -9.7,
-    z: -2.5,
-    dir: "down",
-    variant: "dwight",
-    barks: [
-      "The agent says all the tests passed. I'm checking anyway.",
-      "A tiny fix can still make someone's day.",
-      "Try the RC race by the project desks.",
-      "I owe the shuffleboard champion a coffee.",
-    ],
-  },
-  {
-    id: "pam",
-    name: "Sam",
-    role: "Office Host",
-    x: 1.5,
-    z: 5.4,
-    dir: "down",
-    variant: "pam",
-    barks: [
-      "Welcome to This Dot HQ!",
-      "The conference room and the Dots are upstairs.",
-      "The Swag Store is on Floor 2.",
-      "There's fresh coffee around the corner.",
-    ],
-  },
-  {
-    id: "jim",
-    name: "Alex",
-    role: "Engineer",
-    x: 2.75,
-    z: 3.56,
-    dir: "down",
-    variant: "jim",
-    barks: [
-      "Is it too early to talk about Pizza Friday?",
-      "I put the good stickers next to the whiteboard.",
-      "Someone renamed the Wi-Fi to Works on My Machine.",
-      "Meet you at the water cooler after the demo.",
-    ],
-  },
-];
-
 const BASE_STATIONS: StationDef[] = [
   { id: "reception-phone", label: "Answer the reception phone", shortLabel: "Reception phone", x: 3.05, z: 7.3, radius: 1.1, network: true, icon: "phone" },
   { id: "desk-phone", label: "Answer the desk phone", shortLabel: "Desk phone", x: -3.8, z: 4.42, radius: 1.1, network: true, icon: "phone" },
@@ -371,7 +297,7 @@ const BASE_STATIONS: StationDef[] = [
   },
   {
     id: "reception",
-    label: "Check the reception desk",
+    label: "View event welcome",
     shortLabel: "Reception",
     x: 1.5,
     z: 7.2,
@@ -630,7 +556,6 @@ export interface OfficeLevel {
   surfaces: readonly FloorDef[];
   walls: readonly WallRun[];
   props: readonly PropDef[];
-  npcs: readonly NpcDef[];
   stations: readonly StationDef[];
 }
 
@@ -680,7 +605,6 @@ export const OFFICE_LEVELS: Record<FloorId, OfficeLevel> = {
     surfaces: [{ ...MAIN_SURFACE, material: "basement" }],
     walls: BASEMENT_WALLS,
     props: [...BASEMENT_PROPS, ...ELEVATOR_PROPS, ...soloProps(0)],
-    npcs: [],
     stations: [
       { id: "server-console", label: "View server status", shortLabel: "Server console", x: 5.55, z: 3.65, radius: 1.23, network: true, icon: "computer" },
       ELEVATOR_STATION, ...soloStations(0),
@@ -692,7 +616,6 @@ export const OFFICE_LEVELS: Record<FloorId, OfficeLevel> = {
     surfaces: [MAIN_SURFACE, BREAK_SURFACE],
     walls: [...SHELL, ...SALES_WALLS],
     props: [...SALES_PROPS, ...deskRow(["north-sales", "north-support", "north-accounts"], [-7.8, -3.8, 0.2], -6.4), ...deskRow(["inside-sales", "inside-support"], [-7.8, -3.8], -3.35), ...ELEVATOR_PROPS, ...soloProps(1)],
-    npcs: CAST.filter((npc) => npc.id !== "michael"),
     stations: [...BASE_STATIONS.filter((station) => !MANAGEMENT_STATIONS.has(station.id)), ELEVATOR_STATION, ...soloStations(1)],
   },
   2: {
@@ -704,7 +627,6 @@ export const OFFICE_LEVELS: Record<FloorId, OfficeLevel> = {
     ],
     walls: [...SHELL, ...OPERATIONS_WALLS],
     props: [...OPERATIONS_PROPS, ...ELEVATOR_PROPS, ...soloProps(2)],
-    npcs: [],
     stations: [...OPERATIONS_STATIONS, ELEVATOR_STATION, ...soloStations(2)],
   },
   3: {
@@ -714,7 +636,6 @@ export const OFFICE_LEVELS: Record<FloorId, OfficeLevel> = {
     walls: [...SHELL, ...EXECUTIVE_WALLS],
     props: [...EXECUTIVE_PROPS, ...ELEVATOR_PROPS, ...soloProps(3),
       { id: "desk-golf-green", kind: "desk-golf", x: DESK_GOLF.x, z: DESK_GOLF.nearZ, solid: false }],
-    npcs: CAST.filter((npc) => npc.id === "michael"),
     stations: [
       ...BASE_STATIONS.filter((station) => MANAGEMENT_STATIONS.has(station.id)),
       { id: "lounge", label: "Listen for lounge gossip", shortLabel: "Staff lounge", x: 7.95, z: -5.47, radius: 1.5, network: false, icon: "talk" },
@@ -741,7 +662,6 @@ export const SPAWNS = [
   { x: 4.0, z: 7.2 },
 ];
 
-export const TALK_RADIUS = 2.2;
 export const SEAT_RADIUS = 1.1;
 
 export interface SeatDef {
@@ -838,8 +758,7 @@ function propSolids(props: readonly PropDef[]): Rect[] {
 }
 
 function levelSolids(level: OfficeLevel): Rect[] {
-  const npcs = level.npcs.map((npc) => ({ x: npc.x - 0.23, z: npc.z - 0.23, w: 0.46, d: 0.46 }));
-  return [...wallSolids(level.walls), ...propSolids(level.props), ...npcs];
+  return [...wallSolids(level.walls), ...propSolids(level.props)];
 }
 
 const SOLIDS: Record<FloorId, Rect[]> = {
@@ -914,21 +833,6 @@ export function nearestStation(
     const d = distance(x, z, station.x, station.z);
     if (d <= station.radius && (!best || d < best.distance)) {
       best = { station, distance: d };
-    }
-  }
-  return best;
-}
-
-export function nearestNpc(
-  x: number,
-  z: number,
-  floor: FloorId = GROUND_FLOOR,
-): { npc: NpcDef; distance: number } | null {
-  let best: { npc: NpcDef; distance: number } | null = null;
-  for (const npc of OFFICE_LEVELS[floor].npcs) {
-    const d = distance(x, z, npc.x, npc.z);
-    if (d <= TALK_RADIUS && (!best || d < best.distance)) {
-      best = { npc, distance: d };
     }
   }
   return best;

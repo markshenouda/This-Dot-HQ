@@ -1,15 +1,3 @@
-import { BASKETBALL } from "./basketball";
-import { SOLO_GAME_IDS } from "./soloGames";
-
-export const OFFSITE_CAPACITY = 30;
-export const OFFSITE_FLOORS = {
-  0: { name: "Server room", description: "Patch Panel and the server racks" },
-  1: { name: "Project desks", description: "Pizza shuffleboard, coffee, cup catch and the Office RC Grand Prix" },
-  2: { name: "Team rooms", description: "Swag Store, Sticker Flick and Find the Bug" },
-  3: { name: "Conference room", description: "Dot Raid, basketball, golf and card match" },
-};
-export const OFFSITE_STATIONS = new Set(["water", "conference", "whiteboard", "dots", "elevator", BASKETBALL.id, ...SOLO_GAME_IDS]);
-
 export const OFFSITE_GAMES = {
   raid: {
     name: "Dot Raid",

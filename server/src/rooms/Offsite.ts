@@ -55,8 +55,21 @@ export class Offsite {
   private water: WaterReveal[] = [];
   private promptCount = 0;
 
+  get deadline(): number { return this.endsAt; }
+
+  serialize() {
+    return {
+      hostId: this.hostId, game: this.game, gameId: this.gameId, stageId: this.stageId,
+      endsAt: this.endsAt, step: this.step, teams: this.teams, scores: this.scores,
+      prompts: this.prompts, target: this.target, ballots: this.ballots,
+      predictions: this.predictions, water: this.water, promptCount: this.promptCount,
+    };
+  }
+
+  restore(saved: ReturnType<Offsite["serialize"]>) { Object.assign(this, saved); }
+
   handle(id: string, command: OffsiteCommand, participants: Participant[], now: number): boolean {
-    if (!command || !participants.some((member) => member.id === id)) return false;
+    if (!command || (id !== this.hostId && !participants.some((member) => member.id === id))) return false;
     if (command.action === "sync") return true;
     if (command.stageId !== this.stageId) return false;
     if (this.endsAt && now >= this.endsAt) return this.tick(now);

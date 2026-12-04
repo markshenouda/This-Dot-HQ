@@ -1,16 +1,13 @@
 /**
- * Shared game constants. Used by the Colyseus server and the Three.js client
+ * Shared game constants. Used by the event server and the Three.js client
  * so movement and map bounds stay in lockstep.
  *
  * World units are meters in the 3D build.
  */
 
-export const MAX_PLAYERS = 12;
 export const PLAYER_SPEED = 3.4; // m / second
 export const PLAYER_RADIUS = 0.32;
 export const MAX_NET_SPEED = 5.4; // server validation ceiling
-export const TICK_HZ = 20;
-export const STATE_PATCH_HZ = 15;
 
 export const BASEMENT_FLOOR = 0;
 export const OFFICE_FLOOR_IDS = [1, 2, 3, BASEMENT_FLOOR] as const;

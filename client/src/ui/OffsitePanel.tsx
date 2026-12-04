@@ -219,7 +219,7 @@ export function OffsitePanel() {
 
   const active = Boolean(view?.endsAt);
   const round = view?.round;
-  const title = view?.game ? OFFSITE_GAMES[view.game].name : "Offsite games";
+  const title = view?.game ? OFFSITE_GAMES[view.game].name : "Event games";
   return (
     <dialog ref={dialog} className="offsite-panel" aria-labelledby="offsite-title" onCancel={(event) => {
       event.preventDefault();
@@ -229,12 +229,12 @@ export function OffsitePanel() {
         <div><span className="eyebrow">THIS DOT HQ</span><h2 id="offsite-title">{title}</h2></div>
         <div className="offsite-header-actions">
           {active && view && <Countdown endsAt={view.endsAt} />}
-          <button type="button" className="icon-button ghost" aria-label="Close offsite games" onClick={() => close(null)}><CloseIcon size={18} /></button>
+          <button type="button" className="icon-button ghost" aria-label="Close event games" onClick={() => close(null)}><CloseIcon size={18} /></button>
         </div>
       </header>
 
       <div className="offsite-body">
-        {!view && <p role="status">Connecting to the offsite…</p>}
+        {!view && <p role="status">Connecting to the event…</p>}
         {view && (
           <>
             {active && view.team && <p className="offsite-team"><strong>{view.team.name}</strong><span>{view.team.members.join(" · ")}</span></p>}
@@ -254,8 +254,8 @@ export function OffsitePanel() {
             {!active && (
               <>
                 <div className="offsite-menu">
-                  {view.host && <p>Share the room link in Meet. Start a game when everyone is here.</p>}
-                  {!view.host && <p>Waiting for the host to start a game.</p>}
+                  {view.host && <p>Start a game when everyone is here.</p>}
+                  {!view.host && <p>Waiting for the event organizer to start a game.</p>}
                   {OFFSITE_GAME_IDS.map((game) => {
                     const { name, location, summary } = OFFSITE_GAMES[game];
                     return (

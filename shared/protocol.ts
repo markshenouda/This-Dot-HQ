@@ -40,7 +40,6 @@ export interface JoinOptions {
   name: string;
   preset: PresetId;
   appearance?: AvatarAppearance;
-  private?: boolean;
 }
 
 export interface MovePayload {
@@ -71,8 +70,7 @@ export interface ElevatorPayload {
 }
 
 export interface WelcomePayload {
-  roomId: string;
-  isPrivate: boolean;
+  selfId: string;
 }
 
 export type ToastTone = "info" | "success" | "warn";
@@ -103,7 +101,7 @@ export interface FxPayload {
 
 /**
  * Client -> server message map.
- * Use `room.send("move", payload)` etc. on the client.
+ * Messages are sent over the event WebSocket.
  */
 export interface ClientMessages {
   move: MovePayload;

@@ -1,6 +1,9 @@
-import { defineConfig } from "@playwright/test";
+import { chromium, defineConfig } from "@playwright/test";
 
-const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+// The full Chromium build renders WebGL at a usable frame rate on macOS.
+// The headless shell's software rendering makes held-key walks unreliable.
+const executablePath =
+  process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ?? chromium.executablePath();
 
 export default defineConfig({
   testDir: "tests",

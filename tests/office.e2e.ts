@@ -3,6 +3,10 @@ import * as THREE from "three";
 import { ACTIVITY_MOUNTS } from "../shared/soloGames";
 import { SWAG_CATALOG, SWAG_SPRINT } from "../shared/swagSprint";
 
+test.afterEach(async ({ page }) => {
+  await page.request.post("/api/leave");
+});
+
 async function openAvatarEditor(page: Page, name: string) {
   await page.getByRole("button", { name: "Join", exact: true }).click();
   await page.getByRole("textbox", { name: "Your name" }).fill(name);
@@ -37,11 +41,12 @@ test("a visitor can join and emote without chat", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "This Dot HQ" })).toBeVisible();
   await expect(page.getByRole("main").getByRole("button")).toHaveCount(1);
   await expect(page.getByRole("textbox", { name: "Your name" })).toHaveCount(0);
+  await expect(page.locator(".scene-name.is-npc")).toHaveCount(0);
 
   await openAvatarEditor(page, name);
   await expect(page.getByRole("heading", { name: "Your avatar" })).toBeVisible();
   await expect(page.locator(".hud")).toHaveCount(0);
-  await page.getByRole("button", { name: "Join office" }).click();
+  await page.getByRole("button", { name: "Join event" }).click();
 
   await expect(page.locator(".hud")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".loading-screen")).toHaveCount(0, { timeout: 25_000 });
@@ -62,11 +67,10 @@ test("a visitor can join and emote without chat", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Game menu" })).toBeVisible();
 });
 
-test("a private office has no workday, paid jobs, or payday", async ({ page }) => {
+test("the shared event has no workday, paid jobs, or payday", async ({ page }) => {
   await page.goto("/");
   await openAvatarEditor(page, "Office Visitor");
-  await page.getByRole("combobox", { name: "Room" }).selectOption("private");
-  await page.getByRole("button", { name: "Start private office" }).click();
+  await page.getByRole("button", { name: "Join event" }).click();
   await expect(page.locator(".scene-name.is-local")).toHaveText("Office Visitor");
   await expect(page.getByRole("button", { name: "Chat", exact: true })).toHaveCount(0);
   await expect(page.getByRole("meter", { name: "Energy" })).toHaveCount(0);
@@ -94,15 +98,14 @@ test("a private office has no workday, paid jobs, or payday", async ({ page }) =
 test("Swag Store fulfills ten first-person orders and scores accuracy and time", async ({ page }) => {
   await page.goto("/");
   await openAvatarEditor(page, "Swag Visitor");
-  await page.getByRole("combobox", { name: "Room" }).selectOption("offsite");
-  await page.getByRole("button", { name: "Host offsite" }).click();
+  await page.getByRole("button", { name: "Join event" }).click();
   await expect(page.locator(".scene-name.is-local")).toHaveText("Swag Visitor");
   const elevator = page.getByRole("button", { name: /Use the elevator/ });
   await holdUntil(page, "d", () => expect(elevator).toBeVisible());
   await elevator.click();
   await page.getByRole("button", { name: /Floor 2/ }).click();
   await expect(page.getByRole("dialog", { name: "Elevator" })).toHaveCount(0);
-  await expect(page.locator(".floor-status")).toHaveText("Floor 2 · Team rooms");
+  await expect(page.locator(".floor-status")).toHaveText("Floor 2 · Team Rooms");
   await walkToCoordinate(page, 2, "a", "x", 6.35, false);
   await walkToCoordinate(page, 2, "w", "y", -1.2, false);
   await walkToCoordinate(page, 2, "d", "x", 7.9, true);
@@ -216,18 +219,17 @@ test("Swag Store fulfills ten first-person orders and scores accuracy and time",
   await expect(play).toBeVisible();
 });
 
-test("an offsite player can aim, finish a basketball round, and return to the office", async ({ page }) => {
+test("an event player can aim, finish a basketball round, and return to the office", async ({ page }) => {
   await page.goto("/");
   await openAvatarEditor(page, "Basketball Player");
-  await page.getByRole("combobox", { name: "Room" }).selectOption("offsite");
-  await page.getByRole("button", { name: "Host offsite" }).click();
+  await page.getByRole("button", { name: "Join event" }).click();
   await expect(page.locator(".scene-name.is-local")).toBeVisible();
   const elevator = page.getByRole("button", { name: /Use the elevator/ });
   await holdUntil(page, "d", () => expect(elevator).toBeVisible());
   await elevator.click();
   await page.getByRole("button", { name: /Floor 3/ }).click();
   await expect(page.getByRole("dialog", { name: "Elevator" })).toHaveCount(0);
-  await expect(page.locator(".floor-status")).toHaveText("Floor 3 · Conference room");
+  await expect(page.locator(".floor-status")).toHaveText("Floor 3 · Conference & Lounge");
   await walkToCoordinate(page, 3, "a", "x", 7.2, false);
 
   const play = page.getByRole("button", { name: /Play basketball/ });
@@ -237,7 +239,7 @@ test("an offsite player can aim, finish a basketball round, and return to the of
   const shoot = court.getByRole("button", { name: "Shoot" });
   const score = court.getByLabel("Baskets");
   await expect(court).toBeFocused();
-  await expect(page.getByRole("button", { name: "Offsite games" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Event games" })).toHaveCount(0);
   await expect(page.locator(".scene-name.is-local")).toBeHidden();
   await expect(score).toHaveText("0 / 5");
 
@@ -260,17 +262,16 @@ test("an offsite player can aim, finish a basketball round, and return to the of
   await expect(shoot).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(court).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Offsite games" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Event games" })).toBeVisible();
   await expect(page.locator(".scene-name.is-local")).toBeVisible();
   await expect(play).toBeVisible();
 });
 
-for (const mode of ["private", "offsite"] as const) {
-  test(`Coffee Corner Pour-Off plays at the coffee cart in ${mode === "offsite" ? "an" : "a"} ${mode} office`, async ({ page }) => {
+for (const mode of ["event"] as const) {
+  test(`Coffee Corner Pour-Off plays at the coffee cart in the shared ${mode} office`, async ({ page }) => {
     await page.goto("/");
     await openAvatarEditor(page, "Coffee Player");
-    await page.getByRole("combobox", { name: "Room" }).selectOption(mode);
-    await page.getByRole("button", { name: mode === "private" ? "Start private office" : "Host offsite" }).click();
+    await page.getByRole("button", { name: "Join event" }).click();
     await expect(page.locator(".scene-name.is-local")).toBeVisible();
     await walkToCoordinate(page, 1, "d", "x", 7.3, true);
     await walkToCoordinate(page, 1, "w", "y", 5.2, false);
@@ -311,8 +312,7 @@ for (const mode of ["private", "offsite"] as const) {
 test("Cup Catch scores drops, loses hearts on misses, and restarts at the cooler", async ({ page }) => {
   await page.goto("/");
   await openAvatarEditor(page, "Cup Catcher");
-  await page.getByRole("combobox", { name: "Room" }).selectOption("private");
-  await page.getByRole("button", { name: "Start private office" }).click();
+  await page.getByRole("button", { name: "Join event" }).click();
   await expect(page.locator(".scene-name.is-local")).toBeVisible();
   await walkToCoordinate(page, 1, "d", "x", 4.43, true);
   const play = page.getByRole("button", { name: /Play Water Cooler Cup Catch/ });
@@ -346,8 +346,7 @@ test("Cup Catch scores drops, loses hearts on misses, and restarts at the cooler
 test("Office RC Grand Prix races around the office floor", async ({ page }) => {
   await page.goto("/");
   await openAvatarEditor(page, "Race Driver");
-  await page.getByRole("combobox", { name: "Room" }).selectOption("offsite");
-  await page.getByRole("button", { name: "Host offsite" }).click();
+  await page.getByRole("button", { name: "Join event" }).click();
   await expect(page.locator(".scene-name.is-local")).toBeVisible();
   await walkToCoordinate(page, 1, "d", "x", 4.43, true);
   await walkToCoordinate(page, 1, "w", "y", -1.02, false);
@@ -376,15 +375,14 @@ test("Office RC Grand Prix races around the office floor", async ({ page }) => {
 test("Desk Golf opens from the lounge and returns to the office after a putt", async ({ page }) => {
   await page.goto("/");
   await openAvatarEditor(page, "Golfer");
-  await page.getByRole("combobox", { name: "Room" }).selectOption("offsite");
-  await page.getByRole("button", { name: "Host offsite" }).click();
+  await page.getByRole("button", { name: "Join event" }).click();
   await expect(page.locator(".scene-name.is-local")).toBeVisible();
   const elevator = page.getByRole("button", { name: /Use the elevator/ });
   await holdUntil(page, "d", () => expect(elevator).toBeVisible());
   await elevator.click();
   await page.getByRole("button", { name: /Floor 3/ }).click();
   await expect(page.getByRole("dialog", { name: "Elevator" })).toHaveCount(0);
-  await expect(page.locator(".floor-status")).toHaveText("Floor 3 · Conference room");
+  await expect(page.locator(".floor-status")).toHaveText("Floor 3 · Conference & Lounge");
   // Let the camera and floor snapshot settle before the long walk; a key
   // pressed during the transition can otherwise be consumed by the arrival.
   await page.waitForTimeout(800);
@@ -408,7 +406,7 @@ test("Desk Golf opens from the lounge and returns to the office after a putt", a
   await expect(page.locator(".scene-name.is-local")).toBeVisible();
 });
 
-test("a custom avatar is visible to coworkers in a private office", async ({ page, browser }) => {
+test("a custom avatar is visible to coworkers in the shared event", async ({ page, browser }) => {
   const name = "Custom Coworker";
   await page.goto("/");
   await openAvatarEditor(page, name);
@@ -424,17 +422,17 @@ test("a custom avatar is visible to coworkers in a private office", async ({ pag
   await expect(outfit).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("combobox", { name: "Hair style" })).toHaveValue("curlyLong");
 
-  await page.getByRole("combobox", { name: "Room" }).selectOption("private");
-  await page.getByRole("button", { name: "Start private office" }).click();
-  await expect(page).toHaveURL(/[?&]room=/);
+  await page.getByRole("button", { name: "Join event" }).click();
+  await expect(page).toHaveURL("http://localhost:5173/");
+  await expect(page.getByRole("combobox", { name: "Room" })).toHaveCount(0);
   await expect(page.locator(".scene-name.is-local")).toHaveText(name);
 
   const coworker = await browser.newPage();
   try {
     await coworker.goto(page.url());
     await openAvatarEditor(coworker, "Office Guest");
-    await expect(coworker.getByRole("combobox", { name: "Room" })).toHaveValue("code");
-    await coworker.getByRole("button", { name: "Join office" }).click();
+    await expect(coworker.getByRole("combobox", { name: "Room" })).toHaveCount(0);
+    await coworker.getByRole("button", { name: "Join event" }).click();
     const remote = coworker.locator(".scene-name:not(.is-local)").filter({ hasText: name });
     await expect(remote).toHaveText(name);
     await expect(remote).toBeVisible();
@@ -443,6 +441,7 @@ test("a custom avatar is visible to coworkers in a private office", async ({ pag
     const row = coworker.locator(".roster-row").filter({ hasText: name });
     await expect(row.locator(".roster-avatar")).toHaveCSS("--avatar-color", "#d96761");
   } finally {
+    await coworker.request.post("/api/leave");
     await coworker.close();
   }
 });
@@ -468,8 +467,7 @@ test("the elevator moves one coworker between the office floors and server room"
 
   await page.goto("/");
   await openAvatarEditor(page, "Floor Traveler");
-  await page.getByRole("combobox", { name: "Room" }).selectOption("private");
-  await page.getByRole("button", { name: "Start private office" }).click();
+  await page.getByRole("button", { name: "Join event" }).click();
   await expect(page.locator(".floor-status")).toHaveText("Floor 1 · Project Desks & Reception");
   await expect(page.locator(".scene-name.is-local")).toHaveText("Floor Traveler");
 
@@ -477,7 +475,7 @@ test("the elevator moves one coworker between the office floors and server room"
   try {
     await guest.goto(page.url());
     await openAvatarEditor(guest, "Lobby Coworker");
-    await guest.getByRole("button", { name: "Join office" }).click();
+    await guest.getByRole("button", { name: "Join event" }).click();
     const traveler = guest.locator(".scene-name:not(.is-local)").filter({ hasText: "Floor Traveler" });
     await expect(traveler).toHaveText("Floor Traveler");
 
@@ -518,6 +516,7 @@ test("the elevator moves one coworker between the office floors and server room"
     await expect(page.locator(".floor-status")).toHaveText("Floor 1 · Project Desks & Reception");
     await expect(traveler).toHaveText("Floor Traveler");
   } finally {
+    await guest.request.post("/api/leave");
     await guest.close();
   }
 });
@@ -538,8 +537,7 @@ test("a chair seats one coworker at a time and becomes free when they stand", as
 
   await page.goto("/");
   await openAvatarEditor(page, "Seated Coworker");
-  await page.getByRole("combobox", { name: "Room" }).selectOption("private");
-  await page.getByRole("button", { name: "Start private office" }).click();
+  await page.getByRole("button", { name: "Join event" }).click();
   await expect(page.locator(".scene-name.is-local")).toHaveText("Seated Coworker");
   await approachChair(page, "Sit on chair");
   await page.getByRole("button", { name: /Sit on chair/ }).click();
@@ -550,7 +548,7 @@ test("a chair seats one coworker at a time and becomes free when they stand", as
   try {
     await guest.goto(page.url());
     await openAvatarEditor(guest, "Second Coworker");
-    await guest.getByRole("button", { name: "Join office" }).click();
+    await guest.getByRole("button", { name: "Join event" }).click();
     await expect(guest.locator(".scene-name.is-local")).toHaveText("Second Coworker");
     await approachChair(guest, "Chair occupied");
     await guest.getByRole("button", { name: /Chair occupied/ }).click();
@@ -563,6 +561,7 @@ test("a chair seats one coworker at a time and becomes free when they stand", as
     await guest.getByRole("button", { name: /Sit on chair/ }).click();
     await expect(guest.getByRole("button", { name: /Stand up/ })).toBeVisible();
   } finally {
+    await guest.request.post("/api/leave");
     await guest.close();
   }
 });

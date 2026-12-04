@@ -11,7 +11,7 @@ import { CRT_HEIGHT, CRT_WIDTH } from "../computerView";
 import type { OfficeMaterials } from "./officeAssets";
 import { buildRcCar, RC_PLAYER_PAINT } from "./rcCar";
 
-const OFFSITE_LABELS: Record<string, string> = {
+const EVENT_LABELS: Record<string, string> = {
   "poster-bullpen": "PROJECT DESKS",
   "break-poster": "COFFEE CORNER",
   "michael-poster": "THIS DOT HQ",
@@ -1878,7 +1878,7 @@ function batchFurniture(furniture: THREE.Group, unbatched: ReadonlySet<THREE.Mes
   }
 }
 
-export function buildOffice(mats: OfficeMaterials, floor: FloorId, offsite = false): OfficeBuild {
+export function buildOffice(mats: OfficeMaterials, floor: FloorId): OfficeBuild {
   const group = new THREE.Group();
   group.name = `office-floor-${floor}`;
   const occluders: THREE.Mesh[] = [];
@@ -1893,7 +1893,7 @@ export function buildOffice(mats: OfficeMaterials, floor: FloorId, offsite = fal
   buildWalls(group, mats, level.walls, occluders, basement);
   const furniture = new THREE.Group();
   for (const entry of level.props) {
-    const label = offsite ? OFFSITE_LABELS[entry.id] : undefined;
+    const label = EVENT_LABELS[entry.id];
     const prop = label ? { ...entry, label } : entry;
     if (prop.kind === "elevator") {
       elevatorDoor = buildElevator(group, prop, mats, floor);

@@ -6,15 +6,12 @@ import {
   seatById,
   distance,
   nearestSeat,
-  nearestNpc,
   nearestStation,
   slideMove,
-  type NpcDef,
   type StationDef,
 } from "@shared/world";
 import { BASKETBALL } from "@shared/basketball";
 import { DESK_GOLF, isSoloGame } from "@shared/soloGames";
-import { OFFSITE_STATIONS } from "@shared/offsite";
 import {
   GROUND_FLOOR,
   PLAYER_RADIUS,
@@ -38,7 +35,7 @@ import { BasketballGame } from "./BasketballGame";
 import { GolfGame } from "./GolfGame";
 import { STATION_ACTIVITIES } from "./activities";
 import { StationActivity } from "./activities/StationActivity";
-import { AVATAR_LOOKS, lookForPlayer } from "./avatarConfigs";
+import { lookForPlayer } from "./avatarConfigs";
 import { buildOffice, type ComputerScreen, type OfficeBuild } from "./buildOffice";
 import { drawBoardNotes, loadOfficeMaterials, type OfficeMaterials } from "./officeAssets";
 import { loadRcCar } from "./rcCar";
@@ -58,7 +55,7 @@ const WATER_GOSSIP = [
   "Someone brought a new batch of This Dot stickers.",
   "The microwave has a sign now. A strongly worded one.",
   "There's a birthday cake in the break room. Nobody knows whose.",
-  "Riley finally found the squeaky chair.",
+  "Someone finally found the squeaky chair.",
   "The thermostat debate resumes after coffee.",
 ];
 
@@ -161,8 +158,6 @@ export class OfficeScene {
   private golf: GolfGame | null = null;
   private stationActivity: StationActivity | null = null;
   private readonly remotes = new Map<string, RemoteEntry>();
-  private readonly npcs = new Map<string, Avatar3D>();
-  private readonly npcDefs = new Map<string, NpcDef>();
   private readonly offs: Array<() => void> = [];
 
   private localX = 0;
@@ -205,7 +200,6 @@ export class OfficeScene {
   private frame = 0;
   private ready = false;
   private resizeObserver: ResizeObserver | null = null;
-  private ambientTimer = 0;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -267,7 +261,6 @@ export class OfficeScene {
       this.emitReady();
       this.animate();
 
-      this.ambientTimer = window.setInterval(() => this.ambientBark(), 26_000);
     } catch (error) {
       console.error("[office3d] failed to start", error);
       bus.emit("toast", {
@@ -283,7 +276,6 @@ export class OfficeScene {
     this.disposed = true;
     this.running = false;
     cancelAnimationFrame(this.frame);
-    window.clearInterval(this.ambientTimer);
     this.resizeObserver?.disconnect();
     this.unbindInput();
 
@@ -295,8 +287,6 @@ export class OfficeScene {
     this.local = null;
     for (const entry of this.remotes.values()) entry.avatar.destroy();
     this.remotes.clear();
-    for (const npc of this.npcs.values()) npc.destroy();
-    this.npcs.clear();
 
     if (this.dust) {
       this.dust.geometry.dispose();
@@ -345,7 +335,6 @@ export class OfficeScene {
     this.syncPlayers();
     this.updateLocal(dt, time);
     this.updateRemotes(dt, time);
-    this.updateNpcs(dt);
     this.updatePrompt(time);
     this.updateSigns(dt);
     this.updateDust(time);
@@ -362,20 +351,17 @@ export class OfficeScene {
     requestAnimationFrame(() => bus.emit("ready", undefined));
   }
 
-  private showFloor(floor: FloorId, offsite = false): void {
-    const key = `${floor}:${offsite}`;
+  private showFloor(floor: FloorId): void {
+    const key = String(floor);
     let office = this.offices.get(key);
     if (office && office === this.currentOffice) return;
     if (!office) {
-      office = buildOffice(this.materials, floor, offsite);
+      office = buildOffice(this.materials, floor);
       this.offices.set(key, office);
     }
     this.currentOffice?.group.removeFromParent();
     this.currentOffice = office;
     this.clearFloorEffects();
-    for (const npc of this.npcs.values()) npc.destroy();
-    this.npcs.clear();
-    this.npcDefs.clear();
 
     this.floor = floor;
     this.occluders = office.occluders;
@@ -387,18 +373,6 @@ export class OfficeScene {
     this.lastInteractAt = 0;
     useGame.getState().setPrompt(null);
 
-    for (const npc of OFFICE_LEVELS[floor].npcs) {
-      const avatar = new Avatar3D({
-        look: AVATAR_LOOKS[npc.variant] ?? AVATAR_LOOKS.manager,
-        name: npc.name,
-        isNpc: true,
-      });
-      avatar.setPosition(npc.x, npc.z);
-      avatar.setDirection(npc.dir);
-      this.scene.add(avatar.root);
-      this.npcs.set(npc.id, avatar);
-      this.npcDefs.set(npc.id, npc);
-    }
   }
 
   private syncPlayers(): void {
@@ -415,7 +389,7 @@ export class OfficeScene {
     const selfId = state.selfId ?? net.selfId;
     const self = view.players.find((player) => player.id === selfId);
     const floorChanged = self && self.floor !== this.floor;
-    if (self) this.showFloor(self.floor, state.isOffsite);
+    if (self) this.showFloor(self.floor);
     const seen = new Set<string>();
 
     for (const player of view.players) {
@@ -539,7 +513,7 @@ export class OfficeScene {
 
     const blocked =
       this.localSeatId !== "" || this.localDrinking ||
-      Boolean(state.inviteOpen || state.emoteWheel || state.rosterOpen || state.elevatorOpen || state.worldPanel);
+      Boolean(state.emoteWheel || state.rosterOpen || state.elevatorOpen || state.worldPanel);
 
     let forwardInput = 0;
     let rightInput = 0;
@@ -642,28 +616,6 @@ export class OfficeScene {
     }
   }
 
-  private updateNpcs(dt: number): void {
-    const inGame = useGame.getState().screen === "game";
-    for (const [id, avatar] of this.npcs) {
-      avatar.root.visible = !net.isOffsite && !this.nearActivity(avatar);
-      if (net.isOffsite) continue;
-      const def = this.npcDefs.get(id);
-      if (!def) continue;
-      if (
-        def.id !== "pam" &&
-        inGame &&
-        this.local &&
-        distance(this.localX, this.localZ, def.x, def.z) < 3.0
-      ) {
-        avatar.faceToward(this.localX, this.localZ);
-      } else {
-        avatar.setDirection(def.dir);
-      }
-      avatar.setMoving(false);
-      avatar.tick(dt, performance.now());
-    }
-  }
-
   private nearActivity(avatar: Avatar3D): boolean {
     const mount = this.stationActivity?.mount;
     return Boolean(mount && Math.hypot(avatar.x - mount.x, avatar.z - mount.z) < 1.7);
@@ -676,7 +628,7 @@ export class OfficeScene {
     if (
       state.screen !== "game" ||
       !this.local ||
-      state.inviteOpen ||
+
       state.emoteWheel ||
       state.rosterOpen ||
       state.elevatorOpen ||
@@ -698,7 +650,7 @@ export class OfficeScene {
   private updateSigns(dt: number): void {
     const state = useGame.getState();
     const interactive = state.screen === "game" &&
-      !state.worldPanel && !state.inviteOpen && !state.emoteWheel &&
+      !state.worldPanel && !state.emoteWheel &&
       !state.rosterOpen && !state.elevatorOpen && Boolean(this.local);
     const player = interactive && this.local
       ? this.playerNdc.set(this.localX, 1.05, this.localZ).project(this.camera)
@@ -721,19 +673,17 @@ export class OfficeScene {
   }
 
   private interactionChoice(): InteractionChoice | null {
-    const offsite = net.isOffsite;
     if (this.localSeatId) {
       const seat = seatById(this.localSeatId, this.floor);
       if (seat?.computer) {
-        return { id: "computer", kind: "station", label: offsite ? "Open offsite games" : "Use computer", icon: "computer", network: false };
+        return { id: "computer", kind: "station", label: "Use computer", icon: "computer", network: false };
       }
       return { id: "stand", kind: "station", label: "Stand up", icon: "chair", network: true };
     }
-    const station = nearestStation(this.localX, this.localZ, this.floor, offsite ? (entry) => OFFSITE_STATIONS.has(entry.id) : undefined);
-    const npc = offsite ? null : nearestNpc(this.localX, this.localZ, this.floor);
+    const station = nearestStation(this.localX, this.localZ, this.floor);
     const seat = nearestSeat(this.localX, this.localZ, this.floor);
     const view = net.latest;
-    const waterGame = offsite && station?.station.id === "water" && useGame.getState().offsite?.round?.kind === "water";
+    const waterGame = station?.station.id === "water" && useGame.getState().offsite?.round?.kind === "water";
     const stationChoice = station
       ? {
           id: station.station.id,
@@ -744,29 +694,8 @@ export class OfficeScene {
           distance: station.distance,
         }
       : null;
-    const npcChoice = npc
-      ? {
-          id: npc.npc.id,
-          kind: "npc" as const,
-          label: `Talk to ${npc.npc.name}`,
-          icon: "talk",
-          network: false,
-          distance: npc.distance,
-        }
-      : null;
-
-    // The elevator is the only route between floors. A nearby chair or NPC
-    // should not steal the prompt while the player is standing on the mat.
     if (stationChoice?.id === "elevator") return stationChoice;
-
-    const target =
-      !stationChoice
-        ? npcChoice
-        : !npcChoice
-          ? stationChoice
-          : stationChoice.distance <= npcChoice.distance
-            ? stationChoice
-            : npcChoice;
+    const target = stationChoice;
     const atCubicleEntrance = seat?.seat.computer && seat.distance <= 0.94 &&
       Math.abs(this.localX - seat.seat.x) <= 0.65 && this.localZ < seat.seat.z;
     if (seat && (atCubicleEntrance || !target || seat.distance < target.distance)) {
@@ -784,7 +713,7 @@ export class OfficeScene {
   }
 
   private stationLabel(station: StationDef): string {
-    if (net.isOffsite && station.id === "conference") return "Open conference table games";
+    if (station.id === "conference") return "Open event games";
     return station.label;
   }
 
@@ -793,7 +722,7 @@ export class OfficeScene {
     if (
       state.screen !== "game" ||
       !this.local ||
-      state.inviteOpen ||
+
       state.emoteWheel ||
       state.rosterOpen ||
       state.elevatorOpen ||
@@ -808,22 +737,13 @@ export class OfficeScene {
     if (now - this.lastInteractAt < 450 && this.lastInteraction?.id === choice.id && this.lastInteraction.label === choice.label) return;
     this.lastInteractAt = now;
     this.lastInteraction = choice;
-    if (choice.kind === "npc") this.talkToNpc(choice.id);
-    else if (choice.network) net.interact(choice.id);
+    if (choice.network) net.interact(choice.id);
     else this.localInteraction(choice.id);
   };
 
-  private talkToNpc(id: string): void {
-    const avatar = this.npcs.get(id);
-    const def = this.npcDefs.get(id);
-    if (!avatar || !def) return;
-    avatar.faceToward(this.localX, this.localZ);
-    avatar.showBubble(def.barks[Math.floor(Math.random() * def.barks.length)], 6200);
-  }
-
   private localInteraction(stationId: string): void {
     if (!this.local) return;
-    if (net.isOffsite && ["computer", "conference", "water"].includes(stationId)) {
+    if (stationId === "conference" || (stationId === "water" && useGame.getState().offsite?.round?.kind === "water")) {
       useGame.getState().setWorldPanel("offsite");
       return;
     }
@@ -860,11 +780,11 @@ export class OfficeScene {
       return;
     }
     if (stationId === "reception") {
-      this.talkToNpc("pam");
+      this.local.showBubble("Welcome! Find your coworkers in People, or visit the conference table for event games.", 6200);
       return;
     }
     if (stationId === "michael-office") {
-      this.talkToNpc("michael");
+      this.local.showBubble("The demo room is ready for your team.", 5200);
       return;
     }
     if (stationId === "conference") {
@@ -1348,24 +1268,6 @@ export class OfficeScene {
   private avatarForSession(sessionId: string): Avatar3D | null {
     if (sessionId === net.selfId) return this.local;
     return this.remotes.get(sessionId)?.avatar ?? null;
-  }
-
-  private ambientBark(): void {
-    if (!this.running || net.isOffsite) return;
-    const state = useGame.getState();
-    if (state.inviteOpen || state.emoteWheel) return;
-    const nearby = [...this.npcs.keys()].filter((id) => {
-      const def = this.npcDefs.get(id);
-      if (!def) return false;
-      if (state.screen !== "game" || !this.local) return true;
-      return distance(this.localX, this.localZ, def.x, def.z) < 4.2;
-    });
-    if (nearby.length === 0) return;
-    const id = nearby[Math.floor(Math.random() * nearby.length)];
-    const avatar = this.npcs.get(id);
-    const def = this.npcDefs.get(id);
-    if (!avatar || !def) return;
-    avatar.showBubble(def.barks[Math.floor(Math.random() * def.barks.length)], 5200);
   }
 
   private playFx(payload: FxPayload): void {

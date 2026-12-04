@@ -1,13 +1,20 @@
-import { Component, lazy, Suspense, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, type ReactNode } from "react";
 import { useGame } from "./store";
 import { Hud } from "./ui/Hud";
 import { Lobby } from "./ui/Lobby";
 
+const AdminDashboard = lazy(() => import("./admin/AdminDashboard"));
+
 const OfficeCanvas = lazy(() =>
-  import("./game/OfficeCanvas").then((module) => ({ default: module.OfficeCanvas })),
+  import("./game/OfficeCanvas").then((module) => ({
+    default: module.OfficeCanvas,
+  })),
 );
 
-class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+class SceneBoundary extends Component<
+  { children: ReactNode },
+  { failed: boolean }
+> {
   state = { failed: false };
 
   static getDerivedStateFromError() {
@@ -26,6 +33,27 @@ class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean
 
 export function App() {
   const screen = useGame((state) => state.screen);
+  useEffect(() => {
+    if (!window.location.pathname.startsWith("/admin"))
+      void useGame.getState().resume();
+  }, []);
+
+  if (
+    window.location.pathname === "/admin" ||
+    window.location.pathname.startsWith("/admin/")
+  ) {
+    return (
+      <Suspense
+        fallback={
+          <div className="admin-loading" role="status">
+            Loading dashboard…
+          </div>
+        }
+      >
+        <AdminDashboard />
+      </Suspense>
+    );
+  }
 
   return (
     <div className={`app-root ${screen === "lobby" ? "is-lobby" : "is-game"}`}>

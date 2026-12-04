@@ -1,331 +1,181 @@
 # This Dot HQ
 
-**A multiplayer virtual office for This Dot team offsites and office games.**
+A multiplayer 3D office for **one event**. Everyone opens the same website,
+chooses a name and avatar, and enters the same shared office. There are no
+NPCs, room selectors, invite codes, or separate player-created offices.
 
-Explore the low-poly office, visit the Swag Store, and play This Dot's
-offsite games with teammates. Public and private offices stay open for free
-exploration and walk-up mini-games.
+The project has three parts in one repository:
 
----
+| Part | Location | Purpose |
+| --- | --- | --- |
+| Game client | `client/src/game`, `client/src/ui` | Three.js office, avatars, movement, interactions and game interfaces |
+| Admin dashboard | `client/src/admin` | Password login, live attendance, player list and hosted-game controls |
+| Event server | `server/src` | Cloudflare Worker + one fixed Durable Object for authoritative gameplay and event state |
 
-## What's in the vertical slice
+Shared world geometry, collisions, message types and game rules live in `shared`.
 
-- **A four-floor 3D office** — project desks and reception on Floor 1, the QA
-  lab, demo desk, and Swag Store on Floor 2, and a demo room, the conference room,
-  and a staff lounge on Floor 3. The B1 basement houses the server racks,
-  cooling equipment, and IT maintenance. Every wall, desk, plant, and mug is
-  procedural low-poly geometry with generated carpet, wood, wall, and sky
-  textures. Soft shadows, warm afternoon light, dust motes, and a cutaway south
-  wall keep the stage readable.
-- **A third-person chase camera** — follow the player with drag-to-orbit and
-  scroll/pinch zoom. The camera eases from a cinematic lobby flythrough into
-  the follow rig when you join, then pulls in when the office shell would
-  otherwise block the view.
-- **Up to 12 coworkers per office (30 in an offsite)** — public matchmaking or
-  a private office with an invite link/code. Live movement interpolation,
-  nameplates, presence, reconnect support, and automatic away states.
-- **A full avatar editor and four office NPCs** — skin tones, hair styles, hair
-  and outfit colors, glasses, plus Sam, Morgan, Riley, and Alex around the
-  office.
-- **Social tools** — eight emotes, NPC dialogue, a coworker directory with
-  presence and floor locations, and an invite modal with copy-to-clipboard.
-- **Mobile play** — landscape layout, virtual joystick, one-tap action button,
-  emote wheel, and a rotate prompt in portrait.
-- **One deployable Node process** — Colyseus WebSocket server plus the built
-  Vite client on the same origin. No database required for the slice.
+## Run locally
 
-### Screens
-
-| The lobby | The office |
-| --- | --- |
-| ![Lobby](docs/screenshots/lobby.jpg) | ![Two coworkers](docs/screenshots/office.jpg) |
-| **Private office invite** | |
-| ![Invite modal](docs/screenshots/invite.jpg) | |
-| **Mobile lobby** | **Mobile office** |
-| ![Mobile lobby](docs/screenshots/mobile-lobby.jpg) | ![Mobile office](docs/screenshots/mobile.jpg) |
-
----
-
-## Run it
-
-Requirements: **Node 22+** and npm. Python 3.9+ / Pillow is only needed if you
-want to rebuild the generated art.
+Use Node 22+ and npm:
 
 ```bash
 npm install
+npm run build:client
 npm run dev
 ```
 
-Open **http://localhost:5173**. The Colyseus server runs on
-**http://localhost:2567** and the Vite client talks to it directly in
-development.
+- Game: **http://localhost:5173**
+- Dashboard: **http://localhost:5173/admin**
+- Worker: **http://localhost:8787**
 
-Select **Join** and customize the randomly generated avatar, then enter a
-name and select **Join office**. Open another browser window with a different
-name to see both avatars in the public office. To get an invite link for a
-private room, select **Private office** under **Room** on the avatar screen.
+Vite proxies `/api` and `/health` to the local Worker. Wrangler runs the real
+Durable Objects runtime locally; there is no separate Node/Colyseus backend.
+Local event state is stored in the ignored `.wrangler` directory.
 
-### Host a This Dot offsite
+## Admin access
 
-Select **Host a team offsite** on the landing screen, or choose
-**Host an offsite** under **Room** on the avatar screen. Open
-**Game menu → Invite a coworker**, then share the link in Google Meet. The
-room holds up to 30 people. The host opens **Offsite games** and starts Dot
-Raid, Prompt Telephone, or Water Cooler Majority when everyone is ready. Each
-game forms teams of up to six and runs for up to 10 minutes, leaving time to
-introduce the activity and show the results in a 15-minute slot. The host can
-end stages early. Winners appear in **The Dots**.
+The fixed password is **`DotHQ-Event-2026!`**, defined only in
+`server/src/index.ts`. It is never included in the downloadable browser bundle.
 
-### Walk-up games
+The server validates the password and issues a 12-hour HttpOnly, SameSite
+session cookie. Dashboard data and game-control endpoints require this
+session. Sign out revokes it on the server. Login attempts are rate limited.
 
-Walk up to a game sign and press **E** or tap the action button. The camera
-moves into the station so you can use the props in the 3D office; the Office
-RC Grand Prix instead follows your car around the floor, with dashed floor
-markings for the racing line and a floating arrow that points along it. Everyone can play a separate round, including in
-offsite rooms.
-
-| Floor | Games |
-| --- | --- |
-| 1 · Project Desks & Reception | Pizza Friday Shuffleboard in the break room, Cup Catch at the cooler, Coffee Corner Pour-Off, and the Office RC Grand Prix around the desks |
-| 2 · Team Rooms | Swag Box Sprint and Sticker Flick in the Swag Store, and Find the Bug in the QA lab |
-| 3 · Conference & Lounge | This Dot Card Match behind the conference table, and Basketball and Desk Golf by the lounge |
-| B1 · Server Room | Patch Panel near the server console |
-
-Swag Box Sprint opens at the Swag Store counter in first person. Fulfill ten
-orders for ten people: click a labeled supply box to place an item on the desk,
-click a desk item to return it, then select **Done · ship order** to move on.
-Some orders request multiple copies. Desktop players can also use **1–6** to
-pick, **Backspace** to return the last item, and **Space** to ship. There is no
-per-order time limit; the timer measures the full run. Each correct item earns
-100 points and each extra item deducts 50 points, with item points capped at
-zero. The final speed bonus is `2000 × accuracy / (1 + seconds / 60)`, rounded
-to the nearest point; accuracy is correct items divided by requested items plus
-extras. Results show correct, missing and extra items, perfect orders, total
-time, and both parts of the score.
-
-### Production
+To override the fixed password on Cloudflare:
 
 ```bash
-npm run build
-npm start
+npx wrangler secret put ADMIN_PASSWORD
 ```
 
-Open **http://localhost:2567**. The Node process serves the static client and
-the WebSocket transport from one origin.
+For a local override, create an ignored `.dev.vars` file:
 
-### Environment
+```dotenv
+ADMIN_PASSWORD=your-event-password
+```
 
-Copy `.env.example` to `.env` if you want to override defaults. The root `.env`
-is read by both the server (`@colyseus/tools`) and Vite (`envDir`).
+The dashboard updates every two seconds and shows:
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `PORT` | `2567` | Node/Colyseus port |
-| `CORS_ORIGIN` | `*` | Matchmaking CORS origin |
-| `VITE_SERVER_URL` | same origin | Only needed when hosting the client separately; read at build time |
+- **Online now:** connected participant sessions; dashboard viewers are excluded.
+- **Actively playing:** online participants with input in the last 60 seconds.
+- **Reconnecting:** disconnected participants whose places are held for 20 seconds.
+- **Peak online:** highest simultaneous attendance, persisted for this event.
+- A searchable player list with status, floor, activity and join time.
 
----
+The organizer can start the three existing team games and advance their stages
+from the dashboard. Participants cannot acquire organizer privileges by joining
+first or sending an admin command over the player WebSocket.
 
-## Controls
+## Deploy to Cloudflare
+
+```bash
+npx wrangler login
+npm run typecheck
+npm run build
+npm run test:e2e
+npm run deploy
+```
+
+`wrangler.jsonc` defines the Worker, static assets, SQLite-backed Durable Object
+binding and initial migration. The CLI prints the deployed `workers.dev` URL.
+The dashboard is at `/admin` on the same website.
+
+The default participant ceiling is **100**, configurable with `EVENT_CAPACITY`
+in `wrangler.jsonc`. Reaching it rejects additional joins; it never creates a
+second office. This is a configured ceiling, not a measured performance claim.
+Load-test against your expected simultaneous attendance before the event.
+
+All requests use one fixed event identifier. Durable state includes participant
+sessions, shared whiteboard notes, awards, peak attendance and hosted-game
+progress. It remains when the office becomes empty. Active state is checkpointed
+at most once per second for movement and immediately for important actions.
+
+WebSocket hibernation preserves connections while idle. The server restores
+saved state and socket attachments after waking, and uses alarms for round
+transitions, drinking timers, stale connections and reconnect deadlines. Event
+state can survive server restarts; clients retry interrupted connections.
+A refresh automatically resumes a participant during the reconnect window.
+Opening a second game tab in the same browser replaces the first connection
+instead of counting the same session twice. Different browsers/devices are
+separate participants; there is no account system.
+
+## Multiplayer games
+
+The organizer starts these shared games from the dashboard:
+
+| Game | How it works |
+| --- | --- |
+| Dot Raid | Teams choose actions together across three timed waves. |
+| Prompt Telephone | One teammate describes a secret scene; the others rebuild it. |
+| Water Cooler Majority | Vote privately, then predict the office's most popular answer. |
+
+Games form teams of up to six. Participants can open **Event games** from the
+HUD or the conference table. New games open the game panel for connected
+players. Late arrivals can watch results and join the next round. Server-owned
+timers, stage IDs and scoring keep everyone on the same round.
+
+Walk-up activities remain available for individual rounds: shuffleboard, Cup
+Catch, Coffee Corner Pour-Off, Swag Box Sprint, Sticker Flick, Find the Bug,
+Office RC Grand Prix, Patch Panel, card match, basketball and Desk Golf.
+These activities are still individual simulations; they do not yet synchronize
+balls, cards, cars or scores between players. The three hosted games above are
+the shared multiplayer activities in this version.
+
+Swag Box Sprint opens at the Swag Store counter in first person. Fulfill ten
+orders by clicking supply boxes, return an item by clicking it on the desk,
+and select **Done · ship order**. Keyboard alternatives are **1–6**, **Backspace**
+and **Space**. Results combine item accuracy and a speed bonus.
+
+## Office and controls
+
+Four floors offer project desks, reception, QA, the Swag Store, conference
+space, a lounge and a basement server room. Use the elevator to travel.
+**Game menu → People** shows which floor everyone is on.
 
 | Action | Desktop | Mobile |
 | --- | --- | --- |
-| Walk | `WASD` / arrow keys | Virtual joystick |
-| Orbit camera | Drag the scene | Drag the scene |
-| Zoom camera | Mouse wheel | Pinch |
-| Interact | `E`, or click the prompt | Gold action button |
-| Emotes | `Q` | Game menu → Emotes |
-| Close panels | `Esc` | Close buttons |
+| Walk | WASD / arrow keys | Virtual joystick |
+| Orbit camera | Drag | Drag |
+| Zoom | Mouse wheel | Pinch |
+| Interact | E / click prompt | Action button |
+| Emotes | Q | Game menu → Emotes |
+| Close a panel | Esc | Close button |
 
-There is no click-to-move. The local player is predicted immediately; remote
-players are interpolated. Movement is camera-relative, so "up" always walks
-away from the camera.
+The client predicts local movement and interpolates remote players. The server
+validates movement against shared collision geometry and a speed ceiling.
+Seats, drinking, elevators, emotes and shared whiteboard notes are synchronized.
+Computer Notepad content is personal and saved in the browser.
 
-Use the elevator on the east wall near reception to choose a floor. Select **B1**
-for the server room. **Game menu → People** shows which floor each coworker
-is on.
-
-### Object interactions
-
-Walk up to an object and press **E**, click its prompt, or tap the action button
-on mobile.
-
-| Object | Action | Where |
-| --- | --- | --- |
-| Chair and couch | Sit on a free seat. Use **Stand up** to get back to the aisle. | Chairs on all floors, couches on Management |
-| Computer | Open This Dot OS and write personal notes in Notepad. | Floors 1 and 2 |
-| Water cooler | Take a drink of water. | Floors 1 and 2 |
-| Coffee corner | Play Coffee Corner Pour-Off at the coffee cart. | Floor 1 |
-| QA lab and demo desk | Inspect the devices and demo setup. | Floor 2 |
-| Swag Store | Browse This Dot mugs, T-shirts, and sticker packs. | Floor 2 |
-| Desk phone | Hear a client update or an office message. | Floor 1 |
-| Whiteboard | Post and read notes shared with coworkers. | Floors 1, 2, and 3 |
-| Vending machine and microwave | Grab a free snack or heat lunch. | Floor 1 break room |
-| Staff lounge and trophy display | Hear the latest gossip or see the Dots winners. | Management |
-| Server console | View the server status. | B1 · Server Room |
-| Elevator | Choose another floor. | East wall on every floor |
-
-At a cubicle, the camera moves over your shoulder so you can see the monitor.
-Click or tap the monitor, or press **E** after sitting, to open **This Dot OS**
-in a CRT close-up. Use Notepad for personal notes saved in your browser. Choose
-**Exit** or press **Esc** to return to the seated view.
-
----
-
-## Free exploration
-
-Public and private offices have no workday timer, energy meter, paid jobs, or
-payday interruptions. Join, explore all four floors, meet coworkers, and
-play any walk-up game at your own pace. The coffee corner hosts Pour-Off;
-water, snacks, and lunch are casual interactions. Hosted offsite games keep
-their own round timers, team scores, and Dots awards.
-
----
-
-## Multiplayer
-
-- One public pool: `joinOrCreate("office")`. If a public office reaches 12
-  players, the next join creates another public office automatically.
-- Private rooms are defined as `office-private` and joined by room ID. The lobby
-  creates one, updates the URL to `?room=<id>`, and the invite modal exposes the
-  same link and code.
-- Movement is client-sent at ~20 Hz but **server-validated** against the same
-  walkable solids and speed clamp used by the client. Invalid moves get a
-  correction.
-- Emotes are rate-limited and broadcast to the room.
-- **Reconnect:** the Colyseus SDK auto-reconnects. The server holds a dropped
-  seat for 20 seconds, marks the player as away, and shows a "Connection
-  dropped" toast. The room auto-disposes when empty.
-
----
-
-## Architecture
-
-```
-shared/       constants, network protocol types, 3D floor plan + collision
-server/       Colyseus 0.18 room + schema, offsite games, movement validation
-client/       Three.js 0.187 scene, React 19 HUD, Zustand bridge
-  src/game/three/  office builder, characters, textures, chase camera, effects
-  src/ui/          lobby, HUD, mini-games, roster, invites
-  public/          generated portraits + material textures (WebP)
-art/          generated source art + prompts + pipeline notes
-scripts/      art rebuild scripts
-tests/        Playwright browser tests
-```
-
-`shared/world.ts` is the single source of truth for the office: floor
-materials, wall runs with door gaps and windows, every prop's footprint,
-interaction stations, NPC anchors, spawn points, and the collision rectangles
-the server validates against. Coordinates are in meters, and the network's
-`y` axis is the 3D `z` depth axis.
-
-The ground floor is built at mount and persists behind both screens. The same
-renderer builds upper floors on the first visit and shows the player's current
-floor. The server confirms elevator travel and applies that floor's collision
-and station rules.
-`buildOffice` turns the shared floor plan into low-poly meshes; `Avatar3D`
-builds characters from boxes with walk bob, idle sway, emotes, dialogue bubbles,
-and nameplates. The React HUD is separated from Three.js by a small typed event
-bus + Zustand store: Three.js owns movement, interpolation, camera, bubbles,
-emotes, NPC facing, dust, and confetti; React owns menus, mini-game controls,
-the roster, and invites. The HUD is refreshed at ~5 Hz, not every frame.
-
-**Stack:** Three.js 0.187 · Colyseus 0.18 · React 19 · Vite 8 · TypeScript ·
-Zustand 5 · Playwright · @fontsource (Inter, Special Elite).
-
----
-
-## Art pipeline
-
-All environment geometry and characters are **procedural low-poly meshes**.
-The one external 3D model is the RC car, a public-domain model from Poly
-Pizza. The four role portraits and the four surface textures were generated and processed
-locally. Full prompts, sources, and licenses are in
-**[art/prompts.md](art/prompts.md)**.
-
-```bash
-python3 scripts/build_3d_assets.py   # portraits, tiling textures, sky plate
-```
-
-Portraits become 512×512 WebP busts for the employee-ID UI. Material swatches
-become mirrored, seamless 512 px WebP tiles. The sky becomes a 2:1 window
-plate. The rest — walls, desks, cubicles, the reception sign, the clock, the
-Dot, plants, chairs, and the build console — is built in code, so signage and
-layout stay editable.
-
-The reception wall features a 3D model of the This Dot symbol. The browser
-tab uses the icon from the [This Dot website](https://www.thisdot.co/).
-
----
-
-## Tests
+## Validation
 
 ```bash
 npm run typecheck
-npm run test:e2e  # Playwright: joining, emotes, avatars, elevator, mini-games and multiplayer
+npm run build
+npm run test:e2e
 ```
 
-Playwright starts or reuses `npm run dev` on port 5173. Install the
-browser once with `npx playwright install chromium`. If you only have a full
-Chromium/Chrome binary and no headless shell, set
-`PLAYWRIGHT_CHROMIUM_EXECUTABLE=/path/to/chrome` when running the e2e test.
+Playwright covers joining, absence of rooms/invites/NPCs, shared avatars,
+emotes, elevators, seat ownership, walk-up activities, admin authentication,
+live counts, refresh recovery and all three hosted games controlled by admin.
+No unit test runner is used.
 
-QA performed manually with two simultaneous browser contexts: shared room code,
-remote interpolation, NPC dialogue, emotes, camera orbit/zoom, the roster, a
-coffee interaction, reception/NPC interactions, the
-1600×900 desktop layout, a 844×390 touch layout, and the portrait rotate prompt.
+Install Chromium once with `npx playwright install chromium`, or set
+`PLAYWRIGHT_CHROMIUM_EXECUTABLE` to an existing Chromium executable.
+Playwright starts or reuses the development server on port 5173. If reusing
+Vite, ensure the Worker is also running on port 8787.
 
----
+## Art
 
-## Deploy
-
-The image is a single Node process with the built client baked in.
+Environment geometry and avatars are procedural low-poly meshes. The external
+RC car model is public domain from Poly Pizza. Generated role portraits and
+material textures, prompts and licensing notes are documented in
+[art/prompts.md](art/prompts.md). Role portraits remain available for player
+avatars; no computer-controlled characters are spawned.
 
 ```bash
-docker build -t clocked-in .
-docker run --rm -p 2567:2567 clocked-in
+python3 scripts/build_3d_assets.py
 ```
 
-On Fly.io, change the app name in `fly.toml` and run `fly deploy`; on Render or
-Railway, point a web service at the Dockerfile. The app needs **one instance**
-while rooms are in memory. Scaling to multiple machines would need Colyseus
-Redis presence/driver (and a database for persistence) so matchmaking and
-reconnection can see the same rooms.
+Rebuilding generated art requires Python 3.9+ and Pillow.
 
-If you host the client separately:
-
-1. Build with `VITE_SERVER_URL=https://your-server.example npm run build:client`.
-2. Serve `client/dist` on your static host.
-3. Set `CORS_ORIGIN` on the Colyseus server to the client origin.
-
----
-
-## Known limitations & next
-
-Deliberately out of the vertical slice:
-
-- No persistent accounts or saves, no audio, no NPC
-  schedules, no cubicle decoration, no voice chat.
-- Characters are box-built with procedural walk, idle, and emote motion; there
-  is no skeletal rig or hand-authored animation.
-- The camera can orbit a little over the cutaway wall, but the outer shell is
-  not a full 360° building.
-- Mobile plays in landscape (a rotate prompt handles portrait).
-
-The natural next pass:
-
-1. A skeletal rig and real walk cycles for players and the cast.
-2. Office ambience and keyboard or coffee sounds.
-3. More chores (filing, phones, reception), office events (Pretzel Day, birthday
-   parties, Office Olympics), relationship hearts, cubicle decor.
-4. More rooms and a second floor, with the camera fading walls between the
-   player and the lens.
-5. Persistent profiles, a global leaderboard, and seasonal events backed by a DB.
-
----
-
-## Credits & notice
-
-Built with [Three.js](https://threejs.org), [Colyseus](https://colyseus.io),
-React, Vite, Zustand, @fontsource, and Playwright. Art generated with
-the OpenCode image tool and processed with Pillow.
+Built with Three.js, React, TypeScript, Vite, Zustand, Cloudflare Workers,
+Durable Objects and Playwright.

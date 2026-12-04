@@ -1,7 +1,6 @@
-import { MAX_PLAYERS, PRESETS, floorLabel } from "@shared/constants";
-import { OFFSITE_CAPACITY } from "@shared/offsite";
+import { PRESETS, floorLabel } from "@shared/constants";
 import { useGame } from "../store";
-import { CloseIcon, LinkIcon } from "./icons";
+import { CloseIcon } from "./icons";
 import { PresetPortrait } from "./Portrait";
 
 function roleName(preset: string): string {
@@ -13,8 +12,6 @@ export function RosterPanel() {
   const view = useGame((state) => state.view);
   const selfId = useGame((state) => state.selfId);
   const close = useGame((state) => state.toggleRoster);
-  const openInvite = useGame((state) => state.toggleInvite);
-  const isOffsite = useGame((state) => state.isOffsite);
   if (!open || !view) return null;
 
   const players = [...view.players].sort((a, b) => {
@@ -35,11 +32,11 @@ export function RosterPanel() {
       <aside className="roster-panel" aria-label="People in the office">
         <header className="drawer-head">
           <div>
-            <span className="eyebrow">{isOffsite ? "THIS DOT HQ" : "EMPLOYEE DIRECTORY"}</span>
+            <span className="eyebrow">THIS DOT HQ</span>
             <h2>
               In the office
               <span className="drawer-count">
-                {online}/{isOffsite ? OFFSITE_CAPACITY : MAX_PLAYERS}
+                {online} online
               </span>
             </h2>
           </div>
@@ -70,27 +67,14 @@ export function RosterPanel() {
                     {isSelf && <span className="you-tag">YOU</span>}
                     {!player.connected && <span className="away-tag">AWAY</span>}
                   </div>
-                  <span className="roster-role">{isOffsite || player.appearance ? floorLabel(player.floor) : `${roleName(player.preset)} · ${floorLabel(player.floor)}`}</span>
+                  <span className="roster-role">{player.appearance ? floorLabel(player.floor) : `${roleName(player.preset)} · ${floorLabel(player.floor)}`}</span>
                 </div>
               </div>
             );
           })}
         </div>
 
-        <footer className="drawer-foot">
-          <p>{isOffsite ? "Share the room link with your team in Meet." : "Invite a teammate to explore and play office games."}</p>
-          <button
-            type="button"
-            className="secondary-button full"
-            onClick={() => {
-              close(false);
-              openInvite(true);
-            }}
-          >
-            <LinkIcon size={16} />
-            Invite a coworker
-          </button>
-        </footer>
+        <footer className="drawer-foot"><p>Everyone at this event shares the same office.</p></footer>
       </aside>
     </>
   );

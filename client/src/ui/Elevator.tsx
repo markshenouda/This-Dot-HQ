@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import { OFFICE_FLOOR_IDS, floorCode, floorLabel, type FloorId } from "@shared/constants";
 import { OFFICE_LEVELS } from "@shared/world";
-import { OFFSITE_FLOORS } from "@shared/offsite";
 import { useGame } from "../store";
 import { CloseIcon } from "./icons";
 
@@ -9,7 +8,6 @@ export function Elevator({ currentFloor }: { currentFloor: FloorId }) {
   const open = useGame((state) => state.elevatorOpen);
   const setOpen = useGame((state) => state.setElevatorOpen);
   const travel = useGame((state) => state.takeElevator);
-  const isOffsite = useGame((state) => state.isOffsite);
   const dialog = useRef<HTMLDialogElement>(null);
   const firstDestination = OFFICE_FLOOR_IDS.find((floor) => floor !== currentFloor);
 
@@ -41,7 +39,7 @@ export function Elevator({ currentFloor }: { currentFloor: FloorId }) {
       </header>
       <div className="elevator-destinations">
         {OFFICE_FLOOR_IDS.map((floor) => {
-          const level = (isOffsite ? OFFSITE_FLOORS : OFFICE_LEVELS)[floor];
+          const level = OFFICE_LEVELS[floor];
           const here = floor === currentFloor;
           return (
             <button

@@ -5,20 +5,17 @@ import { canAlignMonitor, CRT_HEIGHT, CRT_WIDTH, monitorLayoutWidth, subscribeMo
 import { net } from "../game/net";
 import { useGame } from "../store";
 import { ComputerDesktop } from "./ComputerDesktop";
-import { CloseIcon, LinkIcon, LogoutIcon, SparklesIcon, UsersIcon } from "./icons";
+import { CloseIcon, LogoutIcon, SparklesIcon, UsersIcon } from "./icons";
 
 function GameMenu({ onLeave }: { onLeave: () => void }) {
   const close = useGame((state) => state.setWorldPanel);
-  const isOffsite = useGame((state) => state.isOffsite);
   const touch = useGame((state) => state.touchMode);
   const toggleRoster = useGame((state) => state.toggleRoster);
-  const toggleInvite = useGame((state) => state.toggleInvite);
   const toggleEmoteWheel = useGame((state) => state.toggleEmoteWheel);
   const actions = [
     { name: "People", Icon: UsersIcon, action: () => toggleRoster(true) },
-    { name: "Invite a coworker", Icon: LinkIcon, action: () => toggleInvite(true) },
     { name: "Emotes", Icon: SparklesIcon, action: () => toggleEmoteWheel(true) },
-    { name: isOffsite ? "Leave offsite" : "Leave office", Icon: LogoutIcon, action: onLeave },
+    { name: "Leave office", Icon: LogoutIcon, action: onLeave },
   ];
 
   return (
