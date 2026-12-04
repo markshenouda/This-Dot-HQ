@@ -1,10 +1,9 @@
 import { useEffect, useRef } from "react";
 import { OfficeScene } from "./three/OfficeScene";
+import { useGame } from "../store";
 
 /**
- * Mounts the single persistent Three.js office. The lobby and the HUD both sit
- * above this, so clocking in transitions the camera instead of remounting the
- * renderer.
+ * Powers up the persistent office after the user starts the workstation.
  */
 export function OfficeCanvas() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -13,10 +12,25 @@ export function OfficeCanvas() {
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const scene = new OfficeScene(container);
+    let active = true;
+    let scene: OfficeScene;
+    try {
+      scene = new OfficeScene(container);
+    } catch (error) {
+      console.error("[office3d] failed to create the display", error);
+      useGame.setState({ bootPhase: "error", gameReady: false });
+      return;
+    }
     sceneRef.current = scene;
-    void scene.start();
+    void scene.start((bootProgress) => {
+      if (active) useGame.setState({ bootProgress });
+    }).catch((error: unknown) => {
+      if (!active) return;
+      console.error("[office3d] failed to start", error);
+      useGame.setState({ bootPhase: "error", gameReady: false });
+    });
     return () => {
+      active = false;
       sceneRef.current = null;
       scene.dispose();
     };

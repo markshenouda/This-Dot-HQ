@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { GROUND_FLOOR, floorLabel } from "@shared/constants";
+import { BASEMENT_FLOOR, GROUND_FLOOR, floorCode, floorLabel } from "@shared/constants";
 import { OFFICE_LEVELS } from "@shared/world";
 import { isSoloGame } from "@shared/soloGames";
 import { useGame } from "../store";
@@ -8,11 +8,10 @@ import { Elevator } from "./Elevator";
 import { EmoteWheel } from "./EmoteWheel";
 import { Joystick, TouchControls } from "./Joystick";
 import { LoadingOverlay } from "./LoadingOverlay";
-import { OffsitePanel } from "./OffsitePanel";
 import { RosterPanel } from "./RosterPanel";
 import { Toasts } from "./Toasts";
 import { WorldPanel } from "./WorldPanel";
-import { DoorIcon, MenuIcon, SparklesIcon } from "./icons";
+import { DoorIcon, MenuIcon } from "./icons";
 
 const SoloGameHud = lazy(() =>
   import("./solo/SoloGameHud").then((module) => ({
@@ -23,7 +22,6 @@ const SoloGameHud = lazy(() =>
 export function Hud() {
   const view = useGame((state) => state.view);
   const selfId = useGame((state) => state.selfId);
-  const offsite = useGame((state) => state.offsite);
   const prompt = useGame((state) => state.prompt);
   const touch = useGame((state) => state.touchMode);
   const emoteWheel = useGame((state) => state.emoteWheel);
@@ -41,6 +39,8 @@ export function Hud() {
 
   const self = view?.players.find((player) => player.id === selfId);
   const floor = self?.floor ?? GROUND_FLOOR;
+  const location = `${floorLabel(floor)} · ${OFFICE_LEVELS[floor].name}`;
+  const locationName = floor === GROUND_FLOOR ? "Reception" : OFFICE_LEVELS[floor].name;
   const modalOpen = Boolean(
     emoteWheel || rosterOpen || elevatorOpen || worldPanel || leaveOpen,
   );
@@ -106,36 +106,28 @@ export function Hud() {
   return (
     <div className={`hud${touch ? " is-touch" : ""}`}>
       {showHud && (
-        <div className="hud-top">
+        <>
           <section className="hud-status" aria-label="Player status">
-            <div className="floor-status" role="status">
-              {floorLabel(floor)} · {OFFICE_LEVELS[floor].name}
+            <div className="floor-status" role="status" aria-label={location}>
+              <span className="floor-code">{floor === BASEMENT_FLOOR ? floorCode(floor) : `${floorCode(floor)}F`}</span>{" "}
+              <span className="floor-name">{locationName}</span>
             </div>
           </section>
 
-          <div className="hud-right">
-            <button
-              type="button"
-              className="hud-chip hud-activity"
-              onClick={() => setWorldPanel("offsite")}
-            >
-              <SparklesIcon size={17} />
-              <span>Event games</span>
-              {offsite?.endsAt ? (
-                <i className="hud-live" aria-hidden="true" />
-              ) : null}
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              title="Game menu"
-              aria-label="Game menu"
-              onClick={() => setWorldPanel("menu")}
-            >
-              <MenuIcon size={18} />
-            </button>
+          <div className="hud-top" role="toolbar" aria-label="Office controls">
+            <div className="hud-right">
+              <button
+                type="button"
+                className="icon-button hud-menu"
+                aria-label="Game menu"
+                onClick={() => setWorldPanel("menu")}
+              >
+                <MenuIcon size={18} />
+                <span>Menu</span>
+              </button>
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       {promptVisible && (
@@ -158,7 +150,6 @@ export function Hud() {
       <RosterPanel />
       <Elevator currentFloor={floor} />
       <WorldPanel onLeave={() => setLeaveOpen(true)} />
-      <OffsitePanel />
       <EmoteWheel />
 
       {leaveOpen && (
@@ -174,10 +165,10 @@ export function Hud() {
             aria-label={"Leave the office"}
             onClick={(event) => event.stopPropagation()}
           >
+            <header className="confirm-header"><h2>Leave the office?</h2></header>
             <span className="confirm-icon">
               <DoorIcon size={26} />
             </span>
-            <h2>{"Leave the office?"}</h2>
             <div className="confirm-actions">
               <button
                 type="button"

@@ -24,7 +24,6 @@ import {
   type StationDef,
 } from "../../shared/world";
 import { BOARD_CAPACITY, BOARD_NOTE_LIMIT } from "../../shared/activities";
-import { OFFSITE_GAMES, type OffsiteCommand } from "../../shared/offsite";
 import { SOLO_GAMES, isSoloGame } from "../../shared/soloGames";
 import {
   ACTIVE_MS,
@@ -46,7 +45,6 @@ import type {
 } from "../../shared/protocol";
 import { OfficeState, PlayerState } from "./state";
 import { readAppearance } from "../../shared/avatar";
-import { Offsite } from "./rooms/Offsite";
 
 export interface Client {
   sessionId: string;
@@ -65,7 +63,7 @@ export interface EventTransport {
 }
 const PHONE_LINES = [
   "Pizza Friday Shuffleboard is ready in the break room.",
-  "The conference room is open for event games.",
+  "Try basketball or Desk Golf in the lounge on Floor 3.",
   "Try Find the Bug in the QA lab on Floor 2.",
 ];
 function cleanName(value: unknown): string {
@@ -101,7 +99,6 @@ function isEmote(value: unknown): value is EmoteId {
 /** The single event's authoritative gameplay and attendance state. */
 export class EventEngine {
   readonly state = new OfficeState();
-  readonly offsite = new Offsite();
   private sessions = new Map<string, string>();
   private presence = new Map<string, Presence>();
   private peak = 0;
@@ -111,14 +108,11 @@ export class EventEngine {
   private lastMove = new Map<string, { x: number; y: number; at: number }>();
   private chairApproaches = new Map<string, { x: number; y: number }>();
   private lastBoardAt = new Map<string, number>();
-  private lastOffsiteAward = 0;
 
   constructor(
     readonly capacity: number,
     private transport: EventTransport,
-  ) {
-    this.offsite.hostId = "event-admin";
-  }
+  ) {}
   private client(id: string): Client {
     return {
       sessionId: id,
@@ -173,7 +167,6 @@ export class EventEngine {
     );
     this.transport.send(id, "welcome", { selfId: id });
     this.transport.send(id, "snapshot", this.view());
-    this.transport.send(id, "offsite:state", this.offsite.viewFor(id));
     return true;
   }
   disconnect(id: string, leave = false) {
@@ -219,11 +212,9 @@ export class EventEngine {
         ? SOLO_GAMES[activity].title
         : activity === "basketball"
           ? "Basketball"
-          : activity === "offsite"
-            ? "Event games"
-            : activity === "computer"
-              ? "Computer"
-              : "Exploring";
+          : activity === "computer"
+            ? "Computer"
+            : "Exploring";
       if (payload?.input === true) presence.lastActiveAt = Date.now();
       return;
     }
@@ -248,58 +239,7 @@ export class EventEngine {
       case "board:write":
         this.writeBoard(client, payload);
         break;
-      case "offsite:command":
-        if (payload?.action === "sync")
-          client.send("offsite:state", this.offsite.viewFor(id));
-        else if (
-          payload &&
-          this.offsite.handle(id, payload, this.participants(), Date.now())
-        )
-          this.publishOffsite();
-        break;
     }
-  }
-  private participants() {
-    return [...this.state.players.entries()]
-      .filter(([, p]) => p.connected)
-      .map(([id, p]) => ({ id, name: p.name }));
-  }
-  adminCommand(command: OffsiteCommand): boolean {
-    if (!command || !["start", "advance"].includes(command.action))
-      return false;
-    if (command.action === "start" && this.participants().length < 2)
-      return false;
-    if (
-      !this.offsite.handle(
-        this.offsite.hostId,
-        command,
-        this.participants(),
-        Date.now(),
-      )
-    )
-      return false;
-    this.publishOffsite();
-    return true;
-  }
-  private publishOffsite() {
-    const host = this.offsite.viewFor(this.offsite.hostId);
-    if (host.game && host.results && this.lastOffsiteAward !== host.gameId) {
-      this.lastOffsiteAward = host.gameId;
-      const winners = host.results.scores.filter((s) => s.winner);
-      if (winners.length) {
-        if (this.state.dots.length >= 12) this.state.dots.shift();
-        this.state.dots.push({
-          title: OFFSITE_GAMES[host.game].name,
-          winner: winners
-            .map(({ team, members }) => `${team} (${members.join(", ")})`)
-            .join(" · "),
-          detail: winners[0].detail,
-        });
-      }
-    }
-    for (const [id, player] of this.state.players)
-      if (player.connected)
-        this.transport.send(id, "offsite:state", this.offsite.viewFor(id));
   }
   tick(now = Date.now()) {
     for (const [id, presence] of this.presence) {
@@ -322,11 +262,9 @@ export class EventEngine {
         }
         this.waterUntil.delete(id);
       }
-    if (this.offsite.tick(now)) this.publishOffsite();
   }
   get nextDeadline(): number | null {
     const deadlines = [
-      this.offsite.deadline,
       ...this.waterUntil.values(),
       ...[...this.presence.values()].map(
         (p) => p.disconnectAt || p.lastSeenAt + HEARTBEAT_TIMEOUT_MS,
@@ -370,7 +308,6 @@ export class EventEngine {
       reconnecting: players.filter((p) => p.status === "reconnecting").length,
       peak: this.peak,
       players,
-      game: this.offsite.viewFor(this.offsite.hostId),
       updatedAt: now,
     };
   }
@@ -382,8 +319,6 @@ export class EventEngine {
       sessions: this.sessions,
       presence: this.presence,
       peak: this.peak,
-      offsite: this.offsite.serialize(),
-      lastOffsiteAward: this.lastOffsiteAward,
       chairApproaches: this.chairApproaches,
       waterUntil: this.waterUntil,
       lastWaterAt: this.lastWaterAt,
@@ -398,8 +333,6 @@ export class EventEngine {
     this.sessions = saved.sessions;
     this.presence = saved.presence;
     this.peak = saved.peak;
-    this.offsite.restore(saved.offsite);
-    this.lastOffsiteAward = saved.lastOffsiteAward;
     this.chairApproaches = saved.chairApproaches;
     this.waterUntil = saved.waterUntil;
     this.lastWaterAt = saved.lastWaterAt;

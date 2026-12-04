@@ -8,12 +8,12 @@ import {
   nearestSeat,
   nearestStation,
   slideMove,
-  type StationDef,
 } from "@shared/world";
 import { BASKETBALL } from "@shared/basketball";
 import { DESK_GOLF, isSoloGame } from "@shared/soloGames";
 import {
   GROUND_FLOOR,
+  OFFICE_FLOOR_IDS,
   PLAYER_RADIUS,
   PLAYER_SPEED,
   type Direction,
@@ -37,8 +37,8 @@ import { STATION_ACTIVITIES } from "./activities";
 import { StationActivity } from "./activities/StationActivity";
 import { lookForPlayer } from "./avatarConfigs";
 import { buildOffice, type ComputerScreen, type OfficeBuild } from "./buildOffice";
-import { drawBoardNotes, loadOfficeMaterials, type OfficeMaterials } from "./officeAssets";
-import { loadRcCar } from "./rcCar";
+import { drawBoardNotes, type OfficeMaterials } from "./officeAssets";
+import { loadStartupAssets, STARTUP_STEPS, type StartupProgress } from "../startupAssets";
 
 const CAMERA = {
   minPitch: 0.46,
@@ -237,38 +237,45 @@ export class OfficeScene {
     this.container.appendChild(this.labelRenderer.domElement);
   }
 
-  async start(): Promise<void> {
-    try {
-      const [materials] = await Promise.all([loadOfficeMaterials(), loadRcCar()]);
-      if (this.disposed) return;
-      this.materials = materials;
-      this.showFloor(GROUND_FLOOR);
-      this.createDust();
-      this.bindBus();
-      this.updateBoard(net.latest?.board ?? []);
-      this.bindInput();
-      this.resize();
-
-      this.cameraTarget.copy(this.cameraTargetState.target);
-      this.cameraPosition.set(0.3, 10.6, 14.6);
-      this.camera.position.copy(this.cameraPosition);
-      this.camera.lookAt(this.cameraTarget);
-      this.cameraTargetState.position.copy(this.cameraPosition);
-      this.cameraTargetState.target.copy(this.cameraTarget);
-
-      this.running = true;
-      this.clock.start();
-      this.emitReady();
-      this.animate();
-
-    } catch (error) {
-      console.error("[office3d] failed to start", error);
-      bus.emit("toast", {
-        text: "The 3D office failed to load. Check the console and refresh.",
-        tone: "warn",
-      });
-      this.emitReady();
+  async start(onProgress: (progress: StartupProgress) => void): Promise<void> {
+    let completed = 0;
+    const complete = (label: string) => {
+      if (!this.disposed) onProgress({ completed: ++completed, total: STARTUP_STEPS, label });
+    };
+    onProgress({ completed, total: STARTUP_STEPS, label: "Loading office files…" });
+    this.materials = await loadStartupAssets(complete);
+    if (this.disposed) {
+      for (const texture of this.materials.allTextures) texture.dispose();
+      for (const material of this.materials.allMaterials) material.dispose();
+      return;
     }
+    for (const floor of OFFICE_FLOOR_IDS) {
+      this.offices.set(String(floor), buildOffice(this.materials, floor));
+      complete("Preparing the office floors…");
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      if (this.disposed) return;
+    }
+    this.showFloor(GROUND_FLOOR);
+    this.createDust();
+    this.bindBus();
+    this.updateBoard(net.latest?.board ?? []);
+    this.bindInput();
+    this.resize();
+
+    this.cameraTarget.copy(this.cameraTargetState.target);
+    this.cameraPosition.set(0.3, 10.6, 14.6);
+    this.camera.position.copy(this.cameraPosition);
+    this.camera.lookAt(this.cameraTarget);
+    this.cameraTargetState.position.copy(this.cameraPosition);
+    this.cameraTargetState.target.copy(this.cameraTarget);
+
+    await this.renderer.compileAsync(this.scene, this.camera);
+    if (this.disposed) return;
+    this.running = true;
+    this.clock.start();
+    this.animate();
+    complete("Your workstation is ready.");
+    this.emitReady();
   }
 
   dispose(): void {
@@ -348,7 +355,9 @@ export class OfficeScene {
   private emitReady(): void {
     if (this.ready) return;
     this.ready = true;
-    requestAnimationFrame(() => bus.emit("ready", undefined));
+    requestAnimationFrame(() => {
+      if (!this.disposed) bus.emit("ready", undefined);
+    });
   }
 
   private showFloor(floor: FloorId): void {
@@ -683,14 +692,13 @@ export class OfficeScene {
     const station = nearestStation(this.localX, this.localZ, this.floor);
     const seat = nearestSeat(this.localX, this.localZ, this.floor);
     const view = net.latest;
-    const waterGame = station?.station.id === "water" && useGame.getState().offsite?.round?.kind === "water";
     const stationChoice = station
       ? {
           id: station.station.id,
           kind: "station" as const,
-          label: waterGame ? "Play Water Cooler Majority" : this.stationLabel(station.station),
+          label: station.station.label,
           icon: station.station.icon,
-          network: !waterGame && station.station.network,
+          network: station.station.network,
           distance: station.distance,
         }
       : null;
@@ -710,11 +718,6 @@ export class OfficeScene {
       };
     }
     return target;
-  }
-
-  private stationLabel(station: StationDef): string {
-    if (station.id === "conference") return "Open event games";
-    return station.label;
   }
 
   private tryInteract = (): void => {
@@ -743,10 +746,6 @@ export class OfficeScene {
 
   private localInteraction(stationId: string): void {
     if (!this.local) return;
-    if (stationId === "conference" || (stationId === "water" && useGame.getState().offsite?.round?.kind === "water")) {
-      useGame.getState().setWorldPanel("offsite");
-      return;
-    }
     if (stationId === BASKETBALL.id || isSoloGame(stationId)) {
       this.keys.clear();
       this.dragging = false;
@@ -780,7 +779,7 @@ export class OfficeScene {
       return;
     }
     if (stationId === "reception") {
-      this.local.showBubble("Welcome! Find your coworkers in People, or visit the conference table for event games.", 6200);
+      this.local.showBubble("Welcome! Find your coworkers in People, or explore the office for walk-up activities.", 6200);
       return;
     }
     if (stationId === "michael-office") {

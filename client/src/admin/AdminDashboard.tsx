@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { EventStats } from "@shared/event";
 import { floorLabel } from "@shared/constants";
-import {
-  OFFSITE_GAMES,
-  OFFSITE_GAME_IDS,
-  type OffsiteCommand,
-} from "@shared/offsite";
 import "./admin.css";
 
 export default function AdminDashboard() {
@@ -91,32 +86,6 @@ export default function AdminDashboard() {
       setBusy(false);
     }
   };
-  const command = async (payload: OffsiteCommand) => {
-    setBusy(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/admin/command", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const result = await response.json();
-      if (response.status === 401) {
-        setAuthenticated(false);
-        setStats(null);
-        return;
-      }
-      if (!response.ok)
-        throw new Error(result.error ?? "Could not update the game.");
-      setStats(result);
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Could not update the game.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
 
   if (authenticated !== true || !stats)
     return (
@@ -127,7 +96,7 @@ export default function AdminDashboard() {
           </div>
           <span className="admin-eyebrow">THIS DOT HQ · EVENT DESK</span>
           <h1 id="admin-title">Your event, at a glance.</h1>
-          <p>Sign in to see who’s here and manage the team games.</p>
+          <p>Sign in to see who’s here and follow live attendance.</p>
           {authenticated === null ? (
             <p role="status">Connecting to the event…</p>
           ) : (
@@ -172,7 +141,6 @@ export default function AdminDashboard() {
             : player.status === filter)),
     )
     .sort((a, b) => a.name.localeCompare(b.name));
-  const activeGame = stats.game.endsAt > 0;
   const cards = [
     {
       label: "Online now",
@@ -212,7 +180,6 @@ export default function AdminDashboard() {
         <nav aria-label="Dashboard">
           <a href="#overview">Overview</a>
           <a href="#players">Players</a>
-          <a href="#games">Team games</a>
         </nav>
         <div className="admin-sidebar-foot">
           <a href="/" target="_blank" rel="noreferrer">
@@ -345,57 +312,6 @@ export default function AdminDashboard() {
               Updated {new Date(stats.updatedAt).toLocaleTimeString()}
             </span>
           </footer>
-        </section>
-        <section
-          className="admin-panel admin-games"
-          id="games"
-          aria-labelledby="games-title"
-        >
-          <div className="admin-panel-head">
-            <div>
-              <h2 id="games-title">Team games</h2>
-              <p>
-                {activeGame
-                  ? `${stats.game.game ? OFFSITE_GAMES[stats.game.game].name : "Game"} · ${stats.game.progress?.label ?? "In progress"}`
-                  : "Start a shared game when at least two players are online."}
-              </p>
-            </div>
-            {activeGame && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void command({
-                    action: "advance",
-                    stageId: stats.game.stageId,
-                  })
-                }
-              >
-                End stage early
-              </button>
-            )}
-          </div>
-          <div className="admin-game-grid">
-            {OFFSITE_GAME_IDS.map((game) => (
-              <article key={game}>
-                <h3>{OFFSITE_GAMES[game].name}</h3>
-                <p>{OFFSITE_GAMES[game].summary}</p>
-                <button
-                  type="button"
-                  disabled={busy || activeGame || stats.online < 2}
-                  onClick={() =>
-                    void command({
-                      action: "start",
-                      game,
-                      stageId: stats.game.stageId,
-                    })
-                  }
-                >
-                  Start {OFFSITE_GAMES[game].name}
-                </button>
-              </article>
-            ))}
-          </div>
         </section>
       </main>
     </div>

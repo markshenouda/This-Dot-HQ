@@ -8,12 +8,12 @@ import type {
 import type { FloorId } from "@shared/constants";
 import { BASKETBALL } from "@shared/basketball";
 import { isSoloGame, SOLO_GAMES, type SoloGameId } from "@shared/soloGames";
-import type { OffsiteView } from "@shared/offsite";
 import { bus } from "./game/bus";
 import type { BasketballRound } from "./game/three/BasketballGame";
 import type { GolfRound } from "./game/three/GolfGame";
 import type { StationRound } from "./game/three/activities/StationActivity";
 import { net } from "./game/net";
+import type { StartupProgress } from "./game/startupAssets";
 
 export interface ToastItem {
   id: string;
@@ -33,7 +33,6 @@ type WorldPanel =
   | "whiteboard"
   | "dots"
   | "computer"
-  | "offsite"
   | "menu"
   | "basketball"
   | SoloGameId;
@@ -43,7 +42,9 @@ interface GameState {
   connecting: boolean;
   error: string | null;
   gameReady: boolean;
-  offsite: OffsiteView | null;
+  bootPhase: "off" | "loading" | "ready" | "error";
+  bootProgress: StartupProgress;
+  bootAttempt: number;
   selfId: string | null;
   view: OfficeView | null;
   toasts: ToastItem[];
@@ -57,6 +58,7 @@ interface GameState {
   stationRound: StationRound | null;
   computerViewReady: boolean;
   touchMode: boolean;
+  powerOn: () => void;
   join: (options: JoinOptions) => Promise<void>;
   resume: () => Promise<void>;
   leave: () => Promise<void>;
@@ -106,8 +108,10 @@ export const useGame = create<GameState>((set, get) => ({
   connecting: false,
   error: null,
   gameReady: false,
+  bootPhase: "off",
+  bootProgress: { completed: 0, total: 0, label: "Starting the office system…" },
+  bootAttempt: 0,
 
-  offsite: null,
   selfId: null,
   view: null,
   toasts: [],
@@ -123,12 +127,24 @@ export const useGame = create<GameState>((set, get) => ({
   computerViewReady: false,
   touchMode: initialTouch,
 
+  powerOn: () => {
+    if (get().bootPhase === "loading" || get().bootPhase === "ready") return;
+    set((state) => ({
+      bootPhase: "loading",
+      bootProgress: { completed: 0, total: 0, label: "Starting the office system…" },
+      bootAttempt: state.bootAttempt + 1,
+      gameReady: false,
+    }));
+  },
+
   resume: async () => {
     if (get().connecting || get().screen === "game") return;
     set({ connecting: true });
     try {
-      if (await net.resume())
+      if (await net.resume()) {
+        get().powerOn();
         set({ screen: "game", selfId: net.selfId, error: null });
+      }
     } catch {
       /* A fresh join remains available when a saved session expired. */
     } finally {
@@ -139,7 +155,7 @@ export const useGame = create<GameState>((set, get) => ({
   join: async (options) => {
     if (get().connecting) return;
     resetSnapshotBuffer();
-    set({ connecting: true, error: null, offsite: null });
+    set({ connecting: true, error: null });
     try {
       await net.connect(options);
 
@@ -168,7 +184,6 @@ export const useGame = create<GameState>((set, get) => ({
       screen: "lobby",
       connecting: false,
 
-      offsite: null,
       selfId: null,
       view: null,
       toasts: [],
@@ -307,21 +322,6 @@ function scheduleSnapshot(view: OfficeView) {
 
 bus.on("snapshot", scheduleSnapshot);
 
-bus.on("offsite", (offsite) => {
-  const state = useGame.getState();
-  useGame.setState({ offsite });
-  if (
-    state.offsite &&
-    state.offsite.gameId !== offsite.gameId &&
-    offsite.game
-  ) {
-    state.toggleRoster(false);
-    state.toggleEmoteWheel(false);
-    state.setElevatorOpen(false);
-    state.setWorldPanel("offsite");
-  }
-});
-
 bus.on("welcome", (payload) => {
   useGame.setState({ selfId: payload.selfId });
 });
@@ -331,7 +331,7 @@ bus.on("toast", (payload) => {
 });
 
 bus.on("ready", () => {
-  useGame.setState({ gameReady: true });
+  useGame.setState({ gameReady: true, bootPhase: "ready" });
 });
 
 bus.on("left", ({ code }) => {
@@ -342,7 +342,6 @@ bus.on("left", ({ code }) => {
     view: null,
     selfId: null,
 
-    offsite: null,
     prompt: null,
     emoteWheel: false,
 

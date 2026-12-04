@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300" viewBox="0 0 900 300" fill="none">
+  <title>This Dot HQ</title>
+  <defs>
+    <filter id="raised" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="1" stdDeviation="1" flood-color="#17194e" flood-opacity=".8"/>
+    </filter>
+  </defs>
+  <rect x="5" y="5" width="890" height="290" rx="27" fill="#34358f" stroke="#24256a" stroke-width="2"/>
+  <rect x="20" y="20" width="860" height="260" rx="25" stroke="#fffef7" stroke-width="4" filter="url(#raised)"/>
+  <g fill="#fffef7" font-family="Arial, Helvetica, sans-serif" font-weight="700" letter-spacing="-3" filter="url(#raised)">
+    <text x="75" y="125" font-size="110">This</text>
+    <text x="75" y="249" font-size="110">Dot HQ</text>
+  </g>
+  <g filter="url(#raised)">
+    <rect x="641" y="44" width="215" height="215" rx="19" stroke="#fffef7" stroke-width="2.5"/>
+    <g transform="translate(653 59)" fill="#fffef7">
+      <circle cx="42" cy="29" r="12"/>
+      <path d="M31 45h22c10 0 17 8 17 19v39a6 6 0 0 1-12 0V69h-3v88a7 7 0 0 1-14 0v-53h-3v53a7 7 0 0 1-14 0V69h-3v34a6 6 0 0 1-12 0V64c0-11 8-19 22-19Z"/>
+      <rect x="-1" y="108" width="28" height="41" rx="1"/>
+      <path d="M7 108v-5a6 6 0 0 1 12 0v5" fill="none" stroke="#fffef7" stroke-width="3"/>
+      <circle cx="142" cy="62" r="12"/>
+      <path d="M142 79c-8-2-14 3-16 11l-8 29 28 5 8-27c3-8-2-16-12-18Z"/>
+      <path d="M141 123c9-1 15 4 15 12s-5 12-13 13l-35 2-13 38a8 8 0 0 1-16-6l16-47c2-5 6-8 12-8l34-4Z"/>
+      <path d="m140 90-22 25-27 8" fill="none" stroke="#34358f" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="m140 90-22 25-27 8" fill="none" stroke="#fffef7" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M163 91v65h-42m42 0v36m-42-36v36M64 134h52m-44 0v58" fill="none" stroke="#fffef7" stroke-width="4"/>
+    </g>
+  </g>
+</svg>

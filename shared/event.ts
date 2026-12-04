@@ -1,5 +1,4 @@
 import type { FloorId } from "./constants";
-import type { OffsiteView } from "./offsite";
 
 export const EVENT_NAME = "This Dot HQ";
 export const RECONNECT_MS = 20_000;
@@ -24,6 +23,5 @@ export interface EventStats {
   reconnecting: number;
   peak: number;
   players: AdminPlayer[];
-  game: OffsiteView;
   updatedAt: number;
 }

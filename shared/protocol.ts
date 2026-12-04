@@ -1,5 +1,4 @@
 import type { Direction, EmoteId, FloorId, PresetId } from "./constants";
-import type { OffsiteCommand, OffsiteView } from "./offsite";
 import type { AvatarAppearance } from "./avatar";
 
 export interface PlayerView {
@@ -110,7 +109,6 @@ export interface ClientMessages {
   "board:write": BoardNotePayload;
   computer: ComputerPayload;
   elevator: ElevatorPayload;
-  "offsite:command": OffsiteCommand;
 }
 
 /**
@@ -122,7 +120,6 @@ export interface ServerMessages {
   emote: EmoteEventPayload;
   correction: CorrectionPayload;
   fx: FxPayload;
-  "offsite:state": OffsiteView;
 }
 
 export type ClientMessageType = keyof ClientMessages;

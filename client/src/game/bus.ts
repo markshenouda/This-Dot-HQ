@@ -7,12 +7,10 @@ import type {
   WelcomePayload,
 } from "@shared/protocol";
 import type { EmoteId } from "@shared/constants";
-import type { OffsiteView } from "@shared/offsite";
 
 export interface GameBusEvents {
   welcome: WelcomePayload;
   snapshot: OfficeView;
-  offsite: OffsiteView;
   toast: ToastPayload;
   emote: EmoteEventPayload;
   fx: FxPayload;

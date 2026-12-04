@@ -1,0 +1,54 @@
+import { expect, test } from "@playwright/test";
+
+test("event games are unavailable while the office and attendance still work", async ({
+  page,
+  browser,
+}) => {
+  const admin = await browser.newPage();
+  const messageTypes: string[] = [];
+  page.on("websocket", (socket) => {
+    socket.on("framereceived", ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      messageTypes.push(message.type);
+    });
+  });
+  try {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Power", exact: true }).click();
+    await page.getByRole("textbox", { name: "Your name" }).fill("Office Explorer");
+    await page.getByRole("button", { name: "Join event" }).click();
+    await expect(page.locator(".scene-name.is-local")).toHaveText("Office Explorer");
+    const controls = page.getByRole("toolbar", { name: "Office controls" });
+    await expect(controls.getByRole("button")).toHaveCount(1);
+    await expect(controls.getByRole("button", { name: "Game menu" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Event games" })).toHaveCount(0);
+
+    await admin.goto("/admin");
+    await admin.getByLabel("Admin password").fill("DotHQ-Event-2026!");
+    await admin.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(admin.getByRole("heading", { name: "Event overview" })).toBeVisible();
+    await expect(admin.getByLabel("Online now", { exact: true })).toHaveText("1");
+    await expect(admin.getByRole("row").filter({ hasText: "Office Explorer" })).toBeVisible();
+    await expect(admin.getByRole("link", { name: "Team games" })).toHaveCount(0);
+    await expect(admin.getByRole("heading", { name: "Team games" })).toHaveCount(0);
+    await expect(admin.getByRole("button", { name: /^Start |End stage early/ })).toHaveCount(0);
+    const retiredCommand = await admin.request.post("/api/admin/command", {
+      data: { action: "start", game: "raid", stageId: 0 },
+    });
+    expect(retiredCommand.status()).toBe(404);
+    const stats = await (await admin.request.get("/api/admin/state")).json();
+    expect(stats).not.toHaveProperty("game");
+    await expect(page.getByRole("dialog", { name: "Event games" })).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.locator(".scene-name.is-local")).toHaveText("Office Explorer");
+    await expect(controls.getByRole("button")).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Event games" })).toHaveCount(0);
+    expect(messageTypes).toContain("snapshot");
+    expect(messageTypes).not.toContain("offsite:state");
+    await page.screenshot({ path: "test-results/event-games-removed.png" });
+  } finally {
+    await page.request.post("/api/leave");
+    await admin.close();
+  }
+});

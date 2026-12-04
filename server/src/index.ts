@@ -1,6 +1,5 @@
 import { EventEngine } from "./EventEngine";
 import type { JoinOptions } from "../../shared/protocol";
-import type { OffsiteCommand } from "../../shared/offsite";
 
 interface Env {
   ASSETS: Fetcher;
@@ -230,20 +229,6 @@ export class EventServer implements DurableObject {
           return json({ ok: true }, 200, {
             "Set-Cookie": setCookie(request, "event_admin", "", 0),
           });
-        }
-        if (pathname === "/api/admin/command" && request.method === "POST") {
-          const command = (await readBody(request)) as OffsiteCommand;
-          if (!this.engine.adminCommand(command))
-            return json(
-              {
-                error:
-                  "Could not start or advance. Starting needs at least two online players and an idle event game.",
-              },
-              409,
-            );
-          this.changed();
-          await this.checkpoint();
-          return json(this.engine.stats());
         }
         return json({ error: "Not found." }, 404);
       }

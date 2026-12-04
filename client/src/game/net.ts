@@ -1,4 +1,3 @@
-import type { OffsiteCommand } from "@shared/offsite";
 import type {
   ComputerPayload,
   ElevatorPayload,
@@ -100,8 +99,7 @@ class NetClient {
         } else if (type === "welcome") {
           this.selfId = payload.selfId;
           bus.emit("welcome", payload);
-        } else if (type === "offsite:state") bus.emit("offsite", payload);
-        else if (type === "toast") bus.emit("toast", payload);
+        } else if (type === "toast") bus.emit("toast", payload);
         else if (type === "emote") bus.emit("emote", payload);
         else if (type === "fx") bus.emit("fx", payload);
         else if (type === "correction") bus.emit("correction", payload);
@@ -163,9 +161,6 @@ class NetClient {
   }
   computer(payload: ComputerPayload) {
     this.send("computer", payload);
-  }
-  offsite(command: OffsiteCommand) {
-    this.send("offsite:command", command);
   }
   takeElevator(payload: ElevatorPayload) {
     this.send("elevator", payload);

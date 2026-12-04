@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { colorHex, HAIR_COLORS, HAIR_STYLES, OUTFIT_COLORS, SKIN_TONES, type AvatarAppearance } from "@shared/avatar";
 import { useGame } from "../store";
+import { SystemLogin } from "./SystemLogin";
 
 const AvatarPreview = lazy(() =>
   import("./AvatarPreview").then((module) => ({ default: module.AvatarPreview })),
@@ -53,9 +54,12 @@ export function Lobby() {
   const connecting = useGame((state) => state.connecting);
   const error = useGame((state) => state.error);
   const dismissError = useGame((state) => state.dismissError);
+  const bootPhase = useGame((state) => state.bootPhase);
+  const powerOn = useGame((state) => state.powerOn);
 
   const [appearance, setAppearance] = useState<AvatarAppearance | null>(null);
   const [editing, setEditing] = useState(false);
+  const [powerRequested, setPowerRequested] = useState(false);
   const [name, setName] = useState(() => localStorage.getItem("clockedIn.name") ?? "");
   const [localError, setLocalError] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -71,6 +75,21 @@ export function Lobby() {
   const openEditor = () => {
     setAppearance((avatar) => avatar ?? randomAvatar());
     setEditing(true);
+  };
+
+  useEffect(() => {
+    if (!powerRequested || bootPhase !== "ready") return;
+    setAppearance((avatar) => avatar ?? randomAvatar());
+    setEditing(true);
+    setPowerRequested(false);
+  }, [bootPhase, powerRequested]);
+
+  const start = () => {
+    if (bootPhase === "ready") openEditor();
+    else {
+      setPowerRequested(true);
+      powerOn();
+    }
   };
 
   const submit = async (event: FormEvent) => {
@@ -89,10 +108,13 @@ export function Lobby() {
   const joinLabel = "Join event";
 
   return (
-    <div className={`lobby${editing ? " is-avatar-editor" : ""}`}>
-      <div className="lobby-shade" aria-hidden="true" />
+    <div className={`lobby ${editing ? "is-avatar-editor" : "is-system-login"}`}>
+      {editing && <div className="lobby-shade" aria-hidden="true" />}
       {editing && appearance ? (
         <main className="avatar-setup">
+          <div className="retro-titlebar avatar-titlebar" aria-hidden="true">
+            This Dot HQ — New participant
+          </div>
           <section className="avatar-stage">
             <button className="secondary-button avatar-back" type="button" disabled={connecting} onClick={() => {
               setEditing(false);
@@ -143,13 +165,7 @@ export function Lobby() {
           </form>
         </main>
       ) : (
-        <main className="welcome-screen">
-          <h1>This Dot <span>HQ</span></h1>
-          <div className="welcome-actions">
-            <button className="primary-button welcome-join" type="button" onClick={openEditor}>Join</button>
-            <p className="welcome-note">One event. One office. Everyone together.</p>
-          </div>
-        </main>
+        <SystemLogin onPower={start} />
       )}
     </div>
   );

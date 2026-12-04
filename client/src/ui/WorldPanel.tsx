@@ -55,7 +55,7 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
     if (panel && dialog.current && !dialog.current.open) dialog.current.showModal();
   }, [panel]);
 
-  if (!panel || panel === "offsite" || panel === "basketball" || isSoloGame(panel)) return null;
+  if (!panel || panel === "basketball" || isSoloGame(panel)) return null;
   const whiteboard = panel === "whiteboard";
   const computer = panel === "computer";
   const titles = { whiteboard: "Office whiteboard", dots: "The Dots", computer: "Office computer", menu: "Game menu" };
@@ -114,7 +114,7 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
         <GameMenu onLeave={onLeave} />
       ) : (
         <ul className="world-panel-list" aria-label="Award winners">
-          {!view?.dots.length && <li>Game winners appear here after each offsite round.</li>}
+          {!view?.dots.length && <li>No awards have been announced.</li>}
           {view?.dots.map((award, index) => (
             <li key={`${award.title}-${index}`}>
               <strong>{award.title}</strong>

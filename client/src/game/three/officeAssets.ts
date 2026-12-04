@@ -433,14 +433,25 @@ export interface OfficeMaterials {
   allMaterials: THREE.Material[];
 }
 
-export async function loadOfficeMaterials(): Promise<OfficeMaterials> {
+export async function loadOfficeMaterials(onTextureLoaded?: () => void): Promise<OfficeMaterials> {
   const loader = new THREE.TextureLoader();
-  const [carpet, wood, wall, sky] = await Promise.all([
+  const textures = await Promise.allSettled([
     loadTexture(loader, "/assets/textures/carpet.webp", 10, 8),
     loadTexture(loader, "/assets/textures/wood.webp", 1, 1),
     loadTexture(loader, "/assets/textures/wall.webp", 2.5, 1.4),
     loadTexture(loader, "/assets/textures/sky.webp", 1, 1),
-  ]);
+  ].map((texture) => texture.then((loaded) => {
+    onTextureLoaded?.();
+    return loaded;
+  })));
+  const failed = textures.find((texture) => texture.status === "rejected");
+  if (failed) {
+    for (const texture of textures) {
+      if (texture.status === "fulfilled") texture.value.dispose();
+    }
+    throw failed.reason;
+  }
+  const [carpet, wood, wall, sky] = textures.map((texture) => (texture as PromiseFulfilledResult<THREE.Texture>).value);
 
   const lino = makeLinoTexture();
   lino.wrapS = THREE.RepeatWrapping;

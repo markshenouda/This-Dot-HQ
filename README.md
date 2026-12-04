@@ -9,7 +9,7 @@ The project has three parts in one repository:
 | Part | Location | Purpose |
 | --- | --- | --- |
 | Game client | `client/src/game`, `client/src/ui` | Three.js office, avatars, movement, interactions and game interfaces |
-| Admin dashboard | `client/src/admin` | Password login, live attendance, player list and hosted-game controls |
+| Admin dashboard | `client/src/admin` | Password login, live attendance and player list |
 | Event server | `server/src` | Cloudflare Worker + one fixed Durable Object for authoritative gameplay and event state |
 
 Shared world geometry, collisions, message types and game rules live in `shared`.
@@ -32,13 +32,20 @@ Vite proxies `/api` and `/health` to the local Worker. Wrangler runs the real
 Durable Objects runtime locally; there is no separate Node/Colyseus backend.
 Local event state is stored in the ignored `.wrangler` directory.
 
+The opening workstation screen starts with **Power**. It loads the office
+textures, 3D model, artwork and activity interfaces, prepares all four floors,
+and then opens avatar creation. Loading failures offer **Retry**. There are
+currently no audio assets. Refreshing an active session resumes the participant
+and prepares the office automatically.
+The activation-code field is currently input-only and does not control access.
+
 ## Admin access
 
 The fixed password is **`DotHQ-Event-2026!`**, defined only in
 `server/src/index.ts`. It is never included in the downloadable browser bundle.
 
 The server validates the password and issues a 12-hour HttpOnly, SameSite
-session cookie. Dashboard data and game-control endpoints require this
+session cookie. Dashboard data and sign-out endpoints require this
 session. Sign out revokes it on the server. Login attempts are rate limited.
 
 To override the fixed password on Cloudflare:
@@ -61,10 +68,6 @@ The dashboard updates every two seconds and shows:
 - **Peak online:** highest simultaneous attendance, persisted for this event.
 - A searchable player list with status, floor, activity and join time.
 
-The organizer can start the three existing team games and advance their stages
-from the dashboard. Participants cannot acquire organizer privileges by joining
-first or sending an admin command over the player WebSocket.
-
 ## Deploy to Cloudflare
 
 ```bash
@@ -85,40 +88,27 @@ second office. This is a configured ceiling, not a measured performance claim.
 Load-test against your expected simultaneous attendance before the event.
 
 All requests use one fixed event identifier. Durable state includes participant
-sessions, shared whiteboard notes, awards, peak attendance and hosted-game
-progress. It remains when the office becomes empty. Active state is checkpointed
+sessions, shared whiteboard notes, awards and peak attendance.
+It remains when the office becomes empty. Active state is checkpointed
 at most once per second for movement and immediately for important actions.
 
 WebSocket hibernation preserves connections while idle. The server restores
-saved state and socket attachments after waking, and uses alarms for round
-transitions, drinking timers, stale connections and reconnect deadlines. Event
+saved state and socket attachments after waking, and uses alarms for
+drinking timers, stale connections and reconnect deadlines. Event
 state can survive server restarts; clients retry interrupted connections.
 A refresh automatically resumes a participant during the reconnect window.
 Opening a second game tab in the same browser replaces the first connection
 instead of counting the same session twice. Different browsers/devices are
 separate participants; there is no account system.
 
-## Multiplayer games
+## Office activities
 
-The organizer starts these shared games from the dashboard:
-
-| Game | How it works |
-| --- | --- |
-| Dot Raid | Teams choose actions together across three timed waves. |
-| Prompt Telephone | One teammate describes a secret scene; the others rebuild it. |
-| Water Cooler Majority | Vote privately, then predict the office's most popular answer. |
-
-Games form teams of up to six. Participants can open **Event games** from the
-HUD or the conference table. New games open the game panel for connected
-players. Late arrivals can watch results and join the next round. Server-owned
-timers, stage IDs and scoring keep everyone on the same round.
-
-Walk-up activities remain available for individual rounds: shuffleboard, Cup
+Walk up to activity stations for individual rounds: shuffleboard, Cup
 Catch, Coffee Corner Pour-Off, Swag Box Sprint, Sticker Flick, Find the Bug,
 Office RC Grand Prix, Patch Panel, card match, basketball and Desk Golf.
-These activities are still individual simulations; they do not yet synchronize
-balls, cards, cars or scores between players. The three hosted games above are
-the shared multiplayer activities in this version.
+These activities are individual simulations; they do not synchronize
+balls, cards, cars or scores between players. The office, avatars and social
+interactions are shared.
 
 Swag Box Sprint opens at the Swag Store counter in first person. Fulfill ten
 orders by clicking supply boxes, return an item by clicking it on the desk,
@@ -155,7 +145,7 @@ npm run test:e2e
 
 Playwright covers joining, absence of rooms/invites/NPCs, shared avatars,
 emotes, elevators, seat ownership, walk-up activities, admin authentication,
-live counts, refresh recovery and all three hosted games controlled by admin.
+live counts, refresh recovery and removal of the hosted event-game feature.
 No unit test runner is used.
 
 Install Chromium once with `npx playwright install chromium`, or set

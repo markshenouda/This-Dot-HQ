@@ -17,14 +17,17 @@ const CARDS = [
   { name: "Dotterault", art: [800, 757, 174, 110], color: "#bca163" },
 ];
 const COUNT = 6;
-let photo: Promise<HTMLImageElement | null> | undefined;
-function loadArt() {
-  return photo ??= new Promise((resolve) => {
+let photo: Promise<HTMLImageElement> | undefined;
+export function loadCardArt(): Promise<HTMLImageElement> {
+  if (!photo) {
     const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => resolve(null);
     image.src = `${import.meta.env.BASE_URL}this-dot-card-art.jpg`;
-  });
+    photo = image.decode().then(() => image).catch((error: unknown) => {
+      photo = undefined;
+      throw error;
+    });
+  }
+  return photo;
 }
 
 export const cardMatch: BuildActivity = (station) => {
@@ -99,7 +102,7 @@ export const cardMatch: BuildActivity = (station) => {
     ctx.fillStyle = "#2a2824";
     ctx.fillText(card.name, 161, 269, 290);
   }
-  void loadArt().then((image) => {
+  void loadCardArt().then((image) => {
     if (!image || pad.parent !== station.group) return;
     textures.forEach((texture, index) => {
       const ctx = texture.image.getContext("2d");

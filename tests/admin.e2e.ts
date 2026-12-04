@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 async function join(page: Page, name: string) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Join", exact: true }).click();
+  await page.getByRole("button", { name: "Power", exact: true }).click();
   await page.getByRole("textbox", { name: "Your name" }).fill(name);
   await expect(page.getByRole("combobox", { name: "Room" })).toHaveCount(0);
   await page.getByRole("button", { name: "Join event" }).click();
@@ -18,13 +18,7 @@ test("admin password protects live attendance and refresh preserves one particip
   const second = await browser.newPage();
   try {
     expect((await page.request.get("/api/admin/state")).status()).toBe(401);
-    expect(
-      (
-        await page.request.post("/api/admin/command", {
-          data: { action: "advance", stageId: 0 },
-        })
-      ).status(),
-    ).toBe(401);
+    expect((await page.request.post("/api/admin/logout")).status()).toBe(401);
     await page.goto("/admin");
     await page.getByLabel("Admin password").fill("wrong-password");
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -44,9 +38,8 @@ test("admin password protects live attendance and refresh preserves one particip
     ).toBe(true);
     expect(
       (
-        await page.request.post("/api/admin/command", {
+        await page.request.post("/api/admin/logout", {
           headers: { Origin: "https://another-site.example" },
-          data: { action: "advance", stageId: 0 },
         })
       ).status(),
     ).toBe(403);

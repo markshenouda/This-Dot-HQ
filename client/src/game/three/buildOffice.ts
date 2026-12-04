@@ -16,7 +16,7 @@ const EVENT_LABELS: Record<string, string> = {
   "break-poster": "COFFEE CORNER",
   "michael-poster": "THIS DOT HQ",
   "manager-label": "DEMO ROOM",
-  "conference-label": "CONFERENCE · DOT RAID",
+  "conference-label": "CONFERENCE ROOM",
 };
 
 export interface ComputerScreen {
