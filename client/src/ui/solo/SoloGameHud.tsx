@@ -117,6 +117,7 @@ function ActivityHud({ id, touch }: { id: StationGameId; touch: boolean }) {
   const rcRace = id === "rc-race";
   const directions = catchControls ? CUP_DIRECTIONS : rcRace ? RC_DRIVE : DRIVE;
   const lives = round.lives;
+  const choose = (key: string) => { drive(key, true); drive(key, false); };
   return (
     <section className="hud basketball-hud activity-hud" data-activity={id} aria-labelledby="activity-title" ref={hud} tabIndex={-1}>
       <div className="basketball-top">
@@ -142,6 +143,11 @@ function ActivityHud({ id, touch }: { id: StationGameId; touch: boolean }) {
       {round.swag && <SwagTicket round={round.swag} touch={touch} />}
       {round.countdown && <div className="activity-countdown" aria-live="assertive">{round.countdown}</div>}
       <div className="basketball-actions">
+        {!round.finished && round.inspection && <div className="maintenance-game-controls" role="group" aria-label="QA devices"><div className="maintenance-control-row">{[1, 2, 3].map((unit) => <button type="button" key={unit} disabled={round.busy} onClick={() => choose(String(unit))}>Flag unit {unit}</button>)}</div></div>}
+        {!round.finished && round.repair && <div className="maintenance-game-controls" role="group" aria-label="Patch panel controls">
+          <div className="maintenance-control-row"><span>Source</span>{["A", "B", "C", "D"].map((letter, index) => <button type="button" key={letter} aria-label={`Source ${letter}`} aria-pressed={round.repair?.source === index} disabled={round.busy || round.repair?.connected.includes(index)} onClick={() => choose(String(index + 1))}>{letter}</button>)}</div>
+          <div className="maintenance-control-row"><span>Destination</span>{["A", "B", "C", "D"].map((letter, index) => <button type="button" key={letter} aria-label={`Destination ${letter}`} disabled={round.busy || round.repair?.source === -1 || round.repair?.connected.includes(index)} onClick={() => choose(letter.toLowerCase())}>{letter}</button>)}</div>
+        </div>}
         {round.feedback && <span className="basketball-feedback" role="status">{round.feedback}</span>}
         <div className="golf-controls">
           {round.power !== undefined && !round.finished && (

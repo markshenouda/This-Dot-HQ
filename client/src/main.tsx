@@ -5,7 +5,7 @@ import "@fontsource/inter/700.css";
 import "@fontsource/inter/800.css";
 import "@fontsource/special-elite/400.css";
 import "./styles.css";
-import "./ui/retro.css";
+import "./ui/gameTheme.css";
 import "./ui/startup.css";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";

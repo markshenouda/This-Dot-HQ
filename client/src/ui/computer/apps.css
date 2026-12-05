@@ -1,0 +1,162 @@
+/* Small, useful programs with the same tactile workstation chrome. */
+.branch-shortcuts { grid-auto-flow: column; grid-template-rows: repeat(4, 80px); gap: 4px 6px; }
+.branch-shortcut { height: 80px; font-size: 10px; }
+.branch-shortcut > span:last-child { white-space: nowrap; }
+.branch-launcher { max-height: min(620px, calc(100dvh - 85px)); overflow-y: auto; }
+.branch-launcher > button { padding-block: 7px; }
+.branch-open-apps button { flex: 0 0 auto; white-space: nowrap; }
+.branch-workspace[style] .branch-workstation { padding: 4px 8px; border: 1px solid #f4f0d833; background: #1b392dc9; }
+.branch-icon-paint { background: #e4bfd0; color: #70516e; }
+.branch-icon-photos { background: #bdcde3; color: #4c6280; }
+.branch-icon-radio { background: #e3c195; color: #7c5434; }
+.branch-icon-arcade { background: #c6bedb; color: #594772; }
+.branch-icon-plant { background: #c5d9ad; color: #4c6b3d; }
+.branch-icon-files { background: #e6d19d; color: #776036; }
+.os-app { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow-y: auto; background: var(--branch-paper); color: var(--branch-text); }
+.os-app button, .os-app select { min-height: 30px; padding: 5px 9px; border: 1px solid #a9b598; border-radius: 1px; color: var(--branch-text); background: #f1efdf; box-shadow: inset 1px 1px #fffff380; }
+.os-app button:hover:not(:disabled), .os-app button[aria-pressed="true"] { background: #d8e3c9; border-color: #809870; }
+.os-app button.os-primary { color: #fff8df; background: var(--branch-accent); border-color: #2b4b3b; }
+.os-app button.os-primary:hover:not(:disabled) { color: #fff8df; background: #456f5a; border-color: #2b4b3b; }
+.os-app input:not([type="range"]), .os-app select { width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid #b7c1a6; border-radius: 0; color: var(--branch-text); background: #fffdf5; }
+.os-app label { display: grid; gap: 5px; font-size: 10px; color: var(--branch-muted); }
+.os-app-heading { flex: none; padding: 15px 18px 11px; }
+.os-app-heading > span { font-size: 8px; letter-spacing: .15em; color: var(--branch-muted); }
+.os-app-heading h3 { margin: 4px 0 0; font: 25px/1.2 Georgia, serif; }
+.os-app-heading p { margin: 6px 0 0; font-size: 10px; color: var(--branch-muted); }
+.os-status { flex: none; margin: auto 0 0; padding: 8px 12px; border-top: 1px solid var(--branch-line); background: #eae9d9; color: var(--branch-muted); font-size: 10px; line-height: 1.5; }
+.os-toolbar { display: flex; flex: none; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--branch-line); background: #eae9d9; }
+.os-toolbar input { flex: 1; }
+.os-toolbar button { flex: none; font-size: 10px; }
+.os-toolbar strong { white-space: nowrap; margin-right: 8px; }
+/* Pixel painting */
+.paint-workbench { display: grid; flex: 1; min-height: 0; grid-template-columns: 115px minmax(0, 1fr); }
+.paint-workbench aside { display: grid; align-content: start; gap: 8px; padding: 10px; overflow-y: auto; border-right: 1px solid var(--branch-line); background: #eeedde; }
+.paint-workbench aside > button { font-size: 10px; }
+.paint-tools { display: grid; gap: 3px; }
+.paint-tools button { text-transform: capitalize; font-size: 10px; }
+.paint-palette { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; }
+.paint-palette button { aspect-ratio: 1; min-height: 0; padding: 0; border: 1px solid #6e8064; }
+.paint-palette button[aria-pressed="true"] { outline: 2px solid #aa7536; outline-offset: 1px; }
+.paint-canvas-wrap { display: flex; align-items: center; justify-content: center; min-height: 0; padding: 12px; overflow: hidden; background: repeating-conic-gradient(#e3e3d4 0% 25%, #ecebdc 0% 50%) 0 0 / 16px 16px; }
+.paint-canvas-wrap canvas { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; aspect-ratio: 1; border: 1px solid #7a8c6c; box-shadow: 3px 4px #4d654628; image-rendering: pixelated; cursor: crosshair; touch-action: none; }
+/* File cabinet */
+.cabinet-folders { display: flex; flex: none; gap: 4px; padding: 9px 10px; border-bottom: 1px solid var(--branch-line); }
+.cabinet-folders button { font-size: 10px; }
+.cabinet-body { flex: 1; min-height: 0; display: flex; overflow-y: auto; }
+.cabinet-files { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); align-content: start; gap: 8px; padding: 12px; margin: 0; list-style: none; min-width: 0; }
+.cabinet-files li { min-width: 0; }
+.cabinet-files li > button { width: 100%; }
+.cabinet-files button { display: grid; justify-items: center; align-content: start; gap: 5px; padding: 9px; min-width: 0; background: #f6f3e6; }
+.cabinet-files img { width: 66px; height: 66px; object-fit: contain; image-rendering: pixelated; }
+.cabinet-files strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+.cabinet-files small { color: var(--branch-muted); font-size: 8px; text-transform: uppercase; }
+.cabinet-note-icon { height: 66px; color: #bd9850; font: 55px/1 Georgia, serif; }
+.cabinet-empty { grid-column: 1 / -1; padding: 25px 8px; font-size: 11px; color: var(--branch-muted); line-height: 1.7; }
+.cabinet-preview { flex: 0 0 43%; min-width: 0; padding: 13px; border-left: 1px solid var(--branch-line); background: #eeedde; overflow-y: auto; }
+.cabinet-preview h3 { margin: 0 0 10px; font: 17px Georgia, serif; overflow-wrap: anywhere; }
+.cabinet-preview > img { width: 100%; max-height: 220px; object-fit: contain; }
+.cabinet-preview > div:last-child { display: grid; gap: 6px; margin-top: 10px; }
+.cabinet-preview button { font-size: 10px; }
+.cabinet-note-preview { white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.6 "Courier New", monospace; }
+/* Original Web Audio radio */
+.radio-app { background: #ebe7d5; }
+.radio-deck { margin: 0 18px; padding: 13px; background: #cac5ac; border: 2px outset #e9e6cf; box-shadow: 3px 4px #40503d22; }
+.radio-display { padding: 10px 14px 6px; border: 2px inset #b3b7a0; background: #25392f; color: #d6dfb4; }
+.radio-display > span { float: right; font: 8px "Courier New", monospace; letter-spacing: .15em; color: #9dba82; }
+.radio-display > strong { font: 32px/1 "Courier New", monospace; }
+.radio-display strong small { margin-left: 5px; font-size: 10px; }
+.radio-display h4 { margin: 7px 0 3px; font: 17px Georgia, serif; }
+.radio-display p { margin: 0; font-size: 10px; color: #b6c29e; }
+.radio-display canvas { display: block; width: 100%; height: 42px; margin-top: 7px; }
+.radio-cassette { display: flex; align-items: center; justify-content: center; gap: 22px; margin: 10px auto 0; padding: 9px; max-width: 300px; border: 1px solid #8e977c; border-radius: 4px; color: #647157; background: #dedcc6; }
+.radio-cassette span { font: 8px "Courier New", monospace; letter-spacing: .08em; }
+.radio-cassette i { width: 22px; height: 22px; border: 4px dashed #8e997e; border-radius: 50%; }
+.is-playing .radio-cassette i { animation: radio-reel 3s linear infinite; }
+.radio-stations { display: grid; flex: none; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 12px 18px 9px; }
+.radio-stations button { display: grid; gap: 4px; text-align: left; font-size: 11px; }
+.radio-stations small { font: 9px "Courier New", monospace; color: var(--branch-muted); }
+.radio-controls { display: flex; flex: none; align-items: center; gap: 7px; padding: 0 18px 13px; }
+.radio-controls label { display: flex; flex: 1; align-items: center; gap: 5px; min-width: 0; }
+.radio-controls input { min-width: 20px; width: 100%; accent-color: var(--branch-accent); }
+.radio-controls output { min-width: 28px; font-size: 9px; }
+@keyframes radio-reel { to { transform: rotate(360deg); } }
+/* Avatar photo booth */
+.booth-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 165px; gap: 14px; padding: 0 18px 15px; }
+.booth-preview { min-height: 190px; min-width: 0; border: 9px solid #f7f1de; border-bottom-width: 18px; box-shadow: 2px 3px #4f654526; }
+.booth-preview > div { display: grid; grid-template-rows: minmax(0, 1fr) auto; width: 100%; height: 100%; }
+.app-root .booth-preview .avatar-preview { position: relative; inset: auto; width: 100%; height: 100%; min-height: 0; border: 0; background: transparent; }
+.app-root .booth-preview .avatar-preview-actions { position: static; display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; margin: 0; padding: 5px; background: #f7f1de; }
+.app-root .booth-preview .avatar-preview-actions button { min-height: 28px; padding: 4px 6px; border: 1px solid #a9b598; border-radius: 0; color: var(--branch-text); background: #e8e8d5; font-size: 9px; }
+.booth-controls { display: grid; align-content: start; gap: 11px; }
+.booth-controls > span { color: var(--branch-muted); font-size: 10px; }
+/* A patient little plant */
+.plant-app { align-items: center; background: radial-gradient(ellipse at 50% 30%, #e4e9d3, #f6f3e6 70%); }
+.plant-app .os-app-heading { text-align: center; }
+.desk-plant-art { flex: 1; min-height: 100px; width: min(100%, 280px); max-height: 255px; }
+.plant-controls { display: flex; flex: none; align-items: end; justify-content: center; flex-wrap: wrap; gap: 10px; padding: 6px 15px 16px; }
+.plant-controls > label { width: 155px; }
+.plant-pots { display: flex; gap: 4px; }
+.plant-pots button { border-bottom-width: 4px; text-transform: capitalize; font-size: 10px; }
+.plant-app .os-status { width: 100%; }
+/* Dot Arcade's first cartridge */
+.arcade-app { align-items: center; background: #e9e7d4; }
+.arcade-heading { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 15px; width: 100%; padding: 10px 18px; }
+.arcade-heading small { color: var(--branch-muted); font: 8px "Courier New", monospace; letter-spacing: .1em; }
+.arcade-heading h3 { margin: 2px 0 0; font: 24px Georgia, serif; }
+.arcade-heading > span { font-size: 10px; color: var(--branch-muted); }
+.arcade-heading strong { display: block; margin-top: 2px; color: var(--branch-accent); font: 21px "Courier New", monospace; }
+.arcade-board { position: relative; flex: 1; min-height: 80px; width: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.arcade-board canvas { display: block; width: auto; height: 100%; max-width: calc(100% - 24px); max-height: 288px; aspect-ratio: 1; object-fit: contain; border: 4px inset #c0c9a0; image-rendering: pixelated; }
+.arcade-overlay { position: absolute; inset: 0; display: grid; justify-items: center; align-content: center; gap: 12px; background: #d6dfb4a8; }
+.arcade-overlay strong { font: 17px Georgia, serif; color: #365238; text-align: center; }
+.arcade-controls { display: flex; flex: none; align-items: center; justify-content: center; flex-wrap: wrap; gap: 7px 12px; padding: 10px 12px; }
+.arcade-controls > span { font-size: 9px; color: var(--branch-muted); }
+.arcade-controls > button { font-size: 10px; }
+.arcade-dpad { display: flex; gap: 3px; }
+.arcade-dpad button { width: 33px; min-height: 30px; padding: 0; font-size: 17px; }
+.arcade-app .os-status { width: 100%; }
+@container workstation (max-width: 500px) {
+  .os-app-heading { padding: 12px; }
+  .os-app-heading h3 { font-size: 22px; }
+  .os-toolbar { flex-wrap: wrap; padding: 7px; }
+  .os-toolbar input { flex-basis: 100%; }
+  .paint-workbench { grid-template-columns: 88px minmax(0, 1fr); min-height: 160px; }
+  .paint-workbench aside { padding: 6px; gap: 6px; }
+  .paint-workbench aside > button { padding: 5px 3px; font-size: 9px; }
+  .paint-palette { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .paint-canvas-wrap { padding: 6px; }
+  .cabinet-folders { gap: 3px; padding: 7px; }
+  .cabinet-folders button { flex: 1; padding-inline: 4px; font-size: 9px; }
+  .cabinet-body { flex-direction: column; }
+  .cabinet-preview { flex-basis: auto; border-left: 0; border-top: 1px solid var(--branch-line); overflow: visible; }
+  .cabinet-preview > img { max-height: 180px; }
+  .booth-layout { grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 0 12px 12px; flex: none; }
+  .booth-preview { height: 230px; }
+  .booth-controls { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .booth-controls > label:first-child { grid-column: 1 / -1; }
+  .booth-controls > span { align-self: center; font-size: 9px; }
+  .radio-deck { margin-inline: 12px; padding: 9px; }
+  .radio-display { padding: 10px; }
+  .radio-stations { padding-inline: 12px; }
+  .radio-stations button { font-size: 10px; padding-inline: 6px; }
+  .radio-controls { padding-inline: 12px; flex-wrap: wrap; }
+  .radio-controls label { flex-basis: 100%; }
+  .plant-controls { gap: 8px; }
+  .plant-controls > label { width: 100%; }
+  .arcade-heading { padding-inline: 12px; }
+  .arcade-controls > span { width: 100%; text-align: center; }
+}
+@media (pointer: coarse) { .os-app button { min-height: 38px; } .paint-palette button { min-height: 18px; } .arcade-dpad button { width: 42px; min-height: 42px; } }
+@media (min-width: 700px) and (max-height: 450px) {
+  .arcade-app { display: grid; grid-template-columns: minmax(0, 1fr) 220px; grid-template-rows: auto minmax(0, 1fr) auto; align-items: stretch; }
+  .arcade-heading { grid-column: 2; grid-row: 1; gap: 8px; padding: 8px; }
+  .arcade-heading h3 { font-size: 20px; }
+  .arcade-board { grid-column: 1; grid-row: 1 / span 2; height: 100%; min-height: 160px; }
+  .arcade-board canvas { max-height: 200px; max-width: calc(100% - 16px); }
+  .arcade-controls { grid-column: 2; grid-row: 2; display: grid; align-content: center; justify-items: center; gap: 7px; padding: 6px; }
+  .arcade-controls > span { width: auto; }
+  .arcade-app .os-status { grid-column: 1 / -1; grid-row: 3; margin: 0; }
+  .arcade-overlay { background: transparent; }
+  .arcade-overlay strong { max-width: 180px; padding: 8px; background: #d6dfb4d9; }
+}
+@media (prefers-reduced-motion: reduce) { .is-playing .radio-cassette i { animation: none; } }

@@ -2,6 +2,7 @@ import { BASEMENT_FLOOR, GROUND_FLOOR, PLAYER_RADIUS, type FloorId } from "./con
 import { BASKETBALL } from "./basketball";
 import { ACTIVITY_MOUNTS, COFFEE_CORNER, DESK_GOLF, SOLO_GAME_IDS, SOLO_GAMES } from "./soloGames";
 import { CUP_CATCH } from "./cupCatch";
+import { SERVER_RACKS } from "./maintenance";
 
 /**
  * The 3D This Dot HQ floor plan, in meters.
@@ -232,8 +233,8 @@ const SALES_PROPS: PropDef[] = [
   { id: "waiting-chair-1", kind: "chair", x: -4.2, z: 6.4, rotation: Math.PI / 2, variant: "teal", solid: { w: 0.58, d: 0.58 } },
   { id: "waiting-chair-2", kind: "chair", x: -4.2, z: 7.3, rotation: Math.PI / 2, variant: "teal", solid: { w: 0.58, d: 0.58 } },
   { id: "reception-side-table", kind: "side-table", x: -5.5, z: 6.85, w: 1.0, d: 0.6, solid: { w: 1.0, d: 0.6 } },
-  { id: "reception-plant-l", kind: "plant", x: -6.2, z: 7.35, solid: { w: 0.46, d: 0.46 } },
-  { id: "reception-plant-r", kind: "plant", x: 10.27, z: 7.52, solid: { w: 0.46, d: 0.46 } },
+  { id: "reception-plant-l", kind: "plant", x: -6.2, z: 7.35, solid: false },
+  { id: "reception-plant-r", kind: "plant", x: 10.27, z: 7.52, solid: false },
 
   // ---- bullpen --------------------------------------------------------
   ...DESK_XS.flatMap((x, i) => [
@@ -252,7 +253,7 @@ const SALES_PROPS: PropDef[] = [
   { id: "bullpen-notices", kind: "noticeboard", x: -10.885, z: 1.88, y: 1.82, rotation: Math.PI / 2, w: 1.45, h: 0.82, solid: false },
   { id: "poster-bullpen", kind: "poster", x: -10.885, z: 3.45, y: 1.72, rotation: Math.PI / 2, w: 1.25, h: 0.8, solid: false },
   { id: "clock-north", kind: "clock", x: -4.6, z: -8.885, y: 2.25, w: 0.46, h: 0.46, solid: false },
-  { id: "bullpen-plant", kind: "plant", x: -10.2, z: 4.35, solid: { w: 0.46, d: 0.46 } },
+  { id: "bullpen-plant", kind: "plant", x: -10.2, z: 4.35, solid: false },
   { id: "bullpen-trash", kind: "trash", x: -1.25, z: 1.25, solid: false },
 
   // ---- water / coffee / build console --------------------------------
@@ -263,7 +264,7 @@ const SALES_PROPS: PropDef[] = [
   { id: "build-console", kind: "build-console", x: 10.05, z: 0, solid: { w: 1.0, d: 0.8 } },
   { id: "device-dock", kind: "device-dock", x: 10.0, z: -1.1, solid: { w: 0.7, d: 0.6 } },
   { id: "device-case", kind: "hardware-case", x: 9.3, z: -1.9, solid: { w: 0.55, d: 0.45 } },
-  { id: "build-console-plant", kind: "plant", x: 10.3, z: -2.75, solid: { w: 0.46, d: 0.46 } },
+  { id: "build-console-plant", kind: "plant", x: 10.3, z: -2.75, solid: false },
 
   // ---- break room -----------------------------------------------------
   { id: "break-counter", kind: "break-counter", x: 8.35, z: -8.28, w: 3.5, d: 0.65, solid: { w: 3.5, d: 0.65 } },
@@ -275,7 +276,7 @@ const SALES_PROPS: PropDef[] = [
   { id: "break-chair-3", kind: "chair", x: 6.91, z: -6.55, variant: "teal", solid: { w: 0.58, d: 0.58 } },
   { id: "break-chair-4", kind: "chair", x: 8.23, z: -6.55, variant: "teal", solid: { w: 0.58, d: 0.58 } },
   { id: "break-trash", kind: "trash", x: 10.2, z: -4.35, solid: false },
-  { id: "break-plant", kind: "plant-small", x: 6.75, z: -4.35, solid: { w: 0.34, d: 0.34 } },
+  { id: "break-plant", kind: "plant-small", x: 6.75, z: -4.35, solid: false },
   { id: "break-poster", kind: "poster", x: 6.29, z: -6.1, y: 1.72, rotation: Math.PI / 2, w: 1.05, h: 0.72, solid: false },
 ];
 
@@ -283,8 +284,9 @@ const BASE_STATIONS: StationDef[] = [
   { id: "reception-phone", label: "Answer the reception phone", shortLabel: "Reception phone", x: 3.05, z: 7.3, radius: 1.1, network: true, icon: "phone" },
   { id: "desk-phone", label: "Answer the desk phone", shortLabel: "Desk phone", x: -3.8, z: 4.42, radius: 1.1, network: true, icon: "phone" },
   { id: "whiteboard", label: "Write on the whiteboard", shortLabel: "Whiteboard", x: -9.62, z: -0.62, radius: 1.12, network: false, icon: "whiteboard" },
-  { id: "vending", label: "Grab a snack", shortLabel: "Vending machine", x: 9.47, z: -5.85, radius: 1.05, network: true, icon: "snack" },
-  { id: "microwave", label: "Heat up lunch", shortLabel: "Microwave", x: 7.42, z: -7.54, radius: 1.05, network: true, icon: "lunch" },
+  { id: "vending", label: "Use vending machine", shortLabel: "Vending machine", x: 9.47, z: -5.85, radius: 1.05, network: false, icon: "snack" },
+  { id: "fridge", label: "Open the fridge", shortLabel: "Fridge", x: 9.45, z: -7.08, radius: 0.95, network: false, icon: "lunch" },
+  { id: "microwave", label: "Use microwave", shortLabel: "Microwave", x: 7.42, z: -7.54, radius: 1.05, network: false, icon: "lunch" },
   {
     id: "water",
     label: "Drink water",
@@ -324,16 +326,6 @@ const BASE_STATIONS: StationDef[] = [
     radius: 1.35,
     network: false,
     icon: "talk",
-  },
-  {
-    id: "breakroom",
-    label: "Peek into the break room",
-    shortLabel: "Break room",
-    x: 7.8,
-    z: -3.0,
-    radius: 1.8,
-    network: false,
-    icon: "coffee",
   },
 ];
 
@@ -435,13 +427,13 @@ const OPERATIONS_PROPS: PropDef[] = [
   { id: "demo-bench", kind: "tech-bench", x: 8.5, z: 1.48, w: 2.8, d: 0.93, solid: { w: 2.8, d: 0.93 } },
   { id: "demo-label", kind: "placard", label: "DEMO DESK", x: 8.57, z: 1.61, y: 1.96, w: 1.6, variant: "post", solid: false },
   { id: "demo-devices", kind: "hardware-shelf", x: 10.47, z: 3.79, w: 1.66, d: 0.55, h: 1.05, rotation: -Math.PI / 2, solid: { w: 0.55, d: 1.66 } },
-  { id: "ops-elevator-plant", kind: "plant", x: 10.27, z: 7.52, solid: { w: 0.46, d: 0.46 } },
+  { id: "ops-elevator-plant", kind: "plant", x: 10.27, z: 7.52, solid: false },
 ];
 
 const OPERATIONS_STATIONS: StationDef[] = [
   { id: "whiteboard", label: "Write on the whiteboard", shortLabel: "Team whiteboard", x: -2.75, z: -7.95, radius: 1.2, network: false, icon: "whiteboard" },
   { id: "water", label: "Drink water", shortLabel: "Water cooler", x: 3.92, z: -2.12, radius: 1.45, network: true, icon: "water" },
-  { id: "qa-bench", label: "Inspect the QA devices", shortLabel: "QA lab", x: -8.03, z: -5.73, radius: 1.3, network: true, icon: "computer" },
+  { id: "find-bug", label: "Inspect QA devices", shortLabel: "QA lab", x: SOLO_GAMES["find-bug"].x, z: SOLO_GAMES["find-bug"].z, radius: 1.5, network: false, icon: "computer" },
   { id: "demo-desk", label: "Inspect the demo setup", shortLabel: "Demo desk", x: 8.5, z: 2.55, radius: 1.45, network: true, icon: "computer" },
 ];
 
@@ -453,7 +445,7 @@ const EXECUTIVE_PROPS: PropDef[] = [
   { id: "michael-coffee-table", kind: "coffee-table", x: -8.0, z: -7.25, w: 1.2, d: 0.55, solid: { w: 1.2, d: 0.55 } },
   { id: "michael-bookshelf", kind: "bookshelf", x: -10.35, z: -7.0, solid: { w: 0.5, d: 1.2 } },
   { id: "michael-filing", kind: "filing", x: -10.35, z: -4.5, solid: { w: 0.55, d: 0.5 } },
-  { id: "michael-plant", kind: "plant", x: -5.7, z: -8.15, solid: { w: 0.46, d: 0.46 } },
+  { id: "michael-plant", kind: "plant", x: -5.7, z: -8.15, solid: false },
   { id: "michael-lamp", kind: "lamp", x: -10.35, z: -3.35, solid: { w: 0.3, d: 0.3 } },
   { id: "michael-dot", kind: "dot", x: -8.54, z: -6.05, y: 0.79, solid: false },
   { id: "michael-mug", kind: "mug", x: -7.2, z: -6.1, y: 0.79, variant: "boss", solid: false },
@@ -469,7 +461,7 @@ const EXECUTIVE_PROPS: PropDef[] = [
   { id: "conf-chair-5", kind: "chair", x: 0, z: -6.45, variant: "green", solid: { w: 0.58, d: 0.58 } },
   { id: "conf-chair-6", kind: "chair", x: 1.25, z: -6.45, variant: "green", solid: { w: 0.58, d: 0.58 } },
   { id: "conf-tv", kind: "tv", x: 3.0, z: -7.85, w: 1.15, d: 0.4, solid: { w: 1.15, d: 0.4 } },
-  { id: "conf-plant", kind: "plant", x: -3.35, z: -7.85, solid: { w: 0.46, d: 0.46 } },
+  { id: "conf-plant", kind: "plant", x: -3.35, z: -7.85, solid: false },
   { id: "conf-whiteboard", kind: "whiteboard", x: 3.725, z: -5.9, y: 1.68, rotation: -Math.PI / 2, w: 2.1, h: 1.0, solid: false },
 
   { id: "manager-label", kind: "placard", label: "DEMO ROOM", x: -6.2, z: -2.82, y: 2.39, w: 1.7, solid: false },
@@ -480,7 +472,7 @@ const EXECUTIVE_PROPS: PropDef[] = [
   { id: "lounge-table", kind: "coffee-table", x: 7.98, z: -6.24, w: 1.72, d: 0.71, solid: { w: 1.72, d: 0.71 } },
   { id: "lounge-chair-l", kind: "chair", x: 6.2, z: -6.55, rotation: Math.PI / 2, variant: "teal", solid: { w: 0.58, d: 0.58 } },
   { id: "lounge-chair-r", kind: "chair", x: 9.76, z: -6.44, rotation: -Math.PI / 2, variant: "green", solid: { w: 0.58, d: 0.58 } },
-  { id: "lounge-plant", kind: "plant", x: 10.1, z: -8.18, solid: { w: 0.46, d: 0.46 } },
+  { id: "lounge-plant", kind: "plant", x: 10.1, z: -8.18, solid: false },
   { id: "lounge-floor-lamp", kind: "lamp", x: 5.91, z: -8.2, solid: { w: 0.33, d: 0.33 } },
   { id: BASKETBALL.id, kind: "basketball", x: BASKETBALL.x, z: BASKETBALL.z, solid: false },
   { id: "dots", kind: "trophy-case", x: -7.88, z: 0.52, w: 2.65, d: 0.52, solid: { w: 2.65, d: 0.52 } },
@@ -488,8 +480,8 @@ const EXECUTIVE_PROPS: PropDef[] = [
   { id: "lobby-lounge-sofa", kind: "sofa", x: -3.35, z: 3.15, w: 2.55, d: 0.89, solid: { w: 2.55, d: 0.89 } },
   { id: "lobby-lounge-rug", kind: "rug", x: -3.35, z: 4.24, w: 4.15, d: 3, variant: "conference", solid: false },
   { id: "lobby-lounge-table", kind: "coffee-table", x: -3.35, z: 4.94, w: 1.36, d: 0.7, solid: { w: 1.36, d: 0.7 } },
-  { id: "lobby-lounge-plant", kind: "plant", x: -5.18, z: 3.14, solid: { w: 0.46, d: 0.46 } },
-  { id: "executive-elevator-plant", kind: "plant", x: 10.27, z: 7.52, solid: { w: 0.46, d: 0.46 } },
+  { id: "lobby-lounge-plant", kind: "plant", x: -5.18, z: 3.14, solid: false },
+  { id: "executive-elevator-plant", kind: "plant", x: 10.27, z: 7.52, solid: false },
 
   // ---- south hall ------------------------------------------------------
   // The elevator lobby is the first thing visitors see. Give it a second
@@ -500,10 +492,10 @@ const EXECUTIVE_PROPS: PropDef[] = [
   { id: "exec-lobby-sofa", kind: "sofa", x: 1.0, z: 3.2, w: 2.25, d: 0.88, variant: "teal", solid: { w: 2.25, d: 0.88 } },
   { id: "exec-lobby-table", kind: "coffee-table", x: 1.0, z: 5.05, w: 1.35, d: 0.62, solid: { w: 1.35, d: 0.62 } },
   { id: "exec-lobby-lamp", kind: "lamp", x: 0.0, z: 4.9, solid: { w: 0.33, d: 0.33 } },
-  { id: "exec-lobby-plant", kind: "plant", x: 2.9, z: 4.9, solid: { w: 0.46, d: 0.46 } },
+  { id: "exec-lobby-plant", kind: "plant", x: 2.9, z: 4.9, solid: false },
   { id: "exec-hall-poster", kind: "poster", x: -10.885, z: 2.5, y: 1.78, rotation: Math.PI / 2, w: 1.25, h: 0.82, solid: false },
   { id: "exec-hall-side-table", kind: "side-table", x: -10.3, z: 4.6, w: 0.95, d: 0.55, solid: { w: 0.95, d: 0.55 } },
-  { id: "exec-hall-plant", kind: "plant", x: -10.2, z: 5.6, solid: { w: 0.46, d: 0.46 } },
+  { id: "exec-hall-plant", kind: "plant", x: -10.2, z: 5.6, solid: false },
 ];
 
 const BASEMENT_WALLS: WallRun[] = [
@@ -513,16 +505,16 @@ const BASEMENT_WALLS: WallRun[] = [
 ];
 
 const BASEMENT_PROPS: PropDef[] = [
-  ...[-6.52, -3.02].flatMap((z, row) => [-8.58, -6.76, -4.94, -3.12, -1.3, 0.52, 2.34].map((x, slot): PropDef => ({
-    id: `server-rack-${row}-${slot}`,
+  ...SERVER_RACKS.map(({ id, label, x, z }): PropDef => ({
+    id,
     kind: "server-rack",
     x,
     z,
     w: 1.02,
     d: 1.12,
     solid: { w: 1.02, d: 1.12 },
-    label: `${row === 0 ? "A" : "B"}${String(slot + 1).padStart(2, "0")}`,
-  }))),
+    label,
+  })),
   { id: "server-hall-sign", kind: "placard", label: "SERVER ROOM", x: -3.04, z: -0.39, y: 2.31, w: 2.25, solid: false },
   { id: "cooling-sign", kind: "placard", label: "COOLING & POWER", x: 8.15, z: -8.85, y: 2.34, w: 2.37, solid: false },
   { id: "cooling-north", kind: "cooling-unit", x: 9.33, z: -7.84, w: 1.45, d: 1.0, solid: { w: 1.45, d: 1.0 } },
@@ -546,7 +538,7 @@ const BASEMENT_PROPS: PropDef[] = [
   { id: "basement-spares-shelf", kind: "hardware-shelf", x: -10.35, z: 5.1, w: 2.2, d: 0.6, h: 1.9, rotation: Math.PI / 2, solid: { w: 0.6, d: 2.2 } },
   { id: "basement-spares-sign", kind: "placard", label: "SPARES", x: -2.4, z: 4.92, y: 1.92, w: 1.25, variant: "post", solid: false },
   { id: "basement-hall-poster", kind: "poster", x: -10.885, z: 3.6, y: 1.72, rotation: Math.PI / 2, w: 1.15, h: 0.76, solid: false },
-  { id: "basement-elevator-plant", kind: "plant-small", x: 9.55, z: 7.1, solid: { w: 0.34, d: 0.34 } },
+  { id: "basement-elevator-plant", kind: "plant-small", x: 9.55, z: 7.1, solid: false },
   { id: "basement-trash", kind: "trash", x: 0.9, z: 5.7, solid: false },
 ];
 
@@ -562,9 +554,9 @@ export interface OfficeLevel {
 const MANAGEMENT_STATIONS = new Set(["michael-office", "conference"]);
 
 function soloStations(floor: FloorId): StationDef[] {
-  return SOLO_GAME_IDS.filter((id) => SOLO_GAMES[id].floor === floor).map((id) => {
+  return SOLO_GAME_IDS.filter((id) => SOLO_GAMES[id].floor === floor && id !== "find-bug").map((id) => {
     const { title, x, z } = SOLO_GAMES[id];
-    return { id, label: `Play ${title}`, shortLabel: title, x, z, radius: 1.8, network: false, icon: "game" };
+    return { id, label: id === "patch-panel" ? "Use patch panel" : `Play ${title}`, shortLabel: title, x, z, radius: 1.8, network: false, icon: "game" };
   });
 }
 
@@ -606,7 +598,8 @@ export const OFFICE_LEVELS: Record<FloorId, OfficeLevel> = {
     walls: BASEMENT_WALLS,
     props: [...BASEMENT_PROPS, ...ELEVATOR_PROPS, ...soloProps(0)],
     stations: [
-      { id: "server-console", label: "View server status", shortLabel: "Server console", x: 5.55, z: 3.65, radius: 1.23, network: true, icon: "computer" },
+      { id: "server-console", label: "Run server diagnostics", shortLabel: "Server console", x: 5.55, z: 3.65, radius: 1.23, network: false, icon: "computer" },
+      ...SERVER_RACKS.map((rack): StationDef => ({ id: rack.id, label: `Inspect rack ${rack.label}`, shortLabel: `Rack ${rack.label}`, x: rack.x, z: rack.approachZ, radius: 0.9, network: false, icon: "computer" })),
       ELEVATOR_STATION, ...soloStations(0),
     ],
   },

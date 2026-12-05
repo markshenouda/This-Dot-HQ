@@ -2,10 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 
 async function join(page: Page, name: string) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Power", exact: true }).click();
+  await page.getByRole("button", { name: "Enter office", exact: true }).click();
   await page.getByRole("textbox", { name: "Your name" }).fill(name);
   await expect(page.getByRole("combobox", { name: "Room" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Join event" }).click();
+  await page.getByRole("button", { name: "Enter the office" }).click();
   await expect(page.locator(".scene-name.is-local")).toHaveText(name);
 }
 

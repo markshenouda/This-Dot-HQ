@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { BOARD_NOTE_LIMIT } from "@shared/activities";
 import { isSoloGame } from "@shared/soloGames";
+import { isKitchenStation } from "@shared/food";
 import { canAlignMonitor, CRT_HEIGHT, CRT_WIDTH, monitorLayoutWidth, subscribeMonitorViewport } from "../game/computerView";
 import { net } from "../game/net";
 import { useGame } from "../store";
 import { ComputerDesktop } from "./ComputerDesktop";
+import { KitchenPanel } from "./KitchenPanel";
+import { ServerPanel } from "./ServerPanel";
 import { CloseIcon, LogoutIcon, SparklesIcon, UsersIcon } from "./icons";
 
 function GameMenu({ onLeave }: { onLeave: () => void }) {
@@ -13,17 +16,17 @@ function GameMenu({ onLeave }: { onLeave: () => void }) {
   const toggleRoster = useGame((state) => state.toggleRoster);
   const toggleEmoteWheel = useGame((state) => state.toggleEmoteWheel);
   const actions = [
-    { name: "People", Icon: UsersIcon, action: () => toggleRoster(true) },
-    { name: "Emotes", Icon: SparklesIcon, action: () => toggleEmoteWheel(true) },
-    { name: "Leave office", Icon: LogoutIcon, action: onLeave },
+    { name: "People", detail: "Find your coworkers.", Icon: UsersIcon, action: () => toggleRoster(true) },
+    { name: "Emotes", detail: "Send a little hello.", Icon: SparklesIcon, action: () => toggleEmoteWheel(true) },
   ];
 
   return (
     <>
       <div className="game-menu-actions">
-        {actions.map(({ name, Icon, action }) => (
-          <button type="button" className="secondary-button" key={name} onClick={() => { close(null); action(); }}>
-            <Icon size={17} /> {name}
+        {actions.map(({ name, detail, Icon, action }) => (
+          <button type="button" className="secondary-button" aria-label={name} key={name} onClick={() => { close(null); action(); }}>
+            <span className="game-menu-icon"><Icon size={20} /></span>
+            <span><strong>{name}</strong><small>{detail}</small></span>
           </button>
         ))}
       </div>
@@ -31,12 +34,18 @@ function GameMenu({ onLeave }: { onLeave: () => void }) {
         <details className="game-menu-controls">
           <summary>Controls</summary>
           <dl>
-            <dt><kbd>WASD</kbd></dt><dd>Move</dd>
-            <dt><kbd>E</kbd></dt><dd>Interact</dd>
-            <dt><kbd>Q</kbd></dt><dd>Emotes</dd>
+            <dt>Move</dt><dd><kbd>WASD</kbd></dd>
+            <dt>Interact</dt><dd><kbd>E</kbd></dd>
+            <dt>Emotes</dt><dd><kbd>Q</kbd></dd>
           </dl>
         </details>
       )}
+      <footer className="game-menu-footer">
+        <span>Make yourself at home.</span>
+        <button type="button" className="text-button" onClick={() => { close(null); onLeave(); }}>
+          Leave office <LogoutIcon size={16} />
+        </button>
+      </footer>
     </>
   );
 }
@@ -58,7 +67,8 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
   if (!panel || panel === "basketball" || isSoloGame(panel)) return null;
   const whiteboard = panel === "whiteboard";
   const computer = panel === "computer";
-  const titles = { whiteboard: "Office whiteboard", dots: "The Dots", computer: "Office computer", menu: "Game menu" };
+  const kitchen = isKitchenStation(panel);
+  const titles = { whiteboard: "Office whiteboard", dots: "The Dots", computer: "Office computer", menu: "Take a breather.", vending: "Vending machine", fridge: "Break-room fridge", microwave: "Microwave", "server-console": "Server diagnostics", "rack-inspection": "Rack inspection" };
   const aligned = computer && fitsMonitor;
   const ready = !computer || cameraReady;
   const player = computer ? view?.players.find((entry) => entry.id === selfId) : undefined;
@@ -73,11 +83,11 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
   return (
     <dialog
       ref={dialog}
-      className={`elevator-panel world-panel${computer ? " computer-monitor" : ""}${aligned ? " is-aligned" : ""}`}
+      className={`elevator-panel world-panel${computer ? " computer-monitor" : ""}${aligned ? " is-aligned" : ""}${kitchen ? " kitchen-panel" : ""}`}
       style={aligned ? { width: monitorLayoutWidth, aspectRatio: CRT_WIDTH / CRT_HEIGHT } : undefined}
       aria-busy={!ready || undefined}
-      aria-label={computer ? "Office computer" : undefined}
-      aria-labelledby={computer ? undefined : "world-panel-title"}
+      aria-label={computer ? "Office computer" : panel === "menu" ? "Game menu" : undefined}
+      aria-labelledby={computer || panel === "menu" ? undefined : "world-panel-title"}
       onCancel={(event) => {
         event.preventDefault();
         close(null);
@@ -85,13 +95,17 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
     >
       {!computer && (
         <header className="elevator-header">
-          <h2 id="world-panel-title">{titles[panel]}</h2>
+          <div><span className="eyebrow">This Dot HQ</span><h2 id="world-panel-title">{titles[panel]}</h2></div>
           <button type="button" className="icon-button ghost" aria-label="Close panel" onClick={() => close(null)}>
             <CloseIcon size={18} />
           </button>
         </header>
       )}
-      {computer ? (
+      {panel === "server-console" || panel === "rack-inspection" ? (
+        <ServerPanel inspect={panel === "rack-inspection"} />
+      ) : kitchen ? (
+        <KitchenPanel station={panel} close={() => close(null)} />
+      ) : computer ? (
         view && player && <ComputerDesktop player={player} close={() => close(null)} />
       ) : whiteboard ? (
         <>

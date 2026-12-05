@@ -14,9 +14,9 @@ test("event games are unavailable while the office and attendance still work", a
   });
   try {
     await page.goto("/");
-    await page.getByRole("button", { name: "Power", exact: true }).click();
+    await page.getByRole("button", { name: "Enter office", exact: true }).click();
     await page.getByRole("textbox", { name: "Your name" }).fill("Office Explorer");
-    await page.getByRole("button", { name: "Join event" }).click();
+    await page.getByRole("button", { name: "Enter the office" }).click();
     await expect(page.locator(".scene-name.is-local")).toHaveText("Office Explorer");
     const controls = page.getByRole("toolbar", { name: "Office controls" });
     await expect(controls.getByRole("button")).toHaveCount(1);

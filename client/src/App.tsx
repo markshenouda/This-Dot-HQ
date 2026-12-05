@@ -67,7 +67,7 @@ export function App() {
         </SceneBoundary>
       )}
       {screen === "lobby" ? <Lobby /> : bootPhase === "ready" ? <Hud /> : (
-        <div className="lobby is-system-login"><SystemLogin onPower={powerOn} /></div>
+        <div className="lobby is-office-entry"><SystemLogin onPower={powerOn} /></div>
       )}
     </div>
   );

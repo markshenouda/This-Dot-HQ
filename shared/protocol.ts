@@ -1,5 +1,7 @@
 import type { Direction, EmoteId, FloorId, PresetId } from "./constants";
 import type { AvatarAppearance } from "./avatar";
+import type { FoodItem, FoodPayload, KitchenState } from "./food";
+import type { MaintenancePayload, MaintenanceState, PlayerMaintenance } from "./maintenance";
 
 export interface PlayerView {
   id: string;
@@ -14,13 +16,19 @@ export interface PlayerView {
   seatId: string;
   usingComputer: boolean;
   drinking: boolean;
+  food: FoodItem | null;
+  eatingUntil: number;
+  maintenance: PlayerMaintenance;
   connected: boolean;
 }
 
 export interface OfficeView {
+  serverTime: number;
   players: PlayerView[];
   board: BoardNote[];
   dots: DotAward[];
+  kitchen: KitchenState;
+  maintenance: MaintenanceState;
 }
 
 export interface BoardNote {
@@ -108,6 +116,8 @@ export interface ClientMessages {
   interact: InteractPayload;
   "board:write": BoardNotePayload;
   computer: ComputerPayload;
+  food: FoodPayload;
+  maintenance: MaintenancePayload;
   elevator: ElevatorPayload;
 }
 

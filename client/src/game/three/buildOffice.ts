@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { BASEMENT_FLOOR, floorCode, type FloorId } from "@shared/constants";
+import { BASEMENT_FLOOR, GROUND_FLOOR, floorCode, type FloorId } from "@shared/constants";
 import { ELEVATOR, OFFICE_LEVELS, wallSegments, type FloorDef, type PropDef, type WallRun } from "@shared/world";
 import { SWAG_ITEMS, type SwagItemId } from "@shared/activities";
 import { BASKETBALL } from "@shared/basketball";
@@ -10,6 +10,9 @@ import { COFFEE_CORNER, DESK_GOLF, SOLO_GAMES } from "@shared/soloGames";
 import { CRT_HEIGHT, CRT_WIDTH } from "../computerView";
 import type { OfficeMaterials } from "./officeAssets";
 import { buildRcCar, RC_PLAYER_PAINT } from "./rcCar";
+import { KitchenScene } from "./KitchenScene";
+import { MaintenanceScene } from "./MaintenanceScene";
+import { rackById } from "@shared/maintenance";
 
 const EVENT_LABELS: Record<string, string> = {
   "poster-bullpen": "PROJECT DESKS",
@@ -31,6 +34,10 @@ export interface OfficeBuild {
   occluders: THREE.Mesh[];
   computerScreens: ReadonlyMap<string, ComputerScreen>;
   elevatorDoor: THREE.Mesh | null;
+  kitchen: KitchenScene | null;
+  /** Kept whole so the fridge close-up can hide the label, frame and posts together. */
+  shuffleboardSign: THREE.Group | null;
+  maintenance: MaintenanceScene;
   /** Placard label faces, faded when they cover the local player. */
   placards: ReadonlyArray<THREE.Mesh | THREE.Sprite>;
 }
@@ -651,13 +658,6 @@ function buildBreakCounter(group: THREE.Group, prop: PropDef, mats: OfficeMateri
     box(g, 0.004, 0.437, 0.003, mats.wallWarm, -w / 2 + (i + 0.5) * w / 15, 1.14, -d / 2 + 0.037, false);
   }
   box(g, w, 0.007, 0.004, mats.wallWarm, 0, 1.13, -d / 2 + 0.037, false);
-  rounded(g, 0.59, 0.314, 0.352, 0.026, mats.darkMetal, -0.93, 1.079, -0.054);
-  rounded(g, 0.42, 0.226, 0.024, 0.013, mats.black, -0.984, 1.079, 0.128);
-  box(g, 0.025, 0.143, 0.035, mats.metal, -0.81, 1.077, 0.147);
-  box(g, 0.075, 0.021, 0.011, mats.screen, -0.715, 1.167, 0.127, false);
-  for (let i = 0; i < 6; i += 1) {
-    box(g, 0.021, 0.018, 0.009, mats.paper, -0.733 + (i % 2) * 0.034, 1.128 - Math.floor(i / 2) * 0.032, 0.128, false);
-  }
   buildCoffeeMaker(g, mats, 0.87, 0.92, -0.058);
   buildCup(g, mats, 1.27, 0.92, 0.07, mats.red);
   rounded(g, 0.55, 0.022, 0.36, 0.01, mats.metal, 0.05, 0.925, 0.007);
@@ -1304,6 +1304,9 @@ function buildServerRack(group: THREE.Group, prop: PropDef, mats: OfficeMaterial
   const w = prop.w ?? 1.02;
   const d = prop.d ?? 1.12;
   const front = d / 2;
+  const status = rackById(prop.id) ? mats.serverLed.clone() : null;
+  if (status) status.userData.rackId = prop.id;
+  if (status) box(rack, w - 0.18, 0.025, 0.012, status, 0, 2.025, front + 0.007, false);
   box(rack, w, 2.22, d - 0.12, mats.darkMetal, 0, 1.11, -0.06);
   box(rack, w - 0.13, 1.86, 0.035, mats.black, 0, 1.11, front - 0.095);
   for (const side of [-1, 1]) {
@@ -1319,8 +1322,8 @@ function buildServerRack(group: THREE.Group, prop: PropDef, mats: OfficeMaterial
       box(rack, 0.41, 0.014, 0.008, mats.black, -0.078, y + slit, front - 0.018, false);
     }
     box(rack, 0.06, 0.043, 0.018, mats.black, 0.257, y + 0.017, front - 0.013, false);
-    box(rack, 0.022, 0.016, 0.012, slot % 4 === 2 ? mats.amberLed : mats.serverLed, 0.24, y + 0.017, front, false);
-    box(rack, 0.014, 0.012, 0.01, mats.serverLed, 0.278, y + 0.017, front, false);
+    box(rack, 0.022, 0.016, 0.012, status ?? (slot % 4 === 2 ? mats.amberLed : mats.serverLed), 0.24, y + 0.017, front, false);
+    box(rack, 0.014, 0.012, 0.01, status ?? mats.serverLed, 0.278, y + 0.017, front, false);
   }
 }
 
@@ -1885,7 +1888,9 @@ export function buildOffice(mats: OfficeMaterials, floor: FloorId): OfficeBuild 
   const computerScreens = new Map<string, ComputerScreen>();
   const placards: Array<THREE.Mesh | THREE.Sprite> = [];
   let elevatorDoor: THREE.Mesh | null = null;
+  let shuffleboardSign: THREE.Group | null = null;
   const level = OFFICE_LEVELS[floor];
+  const kitchen = floor === GROUND_FLOOR ? new KitchenScene(level.props, mats) : null;
   const basement = floor === BASEMENT_FLOOR;
 
   buildGround(group);
@@ -1895,7 +1900,12 @@ export function buildOffice(mats: OfficeMaterials, floor: FloorId): OfficeBuild 
   for (const entry of level.props) {
     const label = EVENT_LABELS[entry.id];
     const prop = label ? { ...entry, label } : entry;
-    if (prop.kind === "elevator") {
+    if (kitchen && (prop.id === "break-fridge" || prop.id === "break-vending")) continue;
+    if (kitchen && prop.id === "pizza-shuffle-sign") {
+      shuffleboardSign = new THREE.Group();
+      shuffleboardSign.name = prop.id;
+      buildPlacard(shuffleboardSign, prop, mats);
+    } else if (prop.kind === "elevator") {
       elevatorDoor = buildElevator(group, prop, mats, floor);
       occluders.push(elevatorDoor);
     } else if (prop.kind === "desk") {
@@ -1913,13 +1923,23 @@ export function buildOffice(mats: OfficeMaterials, floor: FloorId): OfficeBuild 
   }
   if (basement) addBasementFixtures(furniture, mats);
   batchFurniture(furniture, new Set([...computerScreens.values()].map(({ mesh }) => mesh)));
-  furniture.traverse((child) => {
+  group.add(furniture);
+  if (shuffleboardSign) group.add(shuffleboardSign);
+  group.traverse((child) => {
     if (child.userData.signFace && (child instanceof THREE.Mesh || child instanceof THREE.Sprite)) {
       placards.push(child);
     }
   });
-  group.add(furniture);
+  if (kitchen) group.add(kitchen.group);
+  const rackLights = new Map<string, THREE.MeshBasicMaterial>();
+  group.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
+      if (material.userData.rackId && material instanceof THREE.MeshBasicMaterial) rackLights.set(material.userData.rackId, material);
+    }
+  });
+  const maintenance = new MaintenanceScene(group, floor, rackLights);
   addLights(group, basement);
 
-  return { group, occluders, computerScreens, elevatorDoor, placards };
+  return { group, occluders, computerScreens, elevatorDoor, placards, kitchen, shuffleboardSign, maintenance };
 }

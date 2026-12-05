@@ -66,9 +66,9 @@ export const ACTIVITY_MOUNTS: Record<StationGameId, ActivityMount> = {
   "swag-sprint": { x: 6.64, z: -6.28, height: 0.82, width: 1.28, depth: 0.60, bench: true,
     eye: [0, 0.76, 1.18], focus: [0, 0.10, 0], framingAspect: 1.4 },
   "sticker-flick": { x: 10.04, z: -6.20, height: 0.87, width: 1.20, depth: 0.60, bench: true, focus: [0, 0.29, 0] },
-  "find-bug": { x: -6.83, z: -5.92, height: 0.87, width: 1.30, depth: 0.58, bench: true, focus: [0, 0.23, 0] },
+  "find-bug": { x: -6.83, z: -5.92, height: 0.87, width: 1.30, depth: 0.58, bench: true, focus: [0, 0.23, 0], framingAspect: 1.65 },
   "rc-race": { x: 2.10, z: -2.32, height: 0, width: 1.72, depth: 1.22 },
-  "patch-panel": { x: 3.62, z: 2.02, height: 0.89, width: 1.31, depth: 0.57, bench: true, focus: [0, 0.33, 0] },
+  "patch-panel": { x: 3.62, z: 2.02, height: 0.89, width: 1.31, depth: 0.57, bench: true, focus: [0, 0.33, 0], framingAspect: 1.65 },
   "card-match": { x: -0.78, z: -5.55, height: 0.806, width: 1.56, depth: 1.23, yaw: Math.PI, eye: [0, 0.82, 1.07], focus: [0, 0, -0.06] },
 };
 

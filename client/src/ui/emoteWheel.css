@@ -1,0 +1,16 @@
+.app-root .emote-backdrop { padding: 12px; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.app-root .emote-panel.emote-radial-panel { --wheel-size: min(408px, calc(100vw - 24px), calc(100dvh - 24px)); width: var(--wheel-size); max-height: none; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.emote-orbit { position: relative; width: 100%; aspect-ratio: 1; border-radius: 50%; background: transparent; animation: emote-wheel-in .16s ease-out; }
+.emote-orbit::before { content: ""; position: absolute; inset: 0; border: 1px solid #d3dbbf22; border-radius: 50%; pointer-events: none; }
+.emote-segments { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.emote-segments path { fill: rgb(41 54 45 / .75); stroke: #d3dbbf16; stroke-width: .2; transition: fill .12s ease; }
+.emote-segments path.is-selected { fill: rgb(216 185 140 / .85); stroke: #f0dbb6; }
+.app-root .emote-radial-panel .emote-wedge { position: absolute; display: flex; align-items: center; justify-content: center; left: var(--emote-x); top: var(--emote-y); width: 19%; height: 21%; min-height: 0; padding: 0; border: 0; border-radius: 12px; background: transparent; color: #c3ccbc; transform: translate(-50%, -50%); box-shadow: none; text-transform: none; letter-spacing: 0; transition: color .12s ease; -webkit-tap-highlight-color: transparent; }
+.app-root .emote-radial-panel .emote-wedge:is(:hover, .is-selected) { background: transparent; color: #253124; transform: translate(-50%, -50%); }
+.app-root .emote-radial-panel .emote-wedge:focus-visible { outline: 0; background: transparent; color: #253124; }
+.emote-orbit:has(.emote-wedge:focus-visible) .emote-segments path.is-selected { stroke: #fff2d1; stroke-width: .6; }
+.app-root .emote-radial-panel .emote-glyph { font-size: clamp(28px, 6vw, 40px); line-height: 1.05; filter: drop-shadow(0 2px 2px #0002); pointer-events: none; }
+.emote-wheel-sr-help { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@keyframes emote-wheel-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
+@media (max-width: 360px) { .app-root .emote-radial-panel .emote-glyph { font-size: 28px; } }
+@media (prefers-reduced-motion: reduce) { .emote-orbit { animation: none; } .app-root .emote-radial-panel .emote-wedge, .emote-segments path { transition: none; } }

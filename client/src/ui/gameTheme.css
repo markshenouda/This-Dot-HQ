@@ -1,0 +1,349 @@
+/* Participant interface: charcoal glass, warm text and solid light keycaps. */
+.app-root {
+  color-scheme: dark;
+  --ink: #f1f0e7;
+  --ink-dim: #c0c5ba;
+  --ink-faint: #969f92;
+  --gold: #d8b98c;
+  --gold-soft: #d8b98c14;
+  --gold-line: #e9eee023;
+  --teal: #b4c5a2;
+  --red: #edaba0;
+  --panel: rgb(19 25 21 / .72);
+  --panel-solid: #19211d;
+  --line: #e9eee023;
+  --shadow: 0 18px 48px #02090740, inset 0 1px #ffffff0b;
+  --font-sans: "Inter", "Helvetica Neue", Arial, sans-serif;
+  --font-type: var(--font-sans);
+  --ui-soft: #ffffff0d;
+  --ui-field: #080d0b9e;
+  --ui-radius: 22px;
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+
+.app-root :is(.primary-button, .secondary-button, .icon-button, .hud-chip,
+  .prompt-pill, .text-button, .emote-button, .touch-prompt, .basketball-exit,
+  .basketball-shoot, .avatar-swatch, .avatar-field input, .avatar-field select,
+  .world-panel-form input):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 4px;
+}
+
+.app-root :is(.primary-button, .secondary-button, .icon-button, .hud-chip,
+  .prompt-pill, .emote-button, .touch-prompt, .basketball-exit, .basketball-shoot) {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--ui-soft);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  text-shadow: none;
+  -webkit-tap-highlight-color: #d8b98c24;
+}
+
+.app-root :is(.primary-button, .basketball-shoot),
+.app-root .confirm-actions .primary-button {
+  border-color: var(--gold);
+  background: var(--gold);
+  color: #1c231d;
+  box-shadow: 0 3px 12px #00000018;
+  font-weight: 600;
+}
+.app-root :is(.primary-button, .basketball-shoot):hover:not(:disabled) { filter: brightness(1.06); }
+.app-root :is(.secondary-button, .icon-button, .hud-chip, .emote-button):hover:not(:disabled) {
+  border-color: #ffffff30;
+  background: #ffffff10;
+  color: var(--ink);
+}
+.app-root :is(.icon-button, .hud-chip, .game-menu-actions) svg { color: currentColor; }
+.app-root .text-button { color: var(--ink-dim); font-size: 12px; }
+.app-root .text-button:hover { color: var(--ink); }
+.app-root .eyebrow { color: var(--ink-dim); font-size: 11px; font-weight: 500; letter-spacing: .12em; }
+.app-root :is(.field-label, .fineprint) { color: var(--ink-dim); }
+
+.app-root :is(kbd, .basketball-key),
+.app-root .prompt-pill kbd {
+  min-width: 24px;
+  min-height: 25px;
+  height: auto;
+  padding: 2px 6px;
+  border: 1px solid #d2d4cb;
+  border-bottom: 2px solid #aeb4a8;
+  border-radius: 5px;
+  background: #f2f0e8;
+  color: #282c27;
+  box-shadow: inset 0 1px #ffffffb0;
+  font: 600 12px/1.3 var(--font-sans);
+  letter-spacing: 0;
+  opacity: 1;
+}
+
+.app-root :is(.avatar-field input, .avatar-field select, .field input, .world-panel-form input) {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--ui-field);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+}
+.app-root input::placeholder { color: var(--ink-faint); }
+.app-root .form-error { border-color: #edaba04d; background: #672e2459; color: #f7c3b9; }
+
+.app-root .world-panel:not(.computer-monitor),
+.app-root :is(.avatar-setup, .emote-panel, .confirm-card, .roster-panel,
+  .loading-card, .toast, .hud-status, .hud-menu, .prompt-pill, .touch-prompt,
+  .basketball-score, .basketball-exit, .basketball-feedback:not(:empty),
+  .basketball-actions small, .golf-controls label, .swag-ticket, .swag-results) {
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  -webkit-backdrop-filter: blur(16px) saturate(112%);
+  backdrop-filter: blur(16px) saturate(112%);
+}
+
+/* Avatar creation keeps the real 3D preview and all existing customization. */
+.app-root .lobby.is-avatar-editor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+}
+.app-root .lobby.is-avatar-editor .lobby-shade { background: #13251f42; backdrop-filter: blur(3px); }
+.app-root .avatar-setup { flex-shrink: 0; width: min(960px, 100%); margin: auto; padding: 0; gap: 0; }
+.app-root .avatar-titlebar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 18px 28px;
+  border-bottom: 1px solid var(--line);
+  background: #ffffff03;
+}
+.app-root .avatar-titlebar img { display: block; width: 118px; height: auto; }
+.app-root .avatar-titlebar > span { color: var(--ink-dim); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
+.app-root .avatar-stage { min-height: 490px; margin: 0; border-right: 1px solid var(--line); background: #ffffff05; }
+.app-root .avatar-editor { align-content: start; padding: 28px; gap: 19px; }
+.app-root .avatar-editor h1 { color: var(--ink); font-size: 28px; line-height: 1.2; letter-spacing: -.035em; }
+.app-root :is(.avatar-field > span, .avatar-colors legend, .avatar-glasses) { color: var(--ink-dim); font-size: 12px; font-weight: 400; }
+.app-root .avatar-tabs { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.app-root .avatar-tabs button { flex: none; min-width: 85px; min-height: 38px; border-color: transparent; background: transparent; color: var(--ink-dim); }
+.app-root .avatar-tabs button[aria-selected="true"] { background: var(--ui-soft); color: var(--gold); }
+.app-root .avatar-swatch { width: 30px; height: 30px; border: 3px solid var(--panel-solid); border-radius: 50%; outline: 1px solid var(--line); }
+.app-root .avatar-swatch[aria-pressed="true"] { outline: 2px solid var(--gold); outline-offset: 2px; }
+.app-root .avatar-glasses input { accent-color: var(--gold); }
+.app-root :is(.avatar-back, .avatar-randomize) { min-height: 38px; padding: 8px 11px; background: #080d0b80; font-size: 12px; }
+.app-root .avatar-preview-actions button { background: #080d0b80; }
+.app-root .avatar-submit { min-height: 44px; }
+
+/* Persistent controls stay in the corners, with a compact player badge. */
+.app-root .hud-top, .app-root .hud.is-touch .hud-top {
+  position: absolute;
+  top: max(24px, env(safe-area-inset-top));
+  right: max(24px, env(safe-area-inset-right));
+  bottom: auto;
+  left: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.app-root .hud-status {
+  position: absolute;
+  top: auto;
+  right: auto;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  left: max(24px, env(safe-area-inset-left));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 214px;
+  min-height: 72px;
+  max-width: calc(100% - 48px);
+  padding: 12px 14px;
+  border-radius: 13px;
+}
+.app-root .hud-avatar { display: grid; place-items: center; width: 39px; height: 45px; flex: none; object-fit: cover; border-radius: 7px; background: var(--ui-soft); color: var(--gold); font-size: 15px; }
+.app-root .hud-avatar.avatar-initial { background: color-mix(in srgb, var(--avatar-color) 16%, #19211d); color: var(--ink); }
+.app-root .hud-identity { min-width: 0; }
+.app-root .hud-player-name { display: block; overflow: hidden; margin-bottom: 4px; color: var(--ink); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.app-root .floor-status { display: flex; align-items: center; gap: 6px; color: var(--ink-dim); font-size: 11px; line-height: 1.4; text-shadow: none; }
+.app-root .floor-code { padding: 0; border: 0; font: 11px/1.4 var(--font-sans); }
+.app-root .hud-menu { width: auto; gap: 9px; padding: 10px 15px; border-radius: 13px; font-size: 13px; font-weight: 400; }
+.app-root .hud.is-touch .hud-menu { width: auto; height: auto; min-height: 44px; padding: 10px 15px; font-size: 13px; }
+.app-root .prompt-actions { bottom: max(28px, env(safe-area-inset-bottom)); }
+.app-root .prompt-pill { min-height: 43px; padding: 8px 14px 8px 9px; border-radius: 12px; font-size: 12px; }
+.app-root .scene-name { padding: 5px 9px; border: 1px solid var(--line); border-radius: 8px; background: #131915c7; color: var(--ink); box-shadow: 0 3px 10px #02090730; font: 12px/1.2 var(--font-sans); }
+.app-root .scene-name.is-local { border-color: #d8b98c4d; background: #19211ddd; color: var(--ink); }
+
+/* Menus use translucent neutral edges, without colored left borders. */
+.app-root .world-panel:not(.computer-monitor) { width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; overflow-y: auto; }
+.app-root .world-panel:not(.computer-monitor)::backdrop,
+.app-root :is(.modal-backdrop, .drawer-scrim) { background: #07120d24; backdrop-filter: none; }
+.app-root :is(.elevator-header, .emote-head, .drawer-head, .confirm-header) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin: 0;
+  padding: 26px 28px 22px;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+}
+.app-root :is(.elevator-header, .emote-head, .drawer-head, .confirm-header) h2 { margin: 6px 0 0; color: var(--ink); font: 600 27px/1.15 var(--font-sans); letter-spacing: -.035em; }
+.app-root :is(.elevator-header, .emote-head, .drawer-head) .icon-button { width: 36px; height: 36px; min-height: 36px; flex: none; padding: 0; border: 0; border-radius: 50%; background: var(--ui-soft); color: var(--ink); box-shadow: none; backdrop-filter: none; }
+.app-root .game-menu-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 25px 28px 20px; }
+.app-root .game-menu-actions .secondary-button { display: flex; align-items: flex-start; flex-direction: column; justify-content: flex-start; gap: 14px; min-height: 138px; min-width: 0; padding: 20px 18px; border-radius: 16px; background: #ffffff05; text-align: left; }
+.app-root .game-menu-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--ui-soft); color: var(--gold); }
+.app-root .game-menu-actions strong { display: block; margin-bottom: 5px; font-size: 15px; font-weight: 600; }
+.app-root .game-menu-actions small { display: block; color: var(--ink-dim); font-size: 12px; line-height: 1.5; }
+.app-root .game-menu-controls { margin: 0 28px; padding: 16px 0; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--ink-dim); font-size: 12px; }
+.app-root .game-menu-controls summary { min-height: 24px; }
+.app-root .game-menu-controls dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; margin: 16px 0 0; color: var(--ink); }
+.app-root .game-menu-controls dd { margin: 0; }
+.app-root .game-menu-footer { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 12px 28px; border-top: 1px solid var(--line); background: #00000010; color: var(--ink-dim); font-size: 11px; }
+.app-root .game-menu-footer .text-button { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; flex: none; white-space: nowrap; }
+
+.app-root .roster-panel { top: 102px; right: 24px; bottom: auto; left: auto; width: min(355px, calc(100vw - 32px)); max-height: calc(100dvh - 126px); padding: 0; animation: none; }
+.app-root .drawer-head { flex: none; }
+.app-root .drawer-head h2 { display: block; }
+.app-root .roster-list { flex: 0 1 auto; min-height: 0; gap: 0; margin: 0; padding: 7px 28px; scrollbar-color: #ffffff30 transparent; }
+.app-root .roster-row { flex: none; min-height: 82px; padding: 16px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
+.app-root .roster-row:last-child { border: 0; }
+.app-root .roster-row.is-self { border-color: var(--line); background: transparent; }
+.app-root .roster-avatar { width: 43px; height: 49px; border: 0; border-radius: 8px; background: var(--ui-soft); }
+.app-root .avatar-initial.roster-avatar { background: color-mix(in srgb, var(--avatar-color) 16%, #19211d); color: var(--ink); }
+.app-root .roster-name-row strong { color: var(--ink); font-size: 14px; }
+.app-root .roster-role { margin-top: 4px; color: var(--ink-dim); font-size: 12px; letter-spacing: 0; text-transform: none; }
+.app-root .you-tag { background: transparent; color: var(--gold); font-size: 10px; }
+.app-root .away-tag { background: #edaba014; color: var(--red); font-size: 10px; }
+.app-root .drawer-foot { flex: none; padding: 16px 28px; background: #00000010; }
+.app-root .drawer-foot p { margin: 0; color: var(--ink-dim); font-size: 11px; }
+
+.app-root .emote-backdrop { padding: 16px; }
+.app-root .emote-panel { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; overflow-y: auto; }
+.app-root .emote-grid { gap: 10px; margin: 0; padding: 25px 28px; }
+.app-root .emote-button { min-height: 88px; gap: 8px; padding: 12px 5px; background: #ffffff05; font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.app-root .emote-button:hover { transform: none; }
+.app-root .emote-foot { margin: 0; padding: 16px 28px; border-top: 1px solid var(--line); color: var(--ink-dim); font-size: 11px; }
+.app-root .world-panel-list { gap: 0; margin: 0; padding: 8px 28px 20px; }
+.app-root .world-panel-list li { padding: 16px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--ink); overflow-wrap: anywhere; }
+.app-root .world-panel-list li:last-child { border-bottom: 0; }
+.app-root .world-panel-list strong { color: var(--ink-dim); font-size: 12px; }
+.app-root .world-panel-form { display: flex; align-items: flex-end; gap: 10px; padding: 0 28px 26px; }
+.app-root .world-panel-form .field { flex: 1; min-width: 0; }
+.app-root .world-panel-form .field-label { color: var(--ink-dim); font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.app-root .confirm-card { padding: 0 0 26px; overflow: hidden; }
+.app-root .confirm-header h2 { margin: 0; font-size: 25px; }
+.app-root .confirm-icon { margin-top: 24px; border-color: var(--line); border-radius: 16px; background: var(--ui-soft); color: var(--gold); }
+.app-root .confirm-actions { padding-inline: 24px; }
+
+.app-root .toast { border-radius: 12px; color: var(--ink); font-size: 12px; }
+.app-root .toast-icon { background: var(--ui-soft); color: var(--gold); }
+.app-root .loading-screen { background: #07120d35; }
+.app-root .loading-card { padding: 28px; }
+.app-root .loading-card :is(h2, p, em) { color: var(--ink-dim); font-family: var(--font-sans); }
+.app-root .loading-card h2 { color: var(--ink); font-size: 24px; }
+.app-root .loading-clock { border-color: var(--line); background: var(--ui-soft); color: var(--gold); }
+.app-root .loading-track { border: 0; background: #ffffff12; }
+.app-root .loading-track span { background: var(--gold); }
+.app-root .loading-slow { color: var(--red) !important; }
+.app-root .hud.is-touch .hud-status { top: max(18px, env(safe-area-inset-top)); bottom: auto; left: max(17px, env(safe-area-inset-left)); }
+.app-root .joystick { border-color: var(--line); background: var(--panel); backdrop-filter: blur(16px); }
+.app-root .joystick-ring { border-color: #ffffff25; }
+.app-root .joystick-knob { border-color: #d2d4cb; background: #f2f0e8; box-shadow: 0 5px 14px #00000030, inset 0 1px #ffffffb0; }
+.app-root .touch-action { border-color: var(--gold); background: var(--gold); color: #1c231d; }
+
+/* All walk-up games share the same glass scoreboards and readable controls. */
+.app-root .basketball-hud { color: var(--ink); }
+.app-root :is(.basketball-score, .basketball-exit, .golf-controls label) { border-radius: 14px; }
+.app-root .basketball-score h2 { color: var(--ink); font: 600 14px/1.35 var(--font-sans); letter-spacing: 0; text-transform: none; }
+.app-root .basketball-score output { color: var(--ink); font-weight: 600; }
+.app-root :is(.basketball-score output span, .golf-strokes, .basketball-actions small) { color: var(--ink-dim); }
+.app-root .basketball-feedback { padding: 10px 16px; border-radius: 12px; font-weight: 500; }
+.app-root .golf-controls input { accent-color: var(--gold); }
+.app-root .activity-countdown { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); color: var(--ink); backdrop-filter: blur(16px); }
+.app-root .activity-drive button { border: 1px solid var(--line); border-radius: 11px; background: var(--panel); color: var(--ink); }
+.app-root .swag-ticket, .app-root .swag-results { border-radius: 18px; color: var(--ink); }
+.app-root :is(.swag-eyebrow, .swag-ticket small, .swag-results p, .swag-result-headline span) { color: var(--ink-dim); }
+.app-root :is(.swag-desk-count, .swag-results dl) { border-color: var(--line); }
+.app-root .swag-results h3 { color: var(--ink); font-weight: 600; }
+
+/* The physical elevator retains its existing typography, focus and key styles. */
+.app-root .elevator-pov { --font-sans: Tahoma, Arial, sans-serif; --font-type: "Courier New", monospace; color-scheme: light; }
+.app-root .elevator-pov :is(button, input, select, textarea):focus-visible { outline: 2px solid #355a56; outline-offset: 2px; }
+.app-root .elevator-pov-hint kbd {
+  min-width: 20px;
+  min-height: 0;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid #e1ddc370;
+  border-radius: 1px;
+  background: #24392c;
+  color: #f5eddb;
+  box-shadow: none;
+  font: 400 12px/normal Tahoma, Arial, sans-serif;
+  letter-spacing: .02em;
+}
+
+@media (max-width: 700px) {
+  .app-root .lobby.is-avatar-editor { padding: 18px 16px; }
+  .app-root .avatar-setup { grid-template-columns: 1fr; }
+  .app-root .avatar-titlebar { gap: 12px; padding: 16px 20px; }
+  .app-root .avatar-titlebar > span { max-width: 120px; text-align: right; letter-spacing: .06em; }
+  .app-root .avatar-stage { min-height: 320px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .app-root .avatar-editor { padding: 24px 20px; }
+  .app-root .avatar-editor h1 { font-size: 27px; }
+  .app-root .avatar-field :is(input, select) { font-size: 16px; }
+  .app-root .hud-top, .app-root .hud.is-touch .hud-top { top: max(18px, env(safe-area-inset-top)); right: max(17px, env(safe-area-inset-right)); }
+  .app-root .hud-status { bottom: max(19px, env(safe-area-inset-bottom)); left: max(17px, env(safe-area-inset-left)); max-width: calc(100% - 34px); }
+  .app-root .prompt-actions { bottom: max(115px, env(safe-area-inset-bottom)); width: max-content; max-width: calc(100% - 32px); flex-wrap: wrap; justify-content: center; }
+  .app-root .prompt-pill { white-space: normal; }
+  .app-root :is(.elevator-header, .emote-head, .drawer-head, .confirm-header) { padding: 22px 20px; }
+  .app-root :is(.elevator-header, .emote-head, .drawer-head, .confirm-header) h2 { font-size: 25px; }
+  .app-root .roster-panel { top: 90px; right: 16px; max-height: calc(100dvh - 110px); }
+  .app-root .roster-list { padding-inline: 20px; }
+  .app-root .drawer-foot { padding-inline: 20px; }
+  .app-root .game-menu-actions { gap: 10px; padding: 22px 20px 18px; }
+  .app-root .game-menu-actions .secondary-button { padding: 16px 12px; }
+  .app-root .game-menu-actions small { font-size: 11px; }
+  .app-root .game-menu-controls { margin-inline: 20px; }
+  .app-root .game-menu-footer { padding-inline: 20px; }
+  .app-root .emote-grid { padding: 22px 20px; gap: 8px; }
+  .app-root .emote-foot { padding-inline: 20px; }
+  .app-root .world-panel-list { padding-inline: 20px; }
+  .app-root .world-panel-form { flex-direction: column; align-items: stretch; padding-inline: 20px; }
+  .app-root .world-panel-form .primary-button { width: 100%; }
+}
+@media (max-width: 400px) {
+  .app-root .emote-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .app-root .emote-button { flex-direction: row; min-height: 61px; }
+  .app-root .emote-glyph { font-size: 24px; }
+  .app-root .roster-role { font-size: 11px; }
+}
+@media (pointer: coarse) {
+  .app-root :is(.elevator-header, .emote-head, .drawer-head) .icon-button { width: 44px; height: 44px; }
+  .app-root .avatar-tabs button { min-height: 44px; }
+  .app-root .avatar-swatch { width: 36px; height: 36px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .app-root .lobby.is-avatar-editor { padding-block: 12px; }
+  .app-root .avatar-setup { height: calc(100dvh - 24px); grid-template-columns: minmax(240px, .85fr) minmax(0, 1.15fr); grid-template-rows: auto minmax(0, 1fr); }
+  .app-root .avatar-titlebar { padding: 12px 20px; }
+  .app-root .avatar-titlebar img { width: 100px; }
+  .app-root .avatar-stage { min-height: 0; border-right: 1px solid var(--line); border-bottom: 0; }
+  .app-root .avatar-editor { min-height: 0; overflow-y: auto; gap: 14px; padding: 18px 20px; }
+  .app-root .avatar-editor h1 { font-size: 24px; }
+  .app-root .hud-status { min-height: 56px; padding-block: 8px; }
+  .app-root .prompt-actions { bottom: max(24px, env(safe-area-inset-bottom)); }
+  .app-root .roster-panel { top: 18px; max-height: calc(100dvh - 36px); }
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .app-root { --panel: rgb(19 25 21 / .94); }
+}

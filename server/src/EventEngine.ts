@@ -45,6 +45,10 @@ import type {
 } from "../../shared/protocol";
 import { OfficeState, PlayerState } from "./state";
 import { readAppearance } from "../../shared/avatar";
+import { createKitchen } from "../../shared/food";
+import { Kitchen } from "./Kitchen";
+import { createMaintenance, createPlayerMaintenance } from "../../shared/maintenance";
+import { Maintenance } from "./Maintenance";
 
 export interface Client {
   sessionId: string;
@@ -99,6 +103,8 @@ function isEmote(value: unknown): value is EmoteId {
 /** The single event's authoritative gameplay and attendance state. */
 export class EventEngine {
   readonly state = new OfficeState();
+  private kitchen = new Kitchen(this.state, (id, text) => this.toast(this.client(id), text));
+  private maintenance = new Maintenance(this.state, (id, text) => this.toast(this.client(id), text));
   private sessions = new Map<string, string>();
   private presence = new Map<string, Presence>();
   private peak = 0;
@@ -176,6 +182,7 @@ export class EventEngine {
     player.connected = false;
     player.moving = false;
     player.drinking = false;
+    this.maintenance.release(id);
     this.standUp(id, player);
     presence.disconnectAt = Date.now() + RECONNECT_MS;
     if (leave) this.removePlayer(id);
@@ -187,6 +194,8 @@ export class EventEngine {
     }
   }
   private removePlayer(id: string) {
+    this.maintenance.release(id);
+    this.kitchen.release(id);
     this.state.players.delete(id);
     this.presence.delete(id);
     this.lastMove.delete(id);
@@ -214,6 +223,8 @@ export class EventEngine {
           ? "Basketball"
           : activity === "computer"
             ? "Computer"
+            : activity === "server-console" || activity === "rack-inspection"
+              ? "Server diagnostics"
             : "Exploring";
       if (payload?.input === true) presence.lastActiveAt = Date.now();
       return;
@@ -230,6 +241,12 @@ export class EventEngine {
       case "interact":
         this.handleInteract(client, payload);
         break;
+      case "food":
+        this.kitchen.handle(id, payload);
+        break;
+      case "maintenance":
+        this.maintenance.handle(id, payload);
+        break;
       case "elevator":
         this.handleElevator(client, payload);
         break;
@@ -242,6 +259,8 @@ export class EventEngine {
     }
   }
   tick(now = Date.now()) {
+    this.maintenance.tick(now);
+    this.kitchen.tick(now);
     for (const [id, presence] of this.presence) {
       const player = this.state.players.get(id)!;
       if (player.connected && now - presence.lastSeenAt >= HEARTBEAT_TIMEOUT_MS)
@@ -265,6 +284,8 @@ export class EventEngine {
   }
   get nextDeadline(): number | null {
     const deadlines = [
+      ...this.kitchen.deadlines,
+      ...this.maintenance.deadlines,
       ...this.waterUntil.values(),
       ...[...this.presence.values()].map(
         (p) => p.disconnectAt || p.lastSeenAt + HEARTBEAT_TIMEOUT_MS,
@@ -276,9 +297,12 @@ export class EventEngine {
   }
   view(): OfficeView {
     return {
+      serverTime: Date.now(),
       players: [...this.state.players].map(([id, p]) => ({ id, ...p })),
       board: this.state.board,
       dots: this.state.dots,
+      kitchen: this.state.kitchen,
+      maintenance: this.state.maintenance,
     };
   }
   stats(): EventStats {
@@ -316,6 +340,8 @@ export class EventEngine {
       players: this.state.players,
       board: this.state.board,
       dots: this.state.dots,
+      kitchen: this.state.kitchen,
+      maintenance: this.state.maintenance,
       sessions: this.sessions,
       presence: this.presence,
       peak: this.peak,
@@ -328,6 +354,14 @@ export class EventEngine {
   }
   restore(saved: ReturnType<EventEngine["serialize"]>) {
     this.state.players = saved.players;
+    for (const player of this.state.players.values()) {
+      player.appearance = readAppearance(player.appearance);
+      player.food ??= null;
+      player.eatingUntil ??= 0;
+      player.maintenance ??= createPlayerMaintenance();
+    }
+    this.state.kitchen = saved.kitchen ?? createKitchen();
+    this.state.maintenance = saved.maintenance ?? createMaintenance();
     this.state.board = saved.board;
     this.state.dots = saved.dots;
     this.sessions = saved.sessions;
@@ -341,7 +375,7 @@ export class EventEngine {
   }
   private handleMove(client: Client, payload: MovePayload) {
     const player = this.state.players.get(client.sessionId);
-    if (!player?.connected || player.seatId || player.drinking) return;
+    if (!player?.connected || player.seatId || player.drinking || player.eatingUntil) return;
     if (
       !payload ||
       !isFloorId(payload.floor) ||
@@ -410,7 +444,7 @@ export class EventEngine {
       typeof payload?.stationId !== "string"
     )
       return;
-    if (player.drinking) return;
+    if (player.drinking || player.eatingUntil) return;
     const station = stationById(payload.stationId, player.floor);
     if (player.seatId) {
       if (payload.stationId === "stand") this.standUp(client.sessionId, player);
@@ -431,11 +465,7 @@ export class EventEngine {
           PHONE_LINES[Math.floor(Math.random() * PHONE_LINES.length)],
         "desk-phone":
           PHONE_LINES[Math.floor(Math.random() * PHONE_LINES.length)],
-        vending: "You grab a snack.",
-        microwave: "Lunch is ready.",
-        "qa-bench": "The QA devices are ready. Try Find the Bug nearby.",
         "demo-desk": "The demo setup is ready to use.",
-        "server-console": "All racks are online.",
       };
       const message = messages[station.id];
       if (message) this.toast(client, message);
@@ -515,6 +545,7 @@ export class EventEngine {
       !player?.connected ||
       player.seatId ||
       player.drinking ||
+      player.eatingUntil ||
       !isFloorId(payload?.from) ||
       !isFloorId(payload.to)
     )

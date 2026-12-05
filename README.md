@@ -32,7 +32,7 @@ Vite proxies `/api` and `/health` to the local Worker. Wrangler runs the real
 Durable Objects runtime locally; there is no separate Node/Colyseus backend.
 Local event state is stored in the ignored `.wrangler` directory.
 
-The opening workstation screen starts with **Power**. It loads the office
+The opening employee ID screen starts with **Enter office**. It loads the office
 textures, 3D model, artwork and activity interfaces, prepares all four floors,
 and then opens avatar creation. Loading failures offer **Retry**. There are
 currently no audio assets. Refreshing an active session resumes the participant
@@ -106,9 +106,24 @@ separate participants; there is no account system.
 Walk up to activity stations for individual rounds: shuffleboard, Cup
 Catch, Coffee Corner Pour-Off, Swag Box Sprint, Sticker Flick, Find the Bug,
 Office RC Grand Prix, Patch Panel, card match, basketball and Desk Golf.
-These activities are individual simulations; they do not synchronize
-balls, cards, cars or scores between players. The office, avatars and social
-interactions are shared.
+Most activities are individual simulations; their balls, cards, cars and scores
+are local. QA inspection and server repair share their progress and equipment
+results with the office.
+
+On Floor 2, **Inspect QA devices** opens Find the Bug at the QA bench. Compare
+each batch with the reference and flag the faulty unit by clicking it, using
+the on-screen buttons, or pressing **1–3**. Five batches produce a recorded
+inspection result; the bench shows who checked it and whether it is verified
+or needs review. One coworker uses the bench at a time.
+
+In B1, **Run server diagnostics** lists the live health of all fourteen racks.
+Select a faulty rack and follow its marker into the server hall. Inspect the
+rack, then follow the marker to the patch panel. Complete three panels by
+matching source and destination ports; use the physical ports, the on-screen
+controls, or **1–4** for sources and **A–D** for destinations. Completing all
+twelve connections restores the rack's lights to green for everyone and logs
+the repair in the console. Leaving a repair keeps the fault available to try
+again. Once all racks are healthy, the console can start another repair round.
 
 Swag Box Sprint opens at the Swag Store counter in first person. Fulfill ten
 orders by clicking supply boxes, return an item by clicking it on the desk,
@@ -119,7 +134,11 @@ and **Space**. Results combine item accuracy and a speed bonus.
 
 Four floors offer project desks, reception, QA, the Swag Store, conference
 space, a lounge and a basement server room. Use the elevator to travel.
-**Game menu → People** shows which floor everyone is on.
+**Game menu → People** shows which floor everyone is on. **Q** opens the radial
+emote wheel: click or tap a wedge to send, use arrow keys to browse and Enter
+to select, or press **1–8** to send directly. **Q**, **Esc**, or clicking outside
+the wedges closes the wheel. Only the eight emoji wedges are visible; the
+backdrop and open center stay clear, so the office remains visible.
 
 | Action | Desktop | Mobile |
 | --- | --- | --- |
@@ -133,7 +152,58 @@ space, a lounge and a basement server room. Use the elevator to travel.
 The client predicts local movement and interpolates remote players. The server
 validates movement against shared collision geometry and a speed ceiling.
 Seats, drinking, elevators, emotes and shared whiteboard notes are synchronized.
-Computer Notepad content is personal and saved in the browser.
+The Floor 1 break room has shared food interactions. Use the vending machine
+to choose a snack, watch it dispense, and collect it from the tray. Open the
+fridge to take a cold lunch, put it in the microwave, and start its six-second
+cycle. The tray turns while it heats; a chime and the display announce when
+lunch is ready. Carry food around the office, take it to a chair, and use
+**Eat snack / Eat lunch** (or **F**) to eat. Cold lunch can be returned to the
+fridge, and a microwave cycle can be stopped to retrieve it. Each coworker
+carries one item; appliance contents are reserved for their owner and become
+available if that coworker leaves. Uncollected food clears after a minute.
+Carried food, eating, fridge doors and appliance cycles are visible to others.
+The desk computers run This Dot OS, with three wallpapers, a local clock,
+and movable, resizable windows. The launcher and taskbar switch between apps;
+small screens show one app at a time. Window positions and wallpaper choices
+are remembered for each player name in the browser.
+
+Notepad keeps up to 50 named notes and checklists, with automatic saving,
+delete/undo, and the last selected note restored on return. Existing Notepad
+text is carried into the new notebook. Notes are personal, stored only in
+this browser, and report when browser storage is unavailable.
+
+DotNet is the office intranet: a live coworker directory with name and floor
+filters, a four-floor building directory, and announcements from the shared
+whiteboard. Post announcements at the physical whiteboard; DotNet displays
+them throughout the office.
+
+Six more programs live in the desktop and launcher:
+
+- **Dot Paint**: a 32×32 pixel canvas, pen/fill/eraser, undo, saved drawings,
+  PNG export, and custom desktop wallpaper. The current canvas is kept as a draft.
+- **Photo Booth**: pose and rotate your actual avatar, choose a backdrop and
+  film filter, and save framed portraits with a caption.
+- **Office Radio**: three original stations synthesized with Web Audio. Play
+  starts audio explicitly; volume, mute, and station controls are personal.
+  Playback continues while minimized and stops when the radio or computer closes.
+- **Dot Arcade**: Snake with keyboard/touch controls and a saved personal high
+  score. Games pause when hidden or when you switch apps.
+- **My Desk Plant**: name a plant, choose a pot, and water it every ten minutes.
+  Care and time grow it through four stages; it never wilts while you are away.
+- **File Cabinet**: search your notes, drawings, and photos; reopen notes and
+  drawings in their apps, download pictures, and remove saved pictures.
+
+Pictures are limited to 32 per player name in this browser. These personal files,
+plant progress, and preferences stay in local browser storage. Storage failures
+are shown in the relevant app.
+
+Avatar creation has **Look** and **Wardrobe** tabs: choose hair and facial details,
+four top styles, trousers or a skirt, separate clothing/shoe colors, headphones
+or a beanie, and earrings. Your choices are remembered in this browser and shared
+with coworkers when you join. **Rotate**, **Wave** and **Dance** preview your look.
+All eight office emotes keep their floating emoji and add matching body gestures;
+gestures blend with walking and sitting, while typing and drinking take priority.
+Reduced-motion preferences retain emoji without the extra gesture animation.
 
 ## Validation
 

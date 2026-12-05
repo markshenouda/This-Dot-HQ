@@ -4,7 +4,7 @@ test.afterEach(async ({ page }) => {
   await page.request.post("/api/leave");
 });
 
-test("Power loads game assets before avatar creation", async ({ page }) => {
+test("Employee ID entry loads game assets before avatar creation", async ({ page }) => {
   let releaseModel!: () => void;
   const modelGate = new Promise<void>((resolve) => { releaseModel = resolve; });
   const requestedAssets: string[] = [];
@@ -21,7 +21,7 @@ test("Power loads game assets before avatar creation", async ({ page }) => {
   try {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "This Dot HQ", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Power", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Enter office", exact: true })).toBeVisible();
     await expect(page.locator(".scene-layer canvas")).toHaveCount(0);
     await expect(page.getByRole("textbox", { name: "Your name" })).toHaveCount(0);
     await expect(page.getByRole("textbox", { name: "Activation code" })).toBeVisible();
@@ -32,8 +32,8 @@ test("Power loads game assets before avatar creation", async ({ page }) => {
     expect(requestedAssets).toEqual([]);
     await page.screenshot({ path: "test-results/workstation-login-desktop.png" });
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole("button", { name: "Power", exact: true })).toBeInViewport();
-    expect(await page.evaluate(() => document.querySelector(".system-login")!.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect(page.getByRole("button", { name: "Enter office", exact: true })).toBeInViewport();
+    expect(await page.evaluate(() => document.querySelector(".office-entry")!.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: "test-results/workstation-login-mobile.png" });
     await page.setViewportSize({ width: 1600, height: 900 });
 
@@ -41,7 +41,7 @@ test("Power loads game assets before avatar creation", async ({ page }) => {
     await page.getByRole("textbox", { name: "Activation code" }).press("Enter");
     await expect(page.getByRole("progressbar", { name: "Loading office assets" })).toBeVisible();
     await expect.poll(() => requestedAssets).toContain("/assets/models/rc-car.glb");
-    await expect(page.getByRole("button", { name: "Starting…", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Entering…", exact: true })).toBeDisabled();
     await expect(page.getByRole("heading", { name: "Your avatar", exact: true })).toHaveCount(0);
     await expect(page.getByRole("textbox", { name: "Your name" })).toHaveCount(0);
     await page.screenshot({ path: "test-results/workstation-boot.png" });
@@ -55,7 +55,7 @@ test("Power loads game assets before avatar creation", async ({ page }) => {
       "/this-dot-card-art.jpg", "/assets/portraits/player-manager.webp",
     ]));
     await page.getByRole("textbox", { name: "Your name" }).fill("Boot Visitor");
-    await page.getByRole("button", { name: "Join event" }).click();
+    await page.getByRole("button", { name: "Enter the office" }).click();
     await expect(page.locator(".scene-name.is-local")).toHaveText("Boot Visitor");
     await expect(page.locator(".loading-screen")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Game menu" })).toBeVisible();
@@ -77,8 +77,8 @@ test("a failed startup stays out of avatar creation and can be retried", async (
   });
   await page.goto("/");
   await page.getByRole("textbox", { name: "Activation code" }).fill("PREVIEW-RETRY");
-  await page.getByRole("button", { name: "Power", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("Couldn’t start the workstation.");
+  await page.getByRole("button", { name: "Enter office", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Couldn’t open the office.");
   await expect(page.getByRole("textbox", { name: "Your name" })).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Activation code" })).toHaveValue("PREVIEW-RETRY");
   await page.getByRole("button", { name: "Retry", exact: true }).click();

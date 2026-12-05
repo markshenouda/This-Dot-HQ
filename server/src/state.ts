@@ -6,6 +6,8 @@ import {
   type PresetId,
 } from "../../shared/constants";
 import type { BoardNote, DotAward, PlayerView } from "../../shared/protocol";
+import { createKitchen, type FoodItem } from "../../shared/food";
+import { createMaintenance, createPlayerMaintenance } from "../../shared/maintenance";
 
 export class PlayerState implements Omit<PlayerView, "id"> {
   name = "Coworker";
@@ -19,6 +21,9 @@ export class PlayerState implements Omit<PlayerView, "id"> {
   seatId = "";
   usingComputer = false;
   drinking = false;
+  food: FoodItem | null = null;
+  eatingUntil = 0;
+  maintenance = createPlayerMaintenance();
   connected = false;
 }
 
@@ -26,4 +31,6 @@ export class OfficeState {
   players = new Map<string, PlayerState>();
   board: BoardNote[] = [];
   dots: DotAward[] = [];
+  kitchen = createKitchen();
+  maintenance = createMaintenance();
 }

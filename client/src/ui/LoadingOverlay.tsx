@@ -17,7 +17,6 @@ export function LoadingOverlay() {
   return (
     <div className="loading-screen" role="status" aria-live="polite">
       <div className="loading-card">
-        <div className="retro-titlebar" aria-hidden="true">This Dot HQ — Connecting</div>
         <div className="loading-clock" aria-hidden="true">
           <ClockIcon size={30} />
           <span />

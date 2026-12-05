@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
-import { colorHex, HAIR_COLORS, HAIR_STYLES, OUTFIT_COLORS, SKIN_TONES, type AvatarAppearance } from "@shared/avatar";
+import { ACCESSORIES, BOTTOM_COLORS, BOTTOM_STYLES, colorHex, HAIR_COLORS, HAIR_STYLES,
+  OUTFIT_COLORS, OUTFIT_STYLES, readAppearance, SHOE_COLORS, SKIN_TONES, type AvatarAppearance } from "@shared/avatar";
 import { useGame } from "../store";
 import { SystemLogin } from "./SystemLogin";
 
@@ -19,7 +20,32 @@ function randomAvatar(): AvatarAppearance {
     hairStyle: randomKey(HAIR_STYLES),
     outfit: randomKey(OUTFIT_COLORS),
     glasses: Math.random() < 0.35,
+    outfitStyle: randomKey(OUTFIT_STYLES),
+    bottoms: randomKey(BOTTOM_STYLES),
+    bottomColor: randomKey(BOTTOM_COLORS),
+    shoes: randomKey(SHOE_COLORS),
+    accessory: Math.random() < 0.5 ? "none" : randomKey(ACCESSORIES),
+    earrings: Math.random() < 0.3,
+    mustache: Math.random() < 0.2,
   };
+}
+
+function savedAvatar(): AvatarAppearance | null {
+  try {
+    return readAppearance(JSON.parse(localStorage.getItem("clockedIn.appearance") ?? "null"));
+  } catch {
+    return null;
+  }
+}
+
+function StyleChoice<Key extends string>({ label, options, value, onChange }: {
+  label: string; options: Record<Key, string>; value: Key; onChange: (value: Key) => void;
+}) {
+  return <label className="avatar-field"><span>{label}</span>
+    <select value={value} onChange={(event) => onChange(event.target.value as Key)}>
+      {Object.entries<string>(options).map(([key, name]) => <option value={key} key={key}>{name}</option>)}
+    </select>
+  </label>;
 }
 
 function ColorChoices<Key extends string>({ label, options, value, onChange }: {
@@ -57,7 +83,8 @@ export function Lobby() {
   const bootPhase = useGame((state) => state.bootPhase);
   const powerOn = useGame((state) => state.powerOn);
 
-  const [appearance, setAppearance] = useState<AvatarAppearance | null>(null);
+  const [appearance, setAppearance] = useState<AvatarAppearance | null>(savedAvatar);
+  const [category, setCategory] = useState<"look" | "wardrobe">("look");
   const [editing, setEditing] = useState(false);
   const [powerRequested, setPowerRequested] = useState(false);
   const [name, setName] = useState(() => localStorage.getItem("clockedIn.name") ?? "");
@@ -67,6 +94,11 @@ export function Lobby() {
   useEffect(() => {
     if (editing) heading.current?.focus({ preventScroll: true });
   }, [editing]);
+
+  useEffect(() => {
+    if (!appearance) return;
+    try { localStorage.setItem("clockedIn.appearance", JSON.stringify(appearance)); } catch { /* Customization still works without storage. */ }
+  }, [appearance]);
 
   const choose = <Key extends keyof AvatarAppearance>(key: Key, value: AvatarAppearance[Key]) => {
     setAppearance((avatar) => avatar ? { ...avatar, [key]: value } : avatar);
@@ -105,16 +137,17 @@ export function Lobby() {
     await join({ name: displayName, preset: "custom", appearance });
   };
 
-  const joinLabel = "Join event";
+  const joinLabel = "Enter the office";
 
   return (
-    <div className={`lobby ${editing ? "is-avatar-editor" : "is-system-login"}`}>
+    <div className={`lobby ${editing ? "is-avatar-editor" : "is-office-entry"}`}>
       {editing && <div className="lobby-shade" aria-hidden="true" />}
       {editing && appearance ? (
         <main className="avatar-setup">
-          <div className="retro-titlebar avatar-titlebar" aria-hidden="true">
-            This Dot HQ — New participant
-          </div>
+          <header className="avatar-titlebar">
+            <img src="/assets/branding/this-dot-hq-sign.svg" width="900" height="300" alt="This Dot HQ" />
+            <span>Employee record</span>
+          </header>
           <section className="avatar-stage">
             <button className="secondary-button avatar-back" type="button" disabled={connecting} onClick={() => {
               setEditing(false);
@@ -140,18 +173,39 @@ export function Lobby() {
                 placeholder="Enter your name" maxLength={18} autoComplete="nickname" disabled={connecting}
               />
             </label>
-            <fieldset className="avatar-options" disabled={connecting}>
+            <fieldset className="avatar-customization" disabled={connecting}>
               <legend className="visually-hidden">Appearance</legend>
-              <ColorChoices label="Skin tone" options={SKIN_TONES} value={appearance.skin} onChange={(value) => choose("skin", value)} />
-              <label className="avatar-field">
-                <span>Hair style</span>
-                <select value={appearance.hairStyle} onChange={(event) => choose("hairStyle", event.target.value as AvatarAppearance["hairStyle"])}>
-                  {Object.entries(HAIR_STYLES).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-                </select>
-              </label>
-              <ColorChoices label="Hair color" options={HAIR_COLORS} value={appearance.hairColor} onChange={(value) => choose("hairColor", value)} />
-              <ColorChoices label="Outfit color" options={OUTFIT_COLORS} value={appearance.outfit} onChange={(value) => choose("outfit", value)} />
-              <label className="avatar-glasses"><input type="checkbox" checked={appearance.glasses} onChange={(event) => choose("glasses", event.target.checked)} /> Glasses</label>
+              <div className="avatar-tabs" role="tablist" aria-label="Avatar customization">
+                {(["look", "wardrobe"] as const).map((tab) => <button type="button" role="tab"
+                  key={tab} id={`avatar-tab-${tab}`} aria-controls={`avatar-panel-${tab}`}
+                  aria-selected={category === tab} tabIndex={category === tab ? 0 : -1}
+                  className="secondary-button" onClick={() => setCategory(tab)} onKeyDown={(event) => {
+                    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+                    event.preventDefault();
+                    const next = event.key === "Home" ? "look" : event.key === "End" ? "wardrobe" : tab === "look" ? "wardrobe" : "look";
+                    setCategory(next);
+                    document.getElementById(`avatar-tab-${next}`)?.focus();
+                  }}>{tab === "look" ? "Look" : "Wardrobe"}</button>)}
+              </div>
+              <div className="avatar-options" id="avatar-panel-look" role="tabpanel" aria-labelledby="avatar-tab-look" hidden={category !== "look"}>
+                <ColorChoices label="Skin tone" options={SKIN_TONES} value={appearance.skin} onChange={(value) => choose("skin", value)} />
+                <StyleChoice label="Hair style" options={HAIR_STYLES} value={appearance.hairStyle} onChange={(value) => choose("hairStyle", value)} />
+                <ColorChoices label="Hair color" options={HAIR_COLORS} value={appearance.hairColor} onChange={(value) => choose("hairColor", value)} />
+                <div className="avatar-details">
+                  {(["glasses", "earrings", "mustache"] as const).map((key) => <label key={key} className="avatar-glasses">
+                    <input type="checkbox" checked={appearance[key]} onChange={(event) => choose(key, event.target.checked)} />
+                    {{ glasses: "Glasses", earrings: "Earrings", mustache: "Mustache" }[key]}
+                  </label>)}
+                </div>
+              </div>
+              <div className="avatar-options" id="avatar-panel-wardrobe" role="tabpanel" aria-labelledby="avatar-tab-wardrobe" hidden={category !== "wardrobe"}>
+                <StyleChoice label="Top style" options={OUTFIT_STYLES} value={appearance.outfitStyle} onChange={(value) => choose("outfitStyle", value)} />
+                <StyleChoice label="Bottoms" options={BOTTOM_STYLES} value={appearance.bottoms} onChange={(value) => choose("bottoms", value)} />
+                <ColorChoices label="Outfit color" options={OUTFIT_COLORS} value={appearance.outfit} onChange={(value) => choose("outfit", value)} />
+                <ColorChoices label="Bottoms color" options={BOTTOM_COLORS} value={appearance.bottomColor} onChange={(value) => choose("bottomColor", value)} />
+                <ColorChoices label="Shoe color" options={SHOE_COLORS} value={appearance.shoes} onChange={(value) => choose("shoes", value)} />
+                <StyleChoice label="Accessory" options={ACCESSORIES} value={appearance.accessory} onChange={(value) => choose("accessory", value)} />
+              </div>
             </fieldset>
             {(localError || error) && (
               <div className="form-error" role="alert">

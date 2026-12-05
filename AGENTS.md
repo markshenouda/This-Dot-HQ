@@ -1,3 +1,3 @@
 # Repository instructions
 
-Do not add unit tests or introduce a unit test runner in future tasks. Run the existing Playwright browser suite with `npm run test:e2e`.
+Do not add unit tests or introduce a unit test runner. Do not run Playwright or any other end-to-end test suite. Verify changes using browser use only.

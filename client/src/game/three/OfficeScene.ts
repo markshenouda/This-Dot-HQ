@@ -11,6 +11,10 @@ import {
 } from "@shared/world";
 import { BASKETBALL } from "@shared/basketball";
 import { DESK_GOLF, isSoloGame } from "@shared/soloGames";
+import { isKitchenStation } from "@shared/food";
+import { isMaintenanceGame, rackById } from "@shared/maintenance";
+import { RepairMarker } from "./MaintenanceScene";
+import { unlockKitchenAudio } from "../kitchenAudio";
 import {
   GROUND_FLOOR,
   OFFICE_FLOOR_IDS,
@@ -33,6 +37,7 @@ import { net } from "../net";
 import { Avatar3D } from "./Avatar3D";
 import { BasketballGame } from "./BasketballGame";
 import { GolfGame } from "./GolfGame";
+import { ElevatorCabin } from "./ElevatorCabin";
 import { STATION_ACTIVITIES } from "./activities";
 import { StationActivity } from "./activities/StationActivity";
 import { lookForPlayer } from "./avatarConfigs";
@@ -149,6 +154,7 @@ export class OfficeScene {
   private currentOffice: OfficeBuild | undefined;
   private occluders: THREE.Mesh[] = [];
   private elevatorDoor: THREE.Mesh | null = null;
+  private elevatorCabin: ElevatorCabin | null = null;
   private signs: ReadonlyArray<THREE.Mesh | THREE.Sprite> = [];
   private readonly signWorld = new THREE.Vector3();
   private readonly signNdc = new THREE.Vector3();
@@ -157,6 +163,7 @@ export class OfficeScene {
   private basketball: BasketballGame | null = null;
   private golf: GolfGame | null = null;
   private stationActivity: StationActivity | null = null;
+  private repairMarker: RepairMarker | null = null;
   private readonly remotes = new Map<string, RemoteEntry>();
   private readonly offs: Array<() => void> = [];
 
@@ -167,6 +174,7 @@ export class OfficeScene {
   private localSeatId = "";
   private localComputerScreen: ComputerScreen | undefined;
   private localDrinking = false;
+  private localEating = false;
   private localAngle = Math.PI;
   private cameraYaw = 0;
   private cameraPitch = GAME_PITCH;
@@ -289,6 +297,9 @@ export class OfficeScene {
     for (const off of this.offs) off();
     this.offs.length = 0;
     this.closeFirstPersonGame();
+    this.repairMarker?.dispose(); this.repairMarker = null;
+    this.elevatorCabin?.dispose();
+    this.elevatorCabin = null;
 
     this.local?.destroy();
     this.local = null;
@@ -305,6 +316,8 @@ export class OfficeScene {
     const materials = new Set(this.materials?.allMaterials);
     const textures = new Set(this.materials?.allTextures);
     for (const office of this.offices.values()) {
+      office.kitchen?.dispose();
+      office.maintenance.dispose();
       office.group.removeFromParent();
       office.group.traverse((child) => {
         if (child instanceof THREE.DirectionalLight || child instanceof THREE.PointLight) child.dispose();
@@ -340,6 +353,14 @@ export class OfficeScene {
     this.previewTime += dt;
 
     this.syncPlayers();
+    const view = net.latest, state = useGame.getState();
+    if (view?.maintenance) {
+      this.currentOffice?.maintenance.update(view, time, state.worldPanel === "find-bug");
+      this.repairMarker ??= new RepairMarker(this.scene);
+    }
+    this.repairMarker?.update(view, view?.players.find((player) => player.id === net.selfId), state.screen === "game" && !state.worldPanel && !state.elevatorOpen, time);
+    const kitchen = net.latest?.kitchen;
+    if (kitchen) this.currentOffice?.kitchen?.update(kitchen, dt, time, Math.hypot(this.localX - 8.3, this.localZ + 6.8) < 5, net.serverNow());
     this.updateLocal(dt, time);
     this.updateRemotes(dt, time);
     this.updatePrompt(time);
@@ -442,6 +463,7 @@ export class OfficeScene {
       }
       entry.avatar.setDrinking(player.drinking);
       entry.avatar.setUsingComputer(player.usingComputer);
+      entry.avatar.setFood(player.food, player.eatingUntil);
     }
 
     for (const [id, entry] of this.remotes) {
@@ -471,7 +493,8 @@ export class OfficeScene {
       this.cameraPitch = GAME_PITCH;
       this.cameraDistance = GAME_DISTANCE;
     }
-    const poseChanged = self.seatId !== this.localSeatId || self.drinking !== this.localDrinking;
+    const eating = Boolean(self.eatingUntil);
+    const poseChanged = self.seatId !== this.localSeatId || self.drinking !== this.localDrinking || eating !== this.localEating;
     if (fresh || floorChanged || poseChanged) {
       this.localX = this.lastSentX = self.x;
       this.localZ = this.lastSentZ = self.y;
@@ -488,12 +511,14 @@ export class OfficeScene {
       // change a few frames after the elevator dialog closes, and clearing
       // here would swallow a key the player already pressed. Keys are
       // cleared when the elevator opens and while seated anyway.
-      if (self.seatId || self.drinking) this.keys.clear();
+      if (self.seatId || self.drinking || eating) this.keys.clear();
       this.lastPromptAt = 0;
     }
     this.localSeatId = self.seatId;
     this.localDrinking = self.drinking;
+    this.localEating = eating;
     this.local.setUsingComputer(self.usingComputer);
+    this.local.setFood(self.food, self.eatingUntil);
   }
 
   private clearPlayers(): void {
@@ -502,6 +527,7 @@ export class OfficeScene {
     this.localSeatId = "";
     this.selectComputerScreen(undefined);
     this.localDrinking = false;
+    this.localEating = false;
     this.updateBoard([]);
     for (const entry of this.remotes.values()) entry.avatar.destroy();
     this.remotes.clear();
@@ -521,7 +547,7 @@ export class OfficeScene {
     if (state.screen !== "game") return;
 
     const blocked =
-      this.localSeatId !== "" || this.localDrinking ||
+      this.localSeatId !== "" || this.localDrinking || this.localEating ||
       Boolean(state.emoteWheel || state.rosterOpen || state.elevatorOpen || state.worldPanel);
 
     let forwardInput = 0;
@@ -580,7 +606,7 @@ export class OfficeScene {
   }
 
   private sendMove(time: number): void {
-    if (!this.local || this.localSeatId || this.localDrinking) return;
+    if (!this.local || this.localSeatId || this.localDrinking || this.localEating) return;
     const moved = Math.hypot(this.localX - this.lastSentX, this.localZ - this.lastSentZ);
     const changed =
       moved > 0.025 ||
@@ -642,7 +668,7 @@ export class OfficeScene {
       state.rosterOpen ||
       state.elevatorOpen ||
       state.worldPanel ||
-      this.localDrinking
+      this.localDrinking || this.localEating
     ) {
       state.setPrompt(null);
       return;
@@ -702,6 +728,11 @@ export class OfficeScene {
           distance: station.distance,
         }
       : null;
+    if (stationChoice?.id === "patch-panel") {
+      const task = view?.players.find((player) => player.id === net.selfId)?.maintenance;
+      const rack = task && rackById(task.targetRackId);
+      if (rack && task.inspectedRackId === rack.id) stationChoice.label = `Repair rack ${rack.label}`;
+    }
     if (stationChoice?.id === "elevator") return stationChoice;
     const target = stationChoice;
     const atCubicleEntrance = seat?.seat.computer && seat.distance <= 0.94 &&
@@ -730,14 +761,14 @@ export class OfficeScene {
       state.rosterOpen ||
       state.elevatorOpen ||
       state.worldPanel ||
-      this.localDrinking
+      this.localDrinking || this.localEating
     ) {
       return;
     }
     const choice = this.interactionChoice();
     if (!choice) return;
     const now = performance.now();
-    if (now - this.lastInteractAt < 450 && this.lastInteraction?.id === choice.id && this.lastInteraction.label === choice.label) return;
+    if (choice.network && now - this.lastInteractAt < 450 && this.lastInteraction?.id === choice.id && this.lastInteraction.label === choice.label) return;
     this.lastInteractAt = now;
     this.lastInteraction = choice;
     if (choice.network) net.interact(choice.id);
@@ -746,6 +777,29 @@ export class OfficeScene {
 
   private localInteraction(stationId: string): void {
     if (!this.local) return;
+    const self = net.latest?.players.find((player) => player.id === net.selfId);
+    if (stationId === "server-console") {
+      this.keys.clear(); useGame.getState().setWorldPanel("server-console"); return;
+    }
+    if (rackById(stationId)) {
+      this.keys.clear(); useGame.setState({ inspectedRackId: stationId });
+      net.maintenance({ action: "inspect-rack", rackId: stationId });
+      useGame.getState().setWorldPanel("rack-inspection"); return;
+    }
+    if (stationId === "patch-panel" && (!self?.maintenance.targetRackId || self.maintenance.inspectedRackId !== self.maintenance.targetRackId)) {
+      useGame.getState().addToast("Choose a faulty rack at the server console and inspect it first."); return;
+    }
+    if (isMaintenanceGame(stationId)) {
+      const ownerId = stationId === "find-bug" ? net.latest?.maintenance.qa.ownerId : net.latest?.maintenance.patch.ownerId;
+      if (ownerId && ownerId !== net.selfId) { useGame.getState().addToast("A coworker is using this bench. Give them a moment."); return; }
+    }
+    if (isKitchenStation(stationId)) {
+      unlockKitchenAudio();
+      this.keys.clear();
+      this.dragging = false;
+      useGame.getState().setWorldPanel(stationId);
+      return;
+    }
     if (stationId === BASKETBALL.id || isSoloGame(stationId)) {
       this.keys.clear();
       this.dragging = false;
@@ -824,7 +878,25 @@ export class OfficeScene {
 
   private updateCamera(dt: number): void {
     const state = useGame.getState();
+    const fov = isKitchenStation(state.worldPanel) && this.container.clientHeight > this.container.clientWidth ? 65 : 42;
+    if (this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     const inGame = state.screen === "game" && Boolean(this.local);
+    const shuffleboardSign = this.currentOffice?.shuffleboardSign;
+    if (shuffleboardSign) shuffleboardSign.visible = !(inGame && state.worldPanel === "fridge");
+    if (inGame && state.elevatorOpen) {
+      if (!this.elevatorCabin) this.elevatorCabin = new ElevatorCabin(this.scene, this.materials);
+      this.elevatorCabin.group.visible = true;
+      if (this.local) this.local.root.visible = false;
+      this.labelRenderer.domElement.style.visibility = "hidden";
+      this.elevatorCabin.frameCamera(this.camera, this.container.clientWidth, this.container.clientHeight);
+      return;
+    }
+    if (this.elevatorCabin?.group.visible) {
+      this.elevatorCabin.group.visible = false;
+      this.labelRenderer.domElement.style.visibility = "";
+      this.camera.position.copy(this.cameraTargetState.position);
+      this.camera.lookAt(this.cameraTargetState.target);
+    }
     const firstPerson = this.basketball ?? this.golf ?? this.stationActivity;
     if (firstPerson) {
       if (this.local) this.local.root.visible = false;
@@ -832,6 +904,13 @@ export class OfficeScene {
       firstPerson.frameCamera(this.camera);
       return;
     }
+    if (inGame && isKitchenStation(state.worldPanel) && this.currentOffice?.kitchen) {
+      if (this.local) this.local.root.visible = false;
+      this.labelRenderer.domElement.style.visibility = "hidden";
+      this.currentOffice.kitchen.frameCamera(this.camera, state.worldPanel, this.container.clientWidth, this.container.clientHeight);
+      return;
+    }
+    if (!firstPerson && !state.elevatorOpen) this.labelRenderer.domElement.style.visibility = "";
     if (inGame && this.localComputerScreen) {
       const focusScreen = state.worldPanel === "computer";
       this.localComputerScreen.mesh.material = state.prompt?.id === "computer"
@@ -1027,6 +1106,11 @@ export class OfficeScene {
       }
     }));
     this.offs.push(useGame.subscribe((state, previous) => {
+      if (isMaintenanceGame(previous.worldPanel) && state.worldPanel !== previous.worldPanel) net.maintenance({ action: "cancel", game: previous.worldPanel });
+      if (state.elevatorOpen && !previous.elevatorOpen) {
+        this.keys.clear();
+        this.dragging = false;
+      }
       if ((previous.worldPanel === "basketball" || isSoloGame(previous.worldPanel)) &&
         state.worldPanel !== previous.worldPanel) this.closeFirstPersonGame();
     }));
@@ -1085,6 +1169,14 @@ export class OfficeScene {
 
   private onKeyDown = (event: KeyboardEvent): void => {
     const key = event.key.toLowerCase();
+    if (key === "f" && !event.repeat) {
+      const state = useGame.getState();
+      if (state.screen === "game" && !state.worldPanel && !state.elevatorOpen && !state.emoteWheel && !state.rosterOpen &&
+        !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement)) {
+        net.food({ action: "eat" });
+      }
+    }
+    if (useGame.getState().elevatorOpen) return;
     if (this.basketball) {
       const yaw = key === "arrowright" ? 1 : key === "arrowleft" ? -1 : 0;
       const pitch = key === "arrowup" ? 1 : key === "arrowdown" ? -1 : 0;

@@ -1,5 +1,9 @@
 import * as THREE from "three";
-import { shuffle, type BuildActivity } from "./StationActivity";
+import { type BuildActivity } from "./StationActivity";
+import { PATCH_ORDERS, QA_DEFECTS, rackById } from "@shared/maintenance";
+import { net } from "../../net";
+import { useGame } from "../../../store";
+import { buildQaDevices } from "./qaDevices";
 
 const WIRES = ["#e69964", "#87d6ae", "#94bbfb", "#dc8fc8"];
 const LETTERS = ["A", "B", "C", "D"];
@@ -29,161 +33,112 @@ export const patchPanel: BuildActivity = (station) => {
     plug.visible = false;
     return { port, plug };
   }));
-  const permutations = [[2, 0, 3, 1], [3, 1, 0, 2], [1, 3, 2, 0]];
-  let stage = 0, source = -1, count = 0, mistakes = 0, transition = 0;
-  let feedback = "", finished = false;
-  const connected = new Set<number>();
-
-  function readout() {
-    station.publish({ progress: `Panel ${Math.min(stage + 1, 3)} / 3`, score: `${count} wired`, feedback,
-      hint: source === -1 ? "Tap a source port, then its matching destination." : `Find destination ${LETTERS[source]}.`,
-      action: "Connect" });
-  }
-
+  let source = -1, signature = "", runId = "", previousStage = -1;
+  let completed = false;
+  const held = new Set<string>();
+  net.maintenance({ action: "start-repair" });
   function plugIn(side: number, index: number) {
-    if (finished || transition > 0 || connected.has(index)) return;
-    if (side === 0) {
-      if (source >= 0) ports[0][source].plug.visible = false;
-      source = index;
-      ports[0][source].plug.visible = true;
-      feedback = "";
-    } else if (source === index) {
-      const a = ports[0][index].port.position;
-      const b = ports[1][index].port.position;
-      const sag = 0.084 + index * 0.027;
-      const curve = new THREE.CubicBezierCurve3(
-        new THREE.Vector3(a.x, a.y, a.z + 0.073),
-        new THREE.Vector3(a.x * 0.6, Math.max(0.053, a.y - sag), 0.21 + index * 0.035),
-        new THREE.Vector3(b.x * 0.6, Math.max(0.053, b.y - sag), 0.21 + index * 0.035),
-        new THREE.Vector3(b.x, b.y, b.z + 0.073),
-      );
-      cableParts.push(station.mesh(new THREE.TubeGeometry(curve, 26, 0.009, 7, false),
-        wire[index], 0, 0, 0, cableBay));
-      ports[1][index].plug.visible = true;
-      connected.add(index);
-      source = -1;
-      count++;
-      feedback = "Link up";
-      if (connected.size === LETTERS.length) transition = 1.0;
-    } else if (source >= 0) {
-      mistakes++;
-      feedback = "Wrong socket";
-    }
-    readout();
+    const patch = net.latest?.maintenance.patch;
+    if (!patch || patch.ownerId !== net.selfId || patch.nextAt || patch.connected.includes(index) || completed) return;
+    if (side === 0) { source = index; signature = ""; }
+    else if (source >= 0) net.maintenance({ action: "connect-port", runId: patch.runId, stage: patch.stage, source, destination: index });
   }
-
   ports.forEach((side, i) => side.forEach(({ port }, index) => station.choose(port, () => plugIn(i, index))));
-  function setStage() {
-    ports[1].forEach(({ port }, index) => { port.position.y = 0.379 - permutations[stage][index] * 0.092; });
+  function sync() {
+    if (completed) return;
+    const view = net.latest, patch = view?.maintenance.patch;
+    const self = view?.players.find((player) => player.id === net.selfId);
+    if (!patch || !self) return;
+    if (patch.ownerId === net.selfId) runId = patch.runId;
+    const result = self.maintenance.repairResult;
+    if (runId && result?.runId === runId) {
+      completed = true;
+      station.finish("12 / 12", `Rack ${rackById(result.rackId)?.label} is back online · ${result.mistakes} wrong connections`);
+      station.publish({ action: "Back to server room" }); return;
+    }
+    if (patch.ownerId !== net.selfId) {
+      const owner = view.players.find((player) => player.id === patch.ownerId)?.name;
+      station.publish({ score: "0 wired", progress: "Patch panel", busy: true, hint: owner ? `${owner} is repairing a rack.` : "Inspect a faulty rack, then return to the patch panel.", feedback: runId ? "Repair interrupted. Your rack still needs attention." : undefined });
+      return;
+    }
+    const key = `${patch.runId}:${patch.stage}:${patch.connected}:${patch.mistakes}:${patch.nextAt}:${source}`;
+    if (signature === key) return;
+    signature = key;
+    if (patch.stage !== previousStage) { source = -1; previousStage = patch.stage; }
+    if (source >= 0 && patch.connected.includes(source)) source = -1;
+    for (const part of cableParts) { part.removeFromParent(); part.geometry.dispose(); }
+    cableParts.length = 0;
+    ports[1].forEach(({ port }, index) => { port.position.y = 0.379 - PATCH_ORDERS[patch.stage][index] * 0.092; });
+    ports.forEach((side, sideIndex) => side.forEach(({ plug }, index) => { plug.visible = patch.connected.includes(index) || sideIndex === 0 && source === index; }));
+    for (const index of patch.connected) {
+      const a = ports[0][index].port.position, b = ports[1][index].port.position;
+      const sag = 0.084 + index * 0.027;
+      const curve = new THREE.CubicBezierCurve3(new THREE.Vector3(a.x, a.y, a.z + 0.073),
+        new THREE.Vector3(a.x * 0.6, Math.max(0.053, a.y - sag), 0.21 + index * 0.035),
+        new THREE.Vector3(b.x * 0.6, Math.max(0.053, b.y - sag), 0.21 + index * 0.035), new THREE.Vector3(b.x, b.y, b.z + 0.073));
+      cableParts.push(station.mesh(new THREE.TubeGeometry(curve, 26, 0.009, 7, false), wire[index], 0, 0, 0, cableBay));
+    }
+    station.publish({ progress: `Rack ${rackById(patch.rackId)?.label} · Panel ${patch.stage + 1} / 3`,
+      score: `${patch.stage * 4 + patch.connected.length} wired`, busy: Boolean(patch.nextAt), action: "Connect",
+      feedback: patch.nextAt ? "Panel linked" : `${patch.mistakes} wrong connections`,
+      hint: source < 0 ? "Choose a source (1–4), then its matching destination (A–D)." : `Connect source ${LETTERS[source]} to destination ${LETTERS[source]}.`,
+      repair: { rack: rackById(patch.rackId)?.label ?? "", stage: patch.stage, connected: [...patch.connected], source, mistakes: patch.mistakes } });
   }
-  setStage();
-  readout();
-  return {
-    update(dt) {
-      if (transition === 0 || finished) return;
-      transition = Math.max(0, transition - dt);
-      if (transition > 0) return;
-      stage++;
-      if (stage === permutations.length) {
-        finished = true;
-        station.finish(`${count} / 12`, `${mistakes} wrong connections`);
-        return;
-      }
-      for (const part of cableParts) { part.removeFromParent(); part.geometry.dispose(); }
-      cableParts.length = 0;
-      connected.clear();
-      ports.flat().forEach(({ plug }) => { plug.visible = false; });
-      setStage();
-      readout();
-    },
-  };
+  station.publish({ score: "0 wired", progress: "Patch panel", busy: true, hint: "Preparing the repair…" });
+  return { update: sync, replay: () => useGame.getState().setWorldPanel(null), key(key, down) {
+    if (!/^[1-4a-d]$/.test(key)) return false;
+    if (!down) { held.delete(key); return true; }
+    if (held.has(key)) return true;
+    held.add(key);
+    if (/^[1-4]$/.test(key)) { plugIn(0, Number(key) - 1); return true; }
+    if (/^[a-d]$/.test(key)) { plugIn(1, key.charCodeAt(0) - 97); return true; }
+    return false;
+  } };
 };
 
-const DEFECTS = ["Status light", "USB module", "Antenna", "Battery clip", "Status light"];
 export const findBug: BuildActivity = (station) => {
-  const bench = station.color("#2c4246");
-  const shell = station.color("#53626b", { metalness: 0.43 });
-  const top = station.color("#a5ada6", { metalness: 0.34 });
-  const plastic = station.color("#211f28");
-  const green = station.color("#a0e09e", { emissive: "#4bba74", emissiveIntensity: 1.05 });
-  const red = station.color("#fc8278", { emissive: "#cb4b3d", emissiveIntensity: 1.15 });
-  const clear = station.color("#d8ba83");
-  station.box(1.27, 0.023, 0.55, bench, 0, 0.012, 0);
-  station.box(0.31, 0.051, 0.32, top, -0.43, 0.047, 0);
-  station.label(["REFERENCE"], 0.24, 0.056, -0.43, 0.072, 0.177);
-  station.label(["UNITS UNDER TEST"], 0.74, 0.06, 0.18, 0.297, -0.242);
-  const lamps: THREE.Mesh[] = [];
-  const sockets: THREE.Mesh[] = [];
-  const antennae: THREE.Group[] = [];
-  const clips: THREE.Mesh[] = [];
-  const probes = [-0.43, -0.10, 0.19, 0.48].map((x, i) => {
-    const base = new THREE.Group();
-    base.position.set(x, i === 0 ? 0.066 : 0.026, -0.018);
-    station.group.add(base);
-    station.box(0.231, 0.144, 0.217, shell, 0, 0.075, 0, base);
-    station.box(0.215, 0.015, 0.200, top, 0, 0.149, 0, base);
-    station.box(0.202, 0.104, 0.017, plastic, 0, 0.087, 0.107, base);
-    lamps.push(station.mesh(new THREE.SphereGeometry(0.019, 14, 8), green, -0.065, 0.103, 0.119, base));
-    sockets.push(station.box(0.072, 0.029, 0.012, clear, 0.018, 0.073, 0.121, base));
-    clips.push(station.box(0.052, 0.019, 0.109, clear, 0.069, 0.167, 0.023, base));
-    const stem = new THREE.Group();
-    stem.position.set(-0.07, 0.158, -0.067);
-    base.add(stem);
-    station.cylinder(0.012, 0.018, 0.049, plastic, 0, 0.025, 0, stem, 12);
-    station.cylinder(0.006, 0.008, 0.124, plastic, 0, 0.098, 0, stem, 12);
-    station.mesh(new THREE.SphereGeometry(0.008, 10, 7), green, 0, 0.16, 0, stem);
-    antennae.push(stem);
-    const index = i === 0 ? "REF" : String(i);
-    station.label([index], 0.060, 0.047, 0.064, 0.117, 0.121, { parent: base });
-    return base;
-  });
-
-  const faults = [...shuffle([1, 2, 3]), 1 + Math.floor(Math.random() * 3), 1 + Math.floor(Math.random() * 3)];
-  let batch = 0, points = 0, settled = 0, seconds = 0;
-  let finished = false, message = "";
-  function readout() {
-    station.publish({ progress: `Batch ${Math.min(batch + 1, 5)} / 5`, score: String(points), feedback: message,
-      hint: "Compare the physical units with the reference. Tap the faulty unit.", action: "Flag unit" });
-  }
-  function setBatch() {
-    for (let index = 0; index < probes.length; index++) {
-      const fault = faults[batch] === index;
-      lamps[index].material = fault && (batch === 0 || batch === 4) ? red : green;
-      sockets[index].rotation.z = fault && batch === 1 ? Math.PI / 2 : 0;
-      antennae[index].rotation.z = fault && batch === 2 ? -0.93 : 0;
-      clips[index].visible = !(fault && batch === 3);
-    }
-  }
-  function mark(index: number) {
-    if (finished || settled > 0 || index === 0) return;
-    const correct = index === faults[batch];
-    if (correct) points++;
-    message = correct ? "Fault isolated" : `Missed · ${DEFECTS[batch]}`;
-    settled = 0.92;
-    readout();
-  }
-  probes.forEach((probe, index) => station.choose(probe, () => mark(index)));
-  setBatch();
-  readout();
-  return {
-    update(dt) {
-      if (finished) return;
-      seconds += dt;
-      if (seconds > 50) {
-        finished = true;
-        station.finish(`${points} / 5`, "Time up");
-      } else if (settled > 0) {
-        settled = Math.max(0, settled - dt);
-        if (settled > 0) return;
-        batch++;
-        if (batch === faults.length) {
-          finished = true;
-          station.finish(`${points} / 5`, "Inspection complete");
-        } else {
-          setBatch();
-          readout();
-        }
-      }
-    },
+  const devices = buildQaDevices(station);
+  let signature = "", runId = "", completed = false;
+  const held = new Set<string>();
+  net.maintenance({ action: "start-qa" });
+  const flag = (unit: number) => {
+    const qa = net.latest?.maintenance.qa;
+    if (qa?.ownerId === net.selfId && !qa.nextAt && !completed) net.maintenance({ action: "flag-unit", runId: qa.runId, batch: qa.batch, unit });
   };
+  devices.probes.forEach((probe, index) => { if (index) station.choose(probe, () => flag(index)); });
+  function sync() {
+    if (completed) return;
+    const view = net.latest, qa = view?.maintenance.qa;
+    const self = view?.players.find((player) => player.id === net.selfId);
+    if (!qa || !self) return;
+    if (qa.ownerId === net.selfId) runId = qa.runId;
+    const result = self.maintenance.qaResult;
+    if (runId && result?.runId === runId) {
+      completed = true; devices.summary(result.correct === result.total);
+      station.finish(`${result.correct} / ${result.total}`, result.timedOut ? "Inspection timed out · unfinished units need review" : result.correct === result.total ? "Batch verified · all faulty units cleared" : "Inspection recorded · missed units need review");
+      station.publish({ action: "Inspect another batch" }); return;
+    }
+    if (qa.ownerId !== net.selfId) {
+      const owner = view.players.find((player) => player.id === qa.ownerId)?.name;
+      station.publish({ score: "0 / 5", progress: "QA inspection", busy: true, hint: owner ? `${owner} is using the QA bench.` : "Preparing the QA bench…", feedback: runId ? "Inspection interrupted. Exit and start again." : undefined });
+      return;
+    }
+    const remaining = Math.max(0, Math.ceil((qa.deadline - net.serverNow()) / 1000));
+    const key = `${qa.runId}:${qa.batch}:${qa.choices}:${qa.nextAt}:${remaining}`;
+    if (key === signature) return;
+    signature = key;
+    const choice = qa.choices[qa.batch], correct = choice === qa.faults[qa.batch];
+    devices.apply(qa.batch, qa.faults[qa.batch], Boolean(choice && correct), choice && !correct ? choice : 0);
+    const points = qa.choices.filter((choice, index) => choice === qa.faults[index]).length;
+    station.publish({ score: `${points} / 5`, progress: `Batch ${qa.batch + 1} / 5 · ${remaining}s`, busy: Boolean(qa.nextAt), action: "Flag unit",
+      feedback: choice ? correct ? "Fault isolated · unit cleared" : `Needs review · ${QA_DEFECTS[qa.batch]}` : "Compare each unit to the reference.",
+      hint: "Tap the faulty device, or choose unit 1–3.", inspection: { correct: points, total: 5, remaining, choices: [...qa.choices] } });
+  }
+  station.publish({ score: "0 / 5", progress: "QA inspection", busy: true, hint: "Preparing the QA bench…" });
+  return { update: sync, key(key, down) {
+    if (!/^[1-3]$/.test(key)) return false;
+    if (!down) { held.delete(key); return true; }
+    if (!held.has(key)) { held.add(key); flag(Number(key)); }
+    return true;
+  } };
 };

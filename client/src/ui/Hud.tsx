@@ -11,7 +11,10 @@ import { LoadingOverlay } from "./LoadingOverlay";
 import { RosterPanel } from "./RosterPanel";
 import { Toasts } from "./Toasts";
 import { WorldPanel } from "./WorldPanel";
+import { CarriedFood } from "./KitchenPanel";
+import { MaintenanceObjective } from "./ServerPanel";
 import { DoorIcon, MenuIcon } from "./icons";
+import { PresetPortrait } from "./Portrait";
 
 const SoloGameHud = lazy(() =>
   import("./solo/SoloGameHud").then((module) => ({
@@ -45,7 +48,7 @@ export function Hud() {
     emoteWheel || rosterOpen || elevatorOpen || worldPanel || leaveOpen,
   );
   const promptVisible = prompt && !modalOpen && !touch;
-  const showHud = worldPanel !== "computer";
+  const showHud = worldPanel !== "computer" && !elevatorOpen;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -74,7 +77,7 @@ export function Hud() {
         return;
       }
 
-      if (event.key.toLowerCase() === "q" && !modalOpen) {
+      if (event.key.toLowerCase() === "q" && !modalOpen && !event.repeat) {
         event.preventDefault();
         toggleEmoteWheel();
       }
@@ -108,9 +111,13 @@ export function Hud() {
       {showHud && (
         <>
           <section className="hud-status" aria-label="Player status">
-            <div className="floor-status" role="status" aria-label={location}>
-              <span className="floor-code">{floor === BASEMENT_FLOOR ? floorCode(floor) : `${floorCode(floor)}F`}</span>{" "}
-              <span className="floor-name">{locationName}</span>
+            {self && <PresetPortrait preset={self.preset} appearance={self.appearance} name={self.name} className="hud-avatar" />}
+            <div className="hud-identity">
+              <strong className="hud-player-name">{self?.name ?? "Your office"}</strong>
+              <div className="floor-status" role="status" aria-label={location}>
+                <span className="floor-code">{floor === BASEMENT_FLOOR ? floorCode(floor) : `${floorCode(floor)}F`}</span>{" "}
+                <span className="floor-name">{locationName}</span>
+              </div>
             </div>
           </section>
 
@@ -145,6 +152,8 @@ export function Hud() {
       )}
 
       <Toasts />
+      {showHud && !modalOpen && <CarriedFood />}
+      {showHud && !modalOpen && <MaintenanceObjective />}
       <Joystick />
       <TouchControls />
       <RosterPanel />
@@ -192,18 +201,6 @@ export function Hud() {
         </div>
       )}
 
-      {touch && (
-        <div
-          className="rotate-hint"
-          role="dialog"
-          aria-label="Rotate your device"
-        >
-          <span className="rotate-phone" aria-hidden="true">
-            ⟳
-          </span>
-          <h2>Rotate to play</h2>
-        </div>
-      )}
       <LoadingOverlay />
     </div>
   );

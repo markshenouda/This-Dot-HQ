@@ -2,28 +2,29 @@
   <title>This Dot HQ</title>
   <defs>
     <filter id="raised" x="-10%" y="-10%" width="120%" height="120%">
-      <feDropShadow dx="0" dy="1" stdDeviation="1" flood-color="#17194e" flood-opacity=".8"/>
+      <feDropShadow dx="0" dy="1" stdDeviation="1" flood-color="#0e1511" flood-opacity=".8"/>
     </filter>
   </defs>
-  <rect x="5" y="5" width="890" height="290" rx="27" fill="#34358f" stroke="#24256a" stroke-width="2"/>
+  <rect x="5" y="5" width="890" height="290" rx="27" fill="#19211d" stroke="#111913" stroke-width="2"/>
   <rect x="20" y="20" width="860" height="260" rx="25" stroke="#fffef7" stroke-width="4" filter="url(#raised)"/>
   <g fill="#fffef7" font-family="Arial, Helvetica, sans-serif" font-weight="700" letter-spacing="-3" filter="url(#raised)">
     <text x="75" y="125" font-size="110">This</text>
     <text x="75" y="249" font-size="110">Dot HQ</text>
   </g>
-  <g filter="url(#raised)">
-    <rect x="641" y="44" width="215" height="215" rx="19" stroke="#fffef7" stroke-width="2.5"/>
-    <g transform="translate(653 59)" fill="#fffef7">
-      <circle cx="42" cy="29" r="12"/>
-      <path d="M31 45h22c10 0 17 8 17 19v39a6 6 0 0 1-12 0V69h-3v88a7 7 0 0 1-14 0v-53h-3v53a7 7 0 0 1-14 0V69h-3v34a6 6 0 0 1-12 0V64c0-11 8-19 22-19Z"/>
-      <rect x="-1" y="108" width="28" height="41" rx="1"/>
-      <path d="M7 108v-5a6 6 0 0 1 12 0v5" fill="none" stroke="#fffef7" stroke-width="3"/>
-      <circle cx="142" cy="62" r="12"/>
-      <path d="M142 79c-8-2-14 3-16 11l-8 29 28 5 8-27c3-8-2-16-12-18Z"/>
-      <path d="M141 123c9-1 15 4 15 12s-5 12-13 13l-35 2-13 38a8 8 0 0 1-16-6l16-47c2-5 6-8 12-8l34-4Z"/>
-      <path d="m140 90-22 25-27 8" fill="none" stroke="#34358f" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="m140 90-22 25-27 8" fill="none" stroke="#fffef7" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M163 91v65h-42m42 0v36m-42-36v36M64 134h52m-44 0v58" fill="none" stroke="#fffef7" stroke-width="4"/>
+  <g transform="translate(641 44) scale(1.1)" filter="url(#raised)">
+    <rect width="195" height="195" rx="21" stroke="#fffef7" stroke-width="4.5"/>
+    <g fill="#fffef7">
+      <circle cx="53.5" cy="33.5" r="10.8"/>
+      <path d="M40.5 48.5h26C74.5 48.5 81 55 81 63v31.5a6 6 0 0 1-12 0V66h-2v85a6.5 6.5 0 0 1-13 0v-45h-3v45a6.5 6.5 0 0 1-13 0V66h-2v28.5a5 5 0 0 1-10 0V63c0-8 6.5-14.5 14.5-14.5Z"/>
+      <rect x="12" y="105" width="29" height="28" rx="2"/>
+      <path d="M22 105v-5a5 5 0 0 1 10 0v5" fill="none" stroke="#fffef7" stroke-width="3"/>
+      <circle cx="159" cy="66.5" r="11"/>
+      <path d="M164 86c4-2 7 2 7 8v36c0 8-5 12-13 12h-15l-11 28c-4 10-18 4-14-6l14-29c3-8 7-8 11-8h8l7-33c1-4 2-6 6-8Z"/>
+      <path d="m159 88-12 26-24 3" fill="none" stroke="#19211d" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="m159 88-12 26-24 3" fill="none" stroke="#fffef7" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M82 129h42" fill="none" stroke="#fffef7" stroke-width="7" stroke-linecap="round"/>
+      <path d="M85 132v41m92-29h-31v30" fill="none" stroke="#fffef7" stroke-width="6" stroke-linejoin="round"/>
+      <path d="M174 90a3 3 0 0 1 6 0v84h-6Z"/>
     </g>
   </g>
 </svg>

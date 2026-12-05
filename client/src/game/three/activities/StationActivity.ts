@@ -16,6 +16,8 @@ export interface StationRound {
   lives?: number;
   countdown?: string;
   swag?: SwagRound;
+  inspection?: { correct: number; total: number; remaining: number; choices: number[] };
+  repair?: { rack: string; stage: number; connected: number[]; source: number; mistakes: number };
 }
 
 type Gesture = "down" | "move" | "up" | "cancel";
@@ -27,6 +29,7 @@ export interface ActivityControls {
   pointer?: (phase: Gesture, ray: THREE.Ray) => void;
   key?: (key: string, down: boolean) => boolean;
   power?: (value: number) => void;
+  replay?: () => void;
   /** Lets a game own the first-person camera (the RC car follows the floor). */
   frameCamera?: (camera: THREE.PerspectiveCamera) => void;
 }
@@ -50,7 +53,7 @@ export class StationActivity {
   private pitch = 0;
 
   constructor(
-    scene: THREE.Scene,
+    scene: THREE.Object3D,
     id: StationGameId,
     private readonly build: BuildActivity,
     private readonly onRound: (round: StationRound) => void,
@@ -76,6 +79,7 @@ export class StationActivity {
 
   primary(camera: THREE.PerspectiveCamera): void {
     if (this.round.finished) {
+      if (this.controls.replay) { this.controls.replay(); return; }
       this.clear();
       this.round = { score: "", progress: "", hint: "" };
       this.yaw = 0;

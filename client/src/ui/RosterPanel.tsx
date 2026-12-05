@@ -32,13 +32,8 @@ export function RosterPanel() {
       <aside className="roster-panel" aria-label="People in the office">
         <header className="drawer-head">
           <div>
-            <span className="eyebrow">THIS DOT HQ</span>
-            <h2>
-              In the office
-              <span className="drawer-count">
-                {online} online
-              </span>
-            </h2>
+            <span className="eyebrow">{online} coworker{online === 1 ? "" : "s"} online</span>
+            <h2>In the office</h2>
           </div>
           <button
             type="button"

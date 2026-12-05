@@ -6,6 +6,7 @@ import type {
   ToastTone,
 } from "@shared/protocol";
 import type { FloorId } from "@shared/constants";
+import type { KitchenStation } from "@shared/food";
 import { BASKETBALL } from "@shared/basketball";
 import { isSoloGame, SOLO_GAMES, type SoloGameId } from "@shared/soloGames";
 import { bus } from "./game/bus";
@@ -35,6 +36,9 @@ type WorldPanel =
   | "computer"
   | "menu"
   | "basketball"
+  | KitchenStation
+  | "server-console"
+  | "rack-inspection"
   | SoloGameId;
 
 interface GameState {
@@ -53,6 +57,7 @@ interface GameState {
   rosterOpen: boolean;
   elevatorOpen: boolean;
   worldPanel: WorldPanel | null;
+  inspectedRackId: string | null;
   basketballRound: BasketballRound | null;
   golfRound: GolfRound | null;
   stationRound: StationRound | null;
@@ -121,6 +126,7 @@ export const useGame = create<GameState>((set, get) => ({
   rosterOpen: false,
   elevatorOpen: false,
   worldPanel: null,
+  inspectedRackId: null,
   basketballRound: null,
   golfRound: null,
   stationRound: null,

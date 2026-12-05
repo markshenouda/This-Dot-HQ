@@ -6,6 +6,8 @@ import type {
   OfficeView,
 } from "@shared/protocol";
 import type { EmoteId } from "@shared/constants";
+import type { FoodPayload } from "@shared/food";
+import type { MaintenancePayload } from "@shared/maintenance";
 import { bus } from "./bus";
 
 class NetClient {
@@ -17,11 +19,15 @@ class NetClient {
   private reconnectSince = 0;
   private lastInputAt = 0;
   private currentActivity: string | null = null;
+  private clockOffset = 0;
   selfId = "";
   latest: OfficeView | null = null;
 
   get connected(): boolean {
     return this.socket?.readyState === WebSocket.OPEN;
+  }
+  serverNow(): number {
+    return Date.now() + this.clockOffset;
   }
 
   async resume(): Promise<boolean> {
@@ -81,6 +87,7 @@ class NetClient {
         if (generation !== this.generation) return;
         const { type, payload } = JSON.parse(event.data);
         if (type === "snapshot") {
+          if (Number.isFinite(payload.serverTime)) this.clockOffset = payload.serverTime - Date.now();
           hasSnapshot = true;
           this.latest = payload;
           bus.emit("snapshot", payload);
@@ -155,6 +162,12 @@ class NetClient {
   }
   interact(stationId: string) {
     this.send("interact", { stationId });
+  }
+  food(payload: FoodPayload) {
+    this.send("food", payload);
+  }
+  maintenance(payload: MaintenancePayload) {
+    this.send("maintenance", payload);
   }
   writeBoard(text: string) {
     this.send("board:write", { text });

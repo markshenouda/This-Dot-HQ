@@ -1,4 +1,4 @@
-import { HAIR_COLORS, OUTFIT_COLORS, SKIN_TONES, type AvatarAppearance, type HairStyle } from "@shared/avatar";
+import { BOTTOM_COLORS, HAIR_COLORS, OUTFIT_COLORS, SHOE_COLORS, SKIN_TONES, type AvatarAppearance, type HairStyle } from "@shared/avatar";
 
 export interface AvatarLook {
   skin: number;
@@ -18,6 +18,8 @@ export interface AvatarLook {
   shortSleeves?: boolean;
   mug?: boolean;
   build?: "slim" | "regular" | "broad";
+  accessory?: AvatarAppearance["accessory"];
+  accessoryColor?: number;
 }
 
 /**
@@ -133,12 +135,25 @@ export const AVATAR_LOOKS: Record<string, AvatarLook> = {
 
 export function lookForPlayer(preset: string, appearance: AvatarAppearance | null): AvatarLook {
   if (!appearance) return AVATAR_LOOKS[preset] ?? AVATAR_LOOKS.manager;
+  const style = appearance.outfitStyle ?? "tee";
+  const color = OUTFIT_COLORS[appearance.outfit].color;
   return {
     ...AVATAR_LOOKS.custom,
     skin: SKIN_TONES[appearance.skin].color,
     hair: HAIR_COLORS[appearance.hairColor].color,
     hairStyle: appearance.hairStyle,
-    shirt: OUTFIT_COLORS[appearance.outfit].color,
+    shirt: style === "jacket" ? 0xe7ddc4 : color,
+    jacket: style === "jacket" ? color : undefined,
+    accent: style === "classic" ? 0x364854 : undefined,
+    crewneck: style === "tee" || style === "sweater",
+    shortSleeves: style === "tee",
+    skirt: appearance.bottoms === "skirt",
+    pants: BOTTOM_COLORS[appearance.bottomColor ?? "charcoal"].color,
+    shoes: SHOE_COLORS[appearance.shoes ?? "espresso"].color,
     glasses: appearance.glasses ? "round" : false,
+    accessory: appearance.accessory ?? "none",
+    accessoryColor: color,
+    earrings: appearance.earrings === true,
+    mustache: appearance.mustache === true,
   };
 }

@@ -148,6 +148,13 @@
 .app-root .avatar-swatch[aria-pressed="true"] { outline: 2px solid var(--retro-title); outline-offset: 3px; }
 .app-root .avatar-glasses { color: #344635; font-size: 13px; }
 .app-root .avatar-glasses input { accent-color: var(--retro-title); }
+.app-root .avatar-tabs button[aria-selected="true"] {
+  border-style: inset;
+  background: var(--retro-selected);
+  box-shadow: none;
+  font-weight: 700;
+}
+.app-root .avatar-preview-actions button { background: var(--retro-face); }
 .app-root .avatar-submit { min-height: 42px; font-size: 14px; }
 
 /* Quiet Corners keeps the persistent HUD out of the office's center. */
@@ -333,8 +340,6 @@
 .app-root .loading-track { height: 12px; margin-inline: 24px; border: 2px inset var(--retro-light); border-radius: 0; background: var(--retro-field); }
 .app-root .loading-track span { background: var(--retro-title); }
 .app-root .loading-slow { color: #7c3028 !important; font-size: 12px !important; }
-.app-root .rotate-hint { background: var(--retro-face); color: var(--ink); }
-.app-root .rotate-hint h2 { font-family: var(--font-sans); }
 
 /* Walk-up games retain clear contrast against the world. */
 .app-root .basketball-hud { color: var(--ink); }
@@ -372,7 +377,7 @@
 
 @media (max-width: 700px) and (orientation: portrait) {
   .app-root .avatar-setup { grid-template-columns: minmax(0, 1fr); }
-  .app-root .avatar-stage { min-height: 280px; margin: 0 12px; }
+  .app-root .avatar-stage { min-height: 320px; margin: 0 12px; }
   .app-root .avatar-editor { padding: 12px 16px 20px; }
 }
 
@@ -415,4 +420,6 @@
   .app-root :is(.elevator-header, .emote-head, .drawer-head) .icon-button { width: 40px; height: 40px; }
   .app-root :is(.avatar-field input, .avatar-field select, .field input) { min-height: 42px; font-size: 16px; }
   .app-root .avatar-swatch { width: 32px; height: 32px; }
+  .app-root .avatar-details .avatar-glasses { min-height: 36px; }
+  .app-root .avatar-preview-actions button { min-height: 40px; }
 }
