@@ -1702,6 +1702,7 @@ function buildPhotoBooth(parent: THREE.Group, prop: PropDef): THREE.Group {
   const booth = new THREE.Group();
   booth.name = prop.id;
   booth.position.set(prop.x, 0, prop.z);
+  booth.rotation.y = prop.rotation ?? 0;
   parent.add(booth);
   const { width, depth } = PHOTO_BOOTH;
   const enamel = new THREE.MeshStandardMaterial({ color: 0x284a44, roughness: 0.48 });

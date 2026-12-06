@@ -56,6 +56,7 @@ import { CREATURE_IDS, CREATURES, createCreature, ridingCreature, type CreatureI
 import { PaperPlanes } from "./PaperPlanes";
 import { DanceOff } from "./DanceOff";
 import { PhotoBooth } from "./PhotoBooth";
+import { PHOTO_BOOTH } from "../../shared/photoBooth";
 
 export interface Client {
   sessionId: string;
@@ -195,6 +196,7 @@ export class EventEngine {
     const player = this.state.players.get(id);
     const presence = this.presence.get(id);
     if (!player || !presence) return false;
+    this.photoBooth.release(id);
     player.connected = true;
     presence.lastSeenAt = Date.now();
     presence.disconnectAt = 0;
@@ -276,9 +278,9 @@ export class EventEngine {
             ? "Computer"
             : activity === "photo-booth"
               ? "Photo Booth"
-            : activity === "server-console" || activity === "rack-inspection"
-              ? "Server diagnostics"
-            : "Exploring";
+              : activity === "server-console" || activity === "rack-inspection"
+                ? "Server diagnostics"
+                : "Exploring";
       if (payload?.input === true) presence.lastActiveAt = Date.now();
       return;
     }
@@ -460,6 +462,13 @@ export class EventEngine {
       player.food ??= null;
       player.eatingUntil ??= 0;
       player.maintenance ??= createPlayerMaintenance();
+      // A saved standing position may be covered by the new booth footprint.
+      if (player.floor === PHOTO_BOOTH.floor && !player.seatId &&
+        !isWalkable(player.x, player.y, PLAYER_RADIUS, player.floor)) {
+        player.x = PHOTO_BOOTH.queueX;
+        player.y = PHOTO_BOOTH.queueZ;
+        player.moving = false;
+      }
     }
     this.state.kitchen = saved.kitchen ?? createKitchen();
     this.state.maintenance = saved.maintenance ?? createMaintenance();

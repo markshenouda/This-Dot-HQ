@@ -1,0 +1,168 @@
+.photo-station {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  color: var(--ink);
+  background: radial-gradient(ellipse at 50% 40%, #302724, #1b221e 61%, #101713);
+  border: 0;
+  box-sizing: border-box;
+  animation: photo-station-enter 200ms ease-out;
+}
+
+.photo-station[open] { display: flex; flex-direction: column; }
+.photo-station::backdrop { background: #101713a6; }
+
+.photo-station-header {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: max(12px, env(safe-area-inset-top)) clamp(14px, 3vw, 38px) 10px;
+}
+
+.photo-station-header h2 { margin: 0; font: 600 clamp(21px, 3vw, 29px)/1.15 Georgia, serif; }
+.photo-station-exit { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+
+.photo-station-view {
+  position: relative;
+  display: grid;
+  flex: 1 0 158px;
+  place-items: center;
+  container-type: size;
+  margin: 0 clamp(10px, 3vw, 38px) 10px;
+}
+
+.photo-station-stage {
+  grid-area: 1 / 1;
+  position: relative;
+  width: min(100%, 181.81cqh, 1200px);
+  overflow: hidden;
+  background: #542d3a;
+  border-radius: 4px;
+  outline: 1px solid #e8bc9e42;
+  box-shadow: 0 3px 36px #060a0780;
+}
+
+.photo-station-stage canvas { display: block; width: 100%; height: auto; }
+.photo-station-view.is-print .photo-station-stage { opacity: .28; filter: blur(3px); }
+
+.photo-station-corners {
+  position: absolute;
+  inset: clamp(10px, 2.5cqw, 30px);
+  pointer-events: none;
+  --mark: #fff0dcca;
+  --length: clamp(13px, 3.3cqw, 36px);
+  background:
+    linear-gradient(var(--mark), var(--mark)) left top / var(--length) 2px,
+    linear-gradient(var(--mark), var(--mark)) left top / 2px var(--length),
+    linear-gradient(var(--mark), var(--mark)) right top / var(--length) 2px,
+    linear-gradient(var(--mark), var(--mark)) right top / 2px var(--length),
+    linear-gradient(var(--mark), var(--mark)) left bottom / var(--length) 2px,
+    linear-gradient(var(--mark), var(--mark)) left bottom / 2px var(--length),
+    linear-gradient(var(--mark), var(--mark)) right bottom / var(--length) 2px,
+    linear-gradient(var(--mark), var(--mark)) right bottom / 2px var(--length);
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 1px 4px #2a151e);
+}
+
+.photo-station-live {
+  position: absolute;
+  top: clamp(17px, 3.5cqw, 41px);
+  left: clamp(17px, 3.5cqw, 41px);
+  padding: 5px 8px;
+  border-radius: 3px;
+  background: #241a1cee;
+  color: #fff2e0;
+  font: 11px/1.2 monospace;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+
+.photo-station-live::before { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: #eda59b; content: ""; }
+.photo-station-unavailable, .photo-station-countdown { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.photo-station-unavailable { margin: 0; padding: 12px; color: #fff1da; text-align: center; }
+.photo-station-countdown strong {
+  align-self: end;
+  min-width: 1ch;
+  margin-bottom: clamp(14px, 5cqh, 44px);
+  padding: 4px 18px;
+  border: 1px solid #fff0dc51;
+  border-radius: 7px;
+  color: #fff1df;
+  background: #27171cd9;
+  font: 700 clamp(28px, 6cqh, 60px)/1.15 Georgia, serif;
+}
+
+.photo-station-print {
+  grid-area: 1 / 1;
+  z-index: 1;
+  display: block;
+  width: min(93%, 137cqh, 900px);
+  height: auto;
+  border-radius: 3px;
+  box-shadow: 0 16px 46px #080905bd;
+  animation: photo-station-develop 340ms cubic-bezier(.2, .8, .25, 1) both;
+}
+
+.photo-station-dock {
+  display: grid;
+  flex: none;
+  gap: 8px;
+  padding: 10px clamp(14px, 3vw, 38px) max(14px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: #121b17;
+}
+
+.photo-station-controls,
+.photo-station-reactions,
+.photo-station-notice { width: min(100%, 1200px); margin: 0 auto; }
+.photo-station-controls { display: flex; justify-content: space-between; align-items: center; gap: 8px 18px; }
+.photo-station-info { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; min-width: 0; }
+.photo-station-queue { display: flex; gap: 8px; align-items: baseline; font-size: 12px; font-weight: 650; white-space: nowrap; }
+.photo-station-queue > span:last-child { color: var(--gold); font: 12px monospace; }
+.photo-station-roster { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.photo-station-roster li { min-width: 0; padding: 4px 7px; border: 1px solid var(--line); border-radius: 4px; background: #223029; font-size: 11px; overflow-wrap: anywhere; }
+.photo-station-roster li.is-photographer { border-color: #d8b98c52; }
+.photo-station-roster small { font-size: inherit; color: var(--ink-dim); }
+.photo-station-roster .is-photographer small:last-child { color: var(--gold); }
+.photo-station-notice { min-height: 1.45em; color: var(--ink-dim); font-size: 12px; line-height: 1.45; }
+
+.photo-station-reactions { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.photo-station-reaction-label { color: var(--ink-dim); font-size: 12px; white-space: nowrap; }
+.photo-station-reaction-choices { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; }
+.app-root .photo-station-reactions button { display: flex; gap: 6px; align-items: center; justify-content: center; padding: 3px; font-size: 11px; border-radius: 6px; }
+.photo-station-reactions button span { font-size: 18px; line-height: 1; }
+.app-root .photo-station-reactions button[aria-pressed="true"] { border-color: var(--gold); color: #fff3d9; background: #66513c; }
+.photo-station-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; }
+.photo-station-actions button { white-space: nowrap; }
+.photo-station-actions .text-button { min-height: 44px; padding: 0 6px; }
+
+@media (max-width: 760px) {
+  .photo-station-reactions { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .app-root .photo-station-reactions button { flex-direction: column; gap: 3px; }
+}
+
+@media (max-width: 510px) {
+  .photo-station-reaction-choices { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .photo-station-controls { flex-wrap: wrap; }
+  .photo-station-actions { justify-content: flex-start; }
+}
+
+@keyframes photo-station-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes photo-station-develop {
+  from { opacity: 0; transform: translateY(24px) rotate(-1.2deg); }
+  to { opacity: 1; transform: translateY(0) rotate(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .photo-station, .photo-station-print { animation: none; }
+}

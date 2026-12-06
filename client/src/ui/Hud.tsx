@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { BASEMENT_FLOOR, GROUND_FLOOR, floorCode, floorLabel } from "@shared/constants";
 import { OFFICE_LEVELS } from "@shared/world";
 import { isSoloGame } from "@shared/soloGames";
+import { PHOTO_BOOTH } from "@shared/photoBooth";
 import { useGame } from "../store";
 import { BasketballHud } from "./BasketballHud";
 import { Elevator } from "./Elevator";
@@ -26,6 +27,7 @@ const SoloGameHud = lazy(() =>
   })),
 );
 const CardTable = lazy(() => import("./cards/CardTable").then((module) => ({ default: module.CardTable })));
+const PhotoBoothPanel = lazy(() => import("./PhotoBoothPanel").then((module) => ({ default: module.PhotoBoothPanel })));
 
 export function Hud() {
   const view = useGame((state) => state.view);
@@ -188,6 +190,7 @@ export function Hud() {
       <RosterPanel />
       <Elevator currentFloor={floor} />
       <WorldPanel onLeave={() => setLeaveOpen(true)} />
+      {worldPanel === PHOTO_BOOTH.id && <Suspense fallback={null}><PhotoBoothPanel /></Suspense>}
       <EmoteWheel />
 
       {leaveOpen && (

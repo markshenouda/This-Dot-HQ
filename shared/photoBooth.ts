@@ -5,12 +5,13 @@ export const PHOTO_BOOTH = {
   id: "photo-booth",
   floor: 2,
   capacity: 6,
-  x: 5.55,
-  z: 7.08,
+  x: -10.21,
+  z: 6.1,
   width: 2.7,
   depth: 1.38,
-  queueZ: 5.8,
-  queueRadius: 1.65,
+  queueX: -8.6,
+  queueZ: 6.1,
+  queueRadius: 1.48,
   countdownMs: 4000,
 } as const;
 

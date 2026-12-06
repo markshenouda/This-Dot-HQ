@@ -29,7 +29,7 @@ export class PhotoBooth {
   private atBooth(id: string, player: PlayerState | undefined): player is PlayerState {
     return Boolean(player?.connected && player.floor === PHOTO_BOOTH.floor && !player.seatId &&
       !player.usingComputer && !player.drinking && !player.eatingUntil && !ridingCreature(this.office, id) &&
-      distance(player.x, player.y, PHOTO_BOOTH.x, PHOTO_BOOTH.queueZ) <= PHOTO_BOOTH.queueRadius + 0.4);
+      distance(player.x, player.y, PHOTO_BOOTH.queueX, PHOTO_BOOTH.queueZ) <= PHOTO_BOOTH.queueRadius + 0.4);
   }
 
   handle(id: string, input: unknown, now = Date.now()): void {

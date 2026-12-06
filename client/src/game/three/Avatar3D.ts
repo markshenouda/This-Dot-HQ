@@ -422,14 +422,14 @@ export class Avatar3D {
     const pose = PHOTO_FACES[reaction];
     this.eyes.forEach((eye, i) => { eye.scale.y = pose.eyes[i]; });
     this.brows.forEach((brow, i) => {
-      brow.position.y = 1.671 + pose.brows[i];
+      brow.position.y = 1.671 - this.head.position.y + pose.brows[i];
       brow.rotation.z = pose.browTilt[i];
     });
     this.head.rotation.z = pose.tilt ?? 0;
     this.restingMouth.visible = false;
     this.clearPhotoMouth();
     const mouth = new THREE.Group();
-    mouth.position.set(0, 1.539, 0.178);
+    mouth.position.set(0, 1.539 - this.head.position.y, 0.186);
     if (reaction === "skeptical") mouth.rotation.z = -0.19;
     this.head.add(mouth);
     this.photoMouth = mouth;

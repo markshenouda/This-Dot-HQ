@@ -449,7 +449,9 @@ const OPERATIONS_PROPS: PropDef[] = [
   { id: "demo-devices", kind: "hardware-shelf", x: 10.47, z: 3.79, w: 1.66, d: 0.55, h: 1.05, rotation: -Math.PI / 2, solid: { w: 0.55, d: 1.66 } },
   { id: "ops-elevator-plant", kind: "plant", x: 10.27, z: 7.52, solid: false },
   { id: PHOTO_BOOTH.id, kind: "photo-booth", x: PHOTO_BOOTH.x, z: PHOTO_BOOTH.z,
-    solid: { w: PHOTO_BOOTH.width, d: PHOTO_BOOTH.depth } },
+    rotation: Math.PI / 2, solid: { w: PHOTO_BOOTH.depth, d: PHOTO_BOOTH.width } },
+  { id: "photo-booth-mat", kind: "rug", x: PHOTO_BOOTH.queueX, z: PHOTO_BOOTH.queueZ,
+    w: 1.35, d: 1.1, variant: "reception", solid: false },
 ];
 
 const OPERATIONS_STATIONS: StationDef[] = [
@@ -457,7 +459,7 @@ const OPERATIONS_STATIONS: StationDef[] = [
   { id: "water", label: "Drink water", shortLabel: "Water cooler", x: 3.92, z: -2.12, radius: 1.45, network: true, icon: "water" },
   { id: "find-bug", label: "Inspect QA devices", shortLabel: "QA lab", x: SOLO_GAMES["find-bug"].x, z: SOLO_GAMES["find-bug"].z, radius: 1.5, network: false, icon: "computer" },
   { id: "demo-desk", label: "Inspect the demo setup", shortLabel: "Demo desk", x: 8.5, z: 2.55, radius: 1.45, network: true, icon: "computer" },
-  { id: PHOTO_BOOTH.id, label: "Open Photo Booth", shortLabel: "Photo Booth", x: PHOTO_BOOTH.x, z: PHOTO_BOOTH.queueZ,
+  { id: PHOTO_BOOTH.id, label: "Open Photo Booth", shortLabel: "Photo Booth", x: PHOTO_BOOTH.queueX, z: PHOTO_BOOTH.queueZ,
     radius: PHOTO_BOOTH.queueRadius, network: false, icon: "camera" },
 ];
 
