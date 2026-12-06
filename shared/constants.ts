@@ -10,7 +10,10 @@ export const PLAYER_RADIUS = 0.32;
 export const MAX_NET_SPEED = 5.4; // server validation ceiling
 
 export const BASEMENT_FLOOR = 0;
-export const OFFICE_FLOOR_IDS = [1, 2, 3, BASEMENT_FLOOR] as const;
+export const DISCO_FLOOR = 9;
+/** The disco is intentionally absent from the public office directory. */
+export const PUBLIC_OFFICE_FLOOR_IDS = [1, 2, 3, BASEMENT_FLOOR] as const;
+export const OFFICE_FLOOR_IDS = [...PUBLIC_OFFICE_FLOOR_IDS, DISCO_FLOOR] as const;
 export type FloorId = (typeof OFFICE_FLOOR_IDS)[number];
 export const GROUND_FLOOR: FloorId = 1;
 

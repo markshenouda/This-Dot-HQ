@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { OFFICE_FLOOR_IDS, floorCode, floorLabel, type FloorId } from "@shared/constants";
+import { DISCO_FLOOR, PUBLIC_OFFICE_FLOOR_IDS, floorCode, floorLabel, type FloorId } from "@shared/constants";
 import type { PlayerView } from "@shared/protocol";
 import { OFFICE_LEVELS } from "@shared/world";
 import { useGame } from "../../store";
@@ -32,13 +32,13 @@ export function DotNet({ player, openNotes }: { player: PlayerView; openNotes: (
       </>}
       {page === "people" && <>
         <div className="dotnet-page-title"><span className="dotnet-eyebrow">THE OFFICE DIRECTORY</span><h3>Good company.</h3><p>{online.length} coworker{online.length === 1 ? "" : "s"} online right now.</p></div>
-        <div className="dotnet-filters"><input type="search" aria-label="Find a coworker" placeholder="Find a coworker…" value={search} onChange={(event) => setSearch(event.target.value)} /><select aria-label="Filter people by floor" value={floor} onChange={(event) => setFloor(event.target.value === "all" ? "all" : Number(event.target.value) as FloorId)}><option value="all">All floors</option>{OFFICE_FLOOR_IDS.map((id) => <option key={id} value={id}>{floorLabel(id)}</option>)}</select></div>
-        <ul className="dotnet-people" aria-label="Online coworkers">{visible.map((entry) => <li key={entry.id}><span className="dotnet-initial" aria-hidden="true">{entry.name.trim().slice(0, 1).toUpperCase()}</span><div><strong>{entry.name}{entry.id === player.id && <small className="dotnet-you">YOU</small>}</strong><span>{floorLabel(entry.floor)} · {OFFICE_LEVELS[entry.floor].name}</span></div><small className="dotnet-presence"><span className="branch-online-dot" />{entry.usingComputer ? "At a computer" : entry.seatId ? "Seated" : "Around the office"}</small></li>)}</ul>
+        <div className="dotnet-filters"><input type="search" aria-label="Find a coworker" placeholder="Find a coworker…" value={search} onChange={(event) => setSearch(event.target.value)} /><select aria-label="Filter people by floor" value={floor} onChange={(event) => setFloor(event.target.value === "all" ? "all" : Number(event.target.value) as FloorId)}><option value="all">All floors</option>{PUBLIC_OFFICE_FLOOR_IDS.map((id) => <option key={id} value={id}>{floorLabel(id)}</option>)}</select></div>
+        <ul className="dotnet-people" aria-label="Online coworkers">{visible.map((entry) => <li key={entry.id}><span className="dotnet-initial" aria-hidden="true">{entry.name.trim().slice(0, 1).toUpperCase()}</span><div><strong>{entry.name}{entry.id === player.id && <small className="dotnet-you">YOU</small>}</strong><span>{floorLabel(entry.floor)}{entry.floor !== DISCO_FLOOR || player.floor === DISCO_FLOOR ? ` · ${OFFICE_LEVELS[entry.floor].name}` : ""}</span></div><small className="dotnet-presence"><span className="branch-online-dot" />{entry.usingComputer ? "At a computer" : entry.seatId ? "Seated" : "Around the office"}</small></li>)}</ul>
         {!visible.length && <p className="dotnet-empty">No coworkers match. Try another name or floor.</p>}
       </>}
       {page === "floors" && <>
         <div className="dotnet-page-title"><span className="dotnet-eyebrow">MAKE YOURSELF AT HOME</span><h3>Around the office.</h3><p>Take the elevator when you’re ready to explore.</p></div>
-        <div className="dotnet-floors">{OFFICE_FLOOR_IDS.map((id) => <article key={id} className={player.floor === id ? "is-here" : ""}><span className="dotnet-floor-number">{floorCode(id)}{id !== 0 && <small>FLOOR</small>}</span><div><h4>{OFFICE_LEVELS[id].name}{player.floor === id && <span className="dotnet-here">YOU ARE HERE</span>}</h4><p>{OFFICE_LEVELS[id].description}</p><button type="button" aria-label={`See people on ${floorLabel(id)}`} onClick={() => { setFloor(id); setSearch(""); setPage("people"); }}>{onFloor(id)} online · View people →</button></div></article>)}</div>
+        <div className="dotnet-floors">{PUBLIC_OFFICE_FLOOR_IDS.map((id) => <article key={id} className={player.floor === id ? "is-here" : ""}><span className="dotnet-floor-number">{floorCode(id)}{id !== 0 && <small>FLOOR</small>}</span><div><h4>{OFFICE_LEVELS[id].name}{player.floor === id && <span className="dotnet-here">YOU ARE HERE</span>}</h4><p>{OFFICE_LEVELS[id].description}</p><button type="button" aria-label={`See people on ${floorLabel(id)}`} onClick={() => { setFloor(id); setSearch(""); setPage("people"); }}>{onFloor(id)} online · View people →</button></div></article>)}</div>
       </>}
       <footer className="dotnet-footer"><span>This Dot HQ</span><span><span className="branch-online-dot" />Live office connection</span></footer>
     </div>

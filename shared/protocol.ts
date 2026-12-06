@@ -5,6 +5,8 @@ import type { MaintenancePayload, MaintenanceState, PlayerMaintenance } from "./
 import type { CardGameAction, CardGamesView } from "./cardGames";
 import type { CreatureState } from "./creatures";
 import type { PaperPlaneImpact, PaperPlaneThrowPayload, PaperPlaneView } from "./paperPlanes";
+import type { DanceOffAction, DanceOffView } from "./danceOff";
+import type { GroupPhoto, PhotoBoothAction, PhotoBoothView } from "./photoBooth";
 
 export interface PlayerView {
   id: string;
@@ -35,6 +37,8 @@ export interface OfficeView {
   camel: CreatureState;
   unicorn: CreatureState;
   paperPlanes: PaperPlaneView[];
+  danceOff: DanceOffView;
+  photoBooth: PhotoBoothView;
 }
 
 export interface BoardNote {
@@ -139,6 +143,8 @@ export interface ClientMessages {
   cards: CardGameAction;
   elevator: ElevatorPayload;
   "plane:throw": PaperPlaneThrowPayload;
+  "dance-off": DanceOffAction;
+  "photo-booth": PhotoBoothAction;
 }
 
 /**
@@ -151,6 +157,7 @@ export interface ServerMessages {
   correction: CorrectionPayload;
   fx: FxPayload;
   "cards:state": CardGamesView;
+  "photo-booth:photo": GroupPhoto;
   "plane:launched": PaperPlaneView;
   "plane:impact": PaperPlaneImpact;
 }

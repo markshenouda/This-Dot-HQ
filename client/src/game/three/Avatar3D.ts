@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import type { Direction, EmoteId } from "@shared/constants";
+import { DANCE_OFF, type DanceDirection } from "@shared/danceOff";
+import type { PhotoReaction } from "@shared/photoBooth";
 import { EMOTE_EMOJI } from "../emotes";
 import type { AvatarLook } from "./avatarConfigs";
 import { FOOD, type FoodItem } from "@shared/food";
@@ -68,6 +70,26 @@ interface AvatarLimbs {
   cup: THREE.Group | null;
 }
 
+interface PhotoFace {
+  eyes: [number, number];
+  brows: [number, number];
+  browTilt: [number, number];
+  mouth: [width: number, corner: number, upper: number, lower: number];
+  tilt?: number;
+  teeth?: boolean;
+}
+
+const PHOTO_FACES: Record<PhotoReaction, PhotoFace> = {
+  smile:     { eyes: [.92, .92], brows: [.004, .004], browTilt: [-.04, .04], mouth: [.055, .010, -.014, -.038], teeth: true },
+  laugh:     { eyes: [.19, .19], brows: [.011, .011], browTilt: [-.12, .12], mouth: [.064, .010, .015, -.072], tilt: -.09, teeth: true },
+  wink:      { eyes: [.12, 1.15], brows: [-.004, .018], browTilt: [.17, .28], mouth: [.052, .010, -.009, -.036], tilt: .12, teeth: true },
+  surprise:  { eyes: [1.5, 1.5], brows: [.027, .027], browTilt: [-.10, .10], mouth: [.026, 0, .045, -.048] },
+  pout:      { eyes: [1.05, 1.05], brows: [.001, .001], browTilt: [-.27, .27], mouth: [.024, -.003, .022, -.022], tilt: -.10 },
+  sleepy:    { eyes: [.22, .22], brows: [-.012, -.012], browTilt: [-.08, .08], mouth: [.026, 0, .016, -.030], tilt: -.14 },
+  sad:       { eyes: [.68, .68], brows: [.005, .005], browTilt: [.43, -.43], mouth: [.052, -.021, .019, .001], tilt: .05 },
+  skeptical: { eyes: [.67, 1.19], brows: [-.007, .025], browTilt: [-.29, .37], mouth: [.048, 0, .009, -.009], tilt: .14 },
+};
+
 /** Owns the coworker's model, facing, and name/dialogue/emote labels. */
 export class Avatar3D {
   readonly root: THREE.Group;
@@ -88,6 +110,12 @@ export class Avatar3D {
   private readonly bodyMaterials = new Set<THREE.MeshStandardMaterial>();
   private readonly head = new THREE.Group();
   private readonly eyes: THREE.Group[] = [];
+  private readonly brows: THREE.Mesh[] = [];
+  private readonly restingMouth = new THREE.Group();
+  private photoMouth: THREE.Group | null = null;
+  private photoReaction: PhotoReaction | null = null;
+  private lipMaterial!: THREE.MeshStandardMaterial;
+  private teethMaterial!: THREE.MeshStandardMaterial;
   private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   private walkPhase = Math.random() * Math.PI * 2;
@@ -114,6 +142,12 @@ export class Avatar3D {
   private emoteTimer: number | undefined;
   private emote: { id: EmoteId; startedAt: number } | null = null;
   private emoteObject: CSS2DObject | null = null;
+  private discoStartedAt: number | null = null;
+  private discoServerTime = 0;
+  private discoMove: { direction: DanceDirection; at: number } | null = null;
+  private discoCrown: THREE.Group | null = null;
+  private crowned = false;
+  private crownServerTime = 0;
   private paperPlaneReady = false;
   private paperPlaneModel: ReturnType<typeof createPaperPlaneModel> | null = null;
   private planeThrowAt: number | null = null;
@@ -215,6 +249,65 @@ export class Avatar3D {
 
   setMoving(moving: boolean): void {
     this.moving = moving;
+  }
+
+  /** Input timestamps put the same move at the same point for every observer. */
+  setDiscoDance(startedAt: number | null, serverTime: number,
+    move?: { direction: DanceDirection; at: number } | null): void {
+    this.discoStartedAt = startedAt;
+    this.discoServerTime = serverTime;
+    this.discoMove = startedAt === null ? null : move ?? null;
+  }
+
+  setDiscoCrown(active: boolean, serverTime: number): void {
+    this.crowned = active;
+    this.crownServerTime = serverTime;
+    if (active && !this.discoCrown) this.discoCrown = this.buildDiscoCrown();
+    if (this.discoCrown) this.discoCrown.visible = active;
+  }
+
+  private buildDiscoCrown(): THREE.Group {
+    const crown = new THREE.Group();
+    crown.name = "disco-winner-crown";
+    const gold = this.mat(0xffd45c, {
+      metalness: 0.65, roughness: 0.25, emissive: 0xffaa20,
+      emissiveIntensity: 0.55, side: THREE.DoubleSide,
+    });
+    const band = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.30, 0.28, 0.13, 24, 1, true)), gold);
+    band.position.y = 0.02;
+    crown.add(band);
+    const rim = new THREE.Mesh(this.trackGeo(new THREE.TorusGeometry(0.28, 0.022, 6, 32)), gold);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = -0.045;
+    crown.add(rim);
+
+    const points: number[] = [];
+    const pink = this.mat(0xff57ca, { emissive: 0xff269b, emissiveIntensity: 1, metalness: 0.3, roughness: 0.2 });
+    const cyan = this.mat(0x5ae9ff, { emissive: 0x18c5ed, emissiveIntensity: 1, metalness: 0.3, roughness: 0.2 });
+    const gemGeometry = this.trackGeo(new THREE.OctahedronGeometry(0.045));
+    const tipGeometry = this.trackGeo(new THREE.SphereGeometry(0.025, 8, 6));
+    for (let i = 0; i < 8; i++) {
+      const angle = i / 8 * Math.PI * 2;
+      const left = angle - Math.PI / 8, right = angle + Math.PI / 8;
+      points.push(
+        Math.sin(left) * 0.30, 0.085, Math.cos(left) * 0.30,
+        Math.sin(angle) * 0.34, 0.29, Math.cos(angle) * 0.34,
+        Math.sin(right) * 0.30, 0.085, Math.cos(right) * 0.30,
+      );
+      const gem = new THREE.Mesh(gemGeometry, i % 2 ? pink : cyan);
+      gem.position.set(Math.sin(angle) * 0.303, 0.025, Math.cos(angle) * 0.303);
+      gem.rotation.y = angle;
+      crown.add(gem);
+      const tip = new THREE.Mesh(tipGeometry, gold);
+      tip.position.set(Math.sin(angle) * 0.34, 0.29, Math.cos(angle) * 0.34);
+      crown.add(tip);
+    }
+    const geometry = this.trackGeo(new THREE.BufferGeometry());
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
+    geometry.computeVertexNormals();
+    crown.add(new THREE.Mesh(geometry, gold));
+    this.root.add(crown);
+    return crown;
   }
 
   setPaperPlaneReady(ready: boolean): void {
@@ -322,6 +415,49 @@ export class Avatar3D {
     }, 2500);
   }
 
+  /** Give the booth's portrait avatar a steady expression for the shutter. */
+  poseForPhoto(reaction: PhotoReaction): void {
+    if (this.photoReaction === reaction) return;
+    this.photoReaction = reaction;
+    const pose = PHOTO_FACES[reaction];
+    this.eyes.forEach((eye, i) => { eye.scale.y = pose.eyes[i]; });
+    this.brows.forEach((brow, i) => {
+      brow.position.y = 1.671 + pose.brows[i];
+      brow.rotation.z = pose.browTilt[i];
+    });
+    this.head.rotation.z = pose.tilt ?? 0;
+    this.restingMouth.visible = false;
+    this.clearPhotoMouth();
+    const mouth = new THREE.Group();
+    mouth.position.set(0, 1.539, 0.178);
+    if (reaction === "skeptical") mouth.rotation.z = -0.19;
+    this.head.add(mouth);
+    this.photoMouth = mouth;
+
+    const [width, corner, upper, lower] = pose.mouth;
+    const shape = new THREE.Shape();
+    shape.moveTo(-width, corner);
+    shape.bezierCurveTo(-width * 0.55, upper, width * 0.55, upper, width, corner);
+    shape.bezierCurveTo(width * 0.59, lower, -width * 0.59, lower, -width, corner);
+    mouth.add(new THREE.Mesh(new THREE.ShapeGeometry(shape, 10), this.lipMaterial));
+    if (pose.teeth) {
+      const teeth = new THREE.Shape();
+      teeth.moveTo(-width * 0.77, corner - 0.002);
+      teeth.quadraticCurveTo(0, upper - 0.008, width * 0.77, corner - 0.002);
+      teeth.quadraticCurveTo(0, Math.max(lower + 0.010, upper - 0.026), -width * 0.77, corner - 0.002);
+      const grin = new THREE.Mesh(new THREE.ShapeGeometry(teeth, 10), this.teethMaterial);
+      grin.position.z = 0.002;
+      mouth.add(grin);
+    }
+  }
+
+  private clearPhotoMouth(): void {
+    if (!this.photoMouth) return;
+    for (const mesh of this.photoMouth.children as THREE.Mesh[]) mesh.geometry.dispose();
+    this.photoMouth.removeFromParent();
+    this.photoMouth = null;
+  }
+
   tick(dt: number, time: number): void {
     this.currentAngle = dampAngle(this.currentAngle, this.seatAngle ?? this.targetAngle, 12, dt);
     this.body.rotation.y = this.currentAngle;
@@ -398,7 +534,11 @@ export class Avatar3D {
     const blinkPhase = (time * 0.001 + this.phaseOffset) % 4.7;
     const blink = this.reducedMotion.matches ? 1 : 1 - 0.94 * Math.max(0, 1 - Math.abs(blinkPhase - 0.12) / 0.1);
     for (const eye of this.eyes) eye.scale.y = blink;
-    if (this.emote && expression > 0 && this.emote.id !== "coffee") {
+    const discoDancing = this.discoStartedAt !== null && this.discoServerTime >= this.discoStartedAt &&
+      !this.away && !sitting && !this.riding && !this.drinking && !this.usingComputer && !eating && !this.food;
+    if (discoDancing) {
+      this.applyDiscoDance();
+    } else if (this.emote && expression > 0 && this.emote.id !== "coffee") {
       this.applyExpression(this.emote.id, emoteTime, expression, sitting || this.riding, walking);
     }
     if (this.food) {
@@ -423,9 +563,96 @@ export class Avatar3D {
       }
     }
     this.applyPaperPlanePose(time);
-    this.nameObject.position.y = 1.98 - seat * this.seatDrop + rideLift;
-    this.bubbleObject.position.y = 2.15 - seat * this.seatDrop + rideLift;
-    if (this.emoteObject) this.emoteObject.position.y = 2.32 - seat * this.seatDrop + rideLift;
+    if (this.discoCrown?.visible) {
+      const crownTime = this.crownServerTime / 1000;
+      const bob = this.reducedMotion.matches ? 0 : Math.sin(crownTime * Math.PI * 2 * DANCE_OFF.bpm / 60 / 4) * 0.025;
+      this.discoCrown.position.y = 1.99 - seat * this.seatDrop + rideLift + bob;
+      this.discoCrown.rotation.y = this.reducedMotion.matches ? 0 : (crownTime % 8) * Math.PI / 4;
+    }
+    const labelLift = this.crowned ? 0.56 : 0;
+    this.nameObject.position.y = 1.98 - seat * this.seatDrop + rideLift + labelLift;
+    this.bubbleObject.position.y = 2.15 - seat * this.seatDrop + rideLift + labelLift;
+    if (this.emoteObject) this.emoteObject.position.y = 2.32 - seat * this.seatDrop + rideLift + labelLift;
+  }
+
+  private applyDiscoDance(): void {
+    const { legL, legR, armL, armR, skirt } = this.limbs;
+    const reduced = this.reducedMotion.matches;
+    const beat = (this.discoServerTime - this.discoStartedAt!) / 1000 * (DANCE_OFF.bpm / 60) * Math.PI;
+    const bounce = reduced ? 0 : Math.abs(Math.sin(beat));
+    // A small ready groove leaves the bigger silhouettes to the actual inputs.
+    this.body.position.y += bounce * 0.018;
+    this.body.rotation.z = reduced ? 0 : Math.sin(beat) * 0.018;
+    legL.pivot.rotation.x = legR.pivot.rotation.x = -bounce * 0.045;
+    legL.joint.rotation.x = legR.joint.rotation.x = bounce * 0.08;
+    armL.pivot.rotation.x = armR.pivot.rotation.x = -0.18;
+    armL.pivot.rotation.z = -0.18;
+    armR.pivot.rotation.z = 0.18;
+    armL.joint.rotation.x = armR.joint.rotation.x = -0.35;
+
+    const move = this.discoMove;
+    if (!move) return;
+    const age = (this.discoServerTime - move.at) / 1000;
+    if (age < 0 || age >= 0.82) return;
+    const weight = THREE.MathUtils.smoothstep(age, 0, 0.12) *
+      (1 - THREE.MathUtils.smoothstep(age, 0.60, 0.82));
+    const arm = (limb: Limb, x: number, z: number, elbow: number, elbowZ = 0) => {
+      limb.pivot.rotation.x = THREE.MathUtils.lerp(limb.pivot.rotation.x, x, weight);
+      limb.pivot.rotation.z = THREE.MathUtils.lerp(limb.pivot.rotation.z, z, weight);
+      limb.joint.rotation.x = THREE.MathUtils.lerp(limb.joint.rotation.x, elbow, weight);
+      limb.joint.rotation.z = THREE.MathUtils.lerp(limb.joint.rotation.z, elbowZ, weight);
+    };
+    switch (move.direction) {
+      case "left": { // Side shuffle: a lateral step, sweeping arms and alternating knees.
+        const step = reduced ? -0.55 : Math.sin(age / 0.82 * Math.PI * 2 - Math.PI / 2);
+        const shift = reduced ? 0 : step * 0.18 * weight;
+        this.body.position.x += Math.cos(this.currentAngle) * shift;
+        this.body.position.z -= Math.sin(this.currentAngle) * shift;
+        this.body.rotation.z -= (reduced ? 0.035 : step * 0.10) * weight;
+        legL.pivot.rotation.z = -0.24 * weight;
+        legR.pivot.rotation.z = 0.14 * weight;
+        legL.pivot.rotation.x = -Math.max(0, -step) * 0.28 * weight;
+        legR.pivot.rotation.x = -Math.max(0, step) * 0.28 * weight;
+        legL.joint.rotation.x = Math.max(0, -step) * 0.42 * weight;
+        legR.joint.rotation.x = Math.max(0, step) * 0.42 * weight;
+        arm(armL, -0.45, -1.05, -0.70);
+        arm(armR, -0.28, 0.50, -1.10);
+        break;
+      }
+      case "down": // Low dip: wide knees and both hands pushing outward at waist level.
+        this.body.position.y -= (reduced ? 0.10 : 0.23) * weight;
+        this.body.rotation.x += 0.18 * weight;
+        legL.pivot.rotation.x = legR.pivot.rotation.x = -0.68 * weight;
+        legL.joint.rotation.x = legR.joint.rotation.x = 1.22 * weight;
+        legL.pivot.rotation.z = -0.19 * weight;
+        legR.pivot.rotation.z = 0.19 * weight;
+        arm(armL, -0.90, -0.55, -0.18);
+        arm(armR, -0.90, 0.55, -0.18);
+        this.head.rotation.x -= 0.15 * weight;
+        if (skirt) skirt.rotation.x = -0.32 * weight;
+        break;
+      case "up": // Disco point: one arm reaches skyward; the other plants at the hip.
+        arm(armR, -0.38, 2.92, -0.10);
+        arm(armL, -0.15, -0.40, -1.65, 0.32);
+        this.body.rotation.z -= 0.10 * weight;
+        this.head.rotation.z += 0.11 * weight;
+        this.body.position.y += (reduced ? 0 : 0.035) * weight;
+        legL.pivot.rotation.z = -0.13 * weight;
+        legR.pivot.rotation.x = -0.16 * weight;
+        legR.joint.rotation.x = 0.24 * weight;
+        break;
+      case "right": { // Spin: a complete turn ends at the original facing angle.
+        const turn = THREE.MathUtils.smoothstep(age, 0.06, 0.76);
+        if (!reduced) this.body.rotation.y += turn * Math.PI * 2;
+        arm(armL, -0.28, -1.45, -0.28);
+        arm(armR, -0.28, 1.45, -0.28);
+        this.body.position.y += (reduced ? 0 : Math.sin(turn * Math.PI) * 0.045);
+        legL.pivot.rotation.x = -0.18 * weight;
+        legL.joint.rotation.x = 0.32 * weight;
+        legR.pivot.rotation.z = 0.15 * weight;
+        break;
+      }
+    }
   }
 
   private applyPaperPlanePose(time: number): void {
@@ -534,6 +761,7 @@ export class Avatar3D {
   }
 
   destroy(): void {
+    this.clearPhotoMouth();
     this.food?.dispose(); this.food = null;
     this.paperPlaneModel?.dispose(); this.paperPlaneModel = null;
     window.clearTimeout(this.bubbleTimer);
@@ -934,6 +1162,8 @@ export class Avatar3D {
     white: THREE.MeshStandardMaterial,
     lip: THREE.MeshStandardMaterial,
   ): void {
+    this.lipMaterial = lip;
+    this.teethMaterial = white;
     const round = this.look.glasses === "round";
     const frame = this.look.glasses ? this.mat(round ? 0x283838 : 0x302a24, { roughness: 0.43 }) : null;
     for (const side of [-1, 1]) {
@@ -945,7 +1175,7 @@ export class Avatar3D {
       this.addSphere(eye, 0.026, white, 0, 0, 0.153).scale.set(1.04, 0.77, 0.59);
       this.addSphere(eye, 0.0155, dark, 0, 0, 0.169).scale.set(0.91, 1, 0.59);
       this.addSphere(eye, 0.005, white, -0.005, 0.006, 0.177);
-      this.addRounded(this.head, 0.05, 0.011, 0.011, 0.004, hair, x, 1.671, 0.154, 0, side * 0.29, side * 0.12);
+      this.brows.push(this.addRounded(this.head, 0.05, 0.011, 0.011, 0.004, hair, x, 1.671, 0.154, 0, side * 0.29, side * 0.12));
       this.addSphere(this.head, 0.032, skin, side * 0.152, 1.597, 0.004).scale.set(0.83, 1.15, 0.77);
       if (frame) {
         const lens = new THREE.Mesh(this.trackGeo(new THREE.TorusGeometry(0.033, 0.0045, 6, 18)), frame);
@@ -970,10 +1200,11 @@ export class Avatar3D {
 
     this.addSphere(this.head, 0.027, skin, 0, 1.593, 0.174).scale.set(0.77, 1.26, 0.85);
     this.buildFacialHair(hair);
+    this.head.add(this.restingMouth);
     if (this.look.smile) {
       this.buildSmile(lip, white);
     } else {
-      this.addRounded(this.head, 0.058, 0.009, 0.011, 0.004, lip, 0, 1.539, 0.164, 0, 0, 0.07);
+      this.addRounded(this.restingMouth, 0.058, 0.009, 0.011, 0.004, lip, 0, 1.539, 0.164, 0, 0, 0.07);
     }
   }
 
@@ -1065,7 +1296,7 @@ export class Avatar3D {
       geometry.computeVertexNormals();
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.set(0, 1.540, z);
-      this.head.add(mesh);
+      this.restingMouth.add(mesh);
       this.bodyMaterials.add(material);
     }
   }

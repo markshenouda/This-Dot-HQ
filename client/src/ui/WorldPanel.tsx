@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } fro
 import { BOARD_NOTE_LIMIT } from "@shared/activities";
 import { isSoloGame } from "@shared/soloGames";
 import { isKitchenStation } from "@shared/food";
+import { PHOTO_BOOTH } from "@shared/photoBooth";
 import { canAlignMonitor, CRT_HEIGHT, CRT_WIDTH, monitorLayoutWidth, subscribeMonitorViewport } from "../game/computerView";
 import { net } from "../game/net";
 import { useGame } from "../store";
@@ -65,7 +66,7 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
     if (panel && dialog.current && !dialog.current.open) dialog.current.showModal();
   }, [panel]);
 
-  if (!panel || panel === "basketball" || panel === "card-table" || isSoloGame(panel)) return null;
+  if (!panel || panel === "basketball" || panel === "card-table" || panel === PHOTO_BOOTH.id || isSoloGame(panel)) return null;
   const whiteboard = panel === "whiteboard";
   const computer = panel === "computer";
   const kitchen = isKitchenStation(panel);

@@ -18,6 +18,7 @@ import { PresetPortrait } from "./Portrait";
 import { net } from "../game/net";
 import { ridingCreature } from "@shared/creatures";
 import { PaperPlaneHud, PaperPlaneHitFeedback } from "./PaperPlaneHud";
+import { DanceOffHud } from "./DanceOffHud";
 
 const SoloGameHud = lazy(() =>
   import("./solo/SoloGameHud").then((module) => ({
@@ -47,13 +48,14 @@ export function Hud() {
 
   const self = view?.players.find((player) => player.id === selfId);
   const mount = ridingCreature(view, selfId);
+  const dancePlaying = view?.danceOff?.phase === "dancing" && Boolean(view.danceOff.participants.some((player) => player.id === selfId && !player.forfeited));
   const floor = self?.floor ?? GROUND_FLOOR;
   const location = `${floorLabel(floor)} · ${OFFICE_LEVELS[floor].name}`;
   const locationName = floor === GROUND_FLOOR ? "Reception" : OFFICE_LEVELS[floor].name;
   const modalOpen = Boolean(
     emoteWheel || rosterOpen || elevatorOpen || worldPanel || leaveOpen,
   );
-  const promptVisible = prompt && !modalOpen && !touch && !paperPlaneMode;
+  const promptVisible = prompt && !modalOpen && !touch && !paperPlaneMode && !dancePlaying;
   const showHud = worldPanel !== "computer" && !elevatorOpen;
 
   useEffect(() => {
@@ -129,7 +131,7 @@ export function Hud() {
     <div className={`hud${touch ? " is-touch" : ""}`}>
       {showHud && (
         <>
-          <section className="hud-status" aria-label="Player status">
+          {!dancePlaying && <section className="hud-status" aria-label="Player status">
             {self && <PresetPortrait preset={self.preset} appearance={self.appearance} name={self.name} className="hud-avatar" />}
             <div className="hud-identity">
               <strong className="hud-player-name">{self?.name ?? "Your office"}</strong>
@@ -138,7 +140,7 @@ export function Hud() {
                 <span className="floor-name">{locationName}</span>
               </div>
             </div>
-          </section>
+          </section>}
 
           <div className="hud-top" role="toolbar" aria-label="Office controls">
             <div className="hud-right">
@@ -177,11 +179,12 @@ export function Hud() {
 
       <Toasts />
       <PaperPlaneHitFeedback />
-      {showHud && !modalOpen && <PaperPlaneHud />}
-      {showHud && !modalOpen && !paperPlaneMode && <CarriedFood />}
+      <DanceOffHud blocked={modalOpen} />
+      {showHud && !modalOpen && !dancePlaying && <PaperPlaneHud />}
+      {showHud && !modalOpen && !paperPlaneMode && !dancePlaying && <CarriedFood />}
       {showHud && !modalOpen && <MaintenanceObjective />}
-      <Joystick />
-      <TouchControls />
+      {!dancePlaying && <Joystick />}
+      {!dancePlaying && <TouchControls />}
       <RosterPanel />
       <Elevator currentFloor={floor} />
       <WorldPanel onLeave={() => setLeaveOpen(true)} />

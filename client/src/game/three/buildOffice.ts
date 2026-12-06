@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { BASEMENT_FLOOR, GROUND_FLOOR, floorCode, type FloorId } from "@shared/constants";
+import { BASEMENT_FLOOR, DISCO_FLOOR, GROUND_FLOOR, floorCode, type FloorId } from "@shared/constants";
 import { CARD_TABLE, ELEVATOR, OFFICE_LEVELS, wallSegments, type FloorDef, type PropDef, type WallRun } from "@shared/world";
 import { SWAG_ITEMS, type SwagItemId } from "@shared/activities";
 import { BASKETBALL } from "@shared/basketball";
@@ -13,7 +13,9 @@ import type { OfficeMaterials } from "./officeAssets";
 import { buildRcCar, RC_PLAYER_PAINT } from "./rcCar";
 import { KitchenScene } from "./KitchenScene";
 import { MaintenanceScene } from "./MaintenanceScene";
+import { DiscoScene, discoMaterials } from "./DiscoScene";
 import { rackById } from "@shared/maintenance";
+import { PHOTO_BOOTH } from "@shared/photoBooth";
 
 const EVENT_LABELS: Record<string, string> = {
   "poster-bullpen": "PROJECT DESKS",
@@ -35,12 +37,14 @@ export interface OfficeBuild {
   occluders: THREE.Mesh[];
   computerScreens: ReadonlyMap<string, ComputerScreen>;
   elevatorDoor: THREE.Mesh | null;
+  photoBooth: THREE.Group | null;
   kitchen: KitchenScene | null;
   /** Kept whole so the fridge close-up can hide the label, frame and posts together. */
   shuffleboardSign: THREE.Group | null;
   /** Idle deck and felt, replaced by the interactive board while seated. */
   cardTableDisplay: THREE.Group | null;
   maintenance: MaintenanceScene;
+  disco: DiscoScene | null;
   /** Placard label faces, faded when they cover the local player. */
   placards: ReadonlyArray<THREE.Mesh | THREE.Sprite>;
 }
@@ -1694,6 +1698,47 @@ function buildRcPit(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): v
   }
 }
 
+function buildPhotoBooth(parent: THREE.Group, prop: PropDef): THREE.Group {
+  const booth = new THREE.Group();
+  booth.name = prop.id;
+  booth.position.set(prop.x, 0, prop.z);
+  parent.add(booth);
+  const { width, depth } = PHOTO_BOOTH;
+  const enamel = new THREE.MeshStandardMaterial({ color: 0x284a44, roughness: 0.48 });
+  const fabric = new THREE.MeshStandardMaterial({ color: 0x8d464c, roughness: 0.95 });
+  const fold = new THREE.MeshStandardMaterial({ color: 0x71363e, roughness: 0.95 });
+  const brass = new THREE.MeshStandardMaterial({ color: 0xd8b779, metalness: 0.44, roughness: 0.36 });
+  const cream = new THREE.MeshStandardMaterial({ color: 0xf3dfb1, roughness: 0.65 });
+  const lens = new THREE.MeshStandardMaterial({ color: 0x1a2729, metalness: 0.28, roughness: 0.23 });
+
+  rounded(booth, width, 0.14, depth, 0.045, enamel, 0, 0.07);
+  rounded(booth, width, 0.26, depth, 0.05, enamel, 0, 2.22);
+  box(booth, width - 0.18, 0.03, depth + 0.01, brass, 0, 2.075);
+  box(booth, width - 0.22, 1.93, 0.09, fabric, 0, 1.1, -0.57);
+  for (const side of [-1, 1]) {
+    const x = side * (width / 2 - 0.08);
+    box(booth, 0.15, 1.97, depth - 0.12, enamel, x, 1.12);
+    box(booth, 0.06, 1.95, 0.045, brass, x, 1.11, 0.64);
+    sphere(booth, 0.045, cream, side * 0.86, 2.22, 0.70, false);
+    for (let panel = 0; panel < 5; panel++) {
+      const curtainX = side * (1.15 - panel * 0.079);
+      rounded(booth, 0.09, 1.93 - panel * 0.04, 0.12, 0.037, panel % 2 ? fold : fabric, curtainX, 1.11 + panel * 0.02, 0.40);
+    }
+  }
+
+  rounded(booth, 1.40, 0.34, 0.47, 0.045, enamel, 0, 0.31, -0.11);
+  rounded(booth, 1.48, 0.11, 0.52, 0.038, fabric, 0, 0.53, -0.11);
+  rounded(booth, 0.34, 0.23, 0.18, 0.035, cream, 0, 1.83, 0.56);
+  cyl(booth, 0.085, 0.085, 0.045, lens, 0, 1.82, 0.665, false, 24, Math.PI / 2);
+  cyl(booth, 0.045, 0.045, 0.048, brass, 0, 1.82, 0.682, false, 20, Math.PI / 2);
+
+  const sign = placardMaterial("PHOTO BOOTH");
+  for (const side of [-1, 1]) {
+    addMesh(booth, new THREE.PlaneGeometry(1.58, 0.22), sign, 0, 2.22, side * 0.696, false, 0, side === 1 ? 0 : Math.PI);
+  }
+  return booth;
+}
+
 function buildProp(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
   switch (prop.kind) {
     case "chair":
@@ -1948,12 +1993,14 @@ function batchFurniture(furniture: THREE.Group, unbatched: ReadonlySet<THREE.Mes
 }
 
 export function buildOffice(mats: OfficeMaterials, floor: FloorId): OfficeBuild {
+  if (floor === DISCO_FLOOR) mats = discoMaterials(mats);
   const group = new THREE.Group();
   group.name = `office-floor-${floor}`;
   const occluders: THREE.Mesh[] = [];
   const computerScreens = new Map<string, ComputerScreen>();
   const placards: Array<THREE.Mesh | THREE.Sprite> = [];
   let elevatorDoor: THREE.Mesh | null = null;
+  let photoBooth: THREE.Group | null = null;
   let shuffleboardSign: THREE.Group | null = null;
   const level = OFFICE_LEVELS[floor];
   const kitchen = floor === GROUND_FLOOR ? new KitchenScene(level.props, mats) : null;
@@ -1964,6 +2011,7 @@ export function buildOffice(mats: OfficeMaterials, floor: FloorId): OfficeBuild 
   buildWalls(group, mats, level.walls, occluders, basement);
   const furniture = new THREE.Group();
   for (const entry of level.props) {
+    if (floor === DISCO_FLOOR && ["disco-dj-booth", "disco-speaker-left", "disco-speaker-right"].includes(entry.id)) continue;
     const label = EVENT_LABELS[entry.id];
     const prop = label ? { ...entry, label } : entry;
     if (kitchen && (prop.id === "break-fridge" || prop.id === "break-vending")) continue;
@@ -1974,6 +2022,8 @@ export function buildOffice(mats: OfficeMaterials, floor: FloorId): OfficeBuild 
     } else if (prop.kind === "elevator") {
       elevatorDoor = buildElevator(group, prop, mats, floor);
       occluders.push(elevatorDoor);
+    } else if (prop.kind === "photo-booth") {
+      photoBooth = buildPhotoBooth(group, prop);
     } else if (prop.kind === "desk") {
       const screen = buildDesk(furniture, prop, mats);
       screen.updateWorldMatrix(true, false);
@@ -2006,7 +2056,8 @@ export function buildOffice(mats: OfficeMaterials, floor: FloorId): OfficeBuild 
     }
   });
   const maintenance = new MaintenanceScene(group, floor, rackLights);
-  addLights(group, basement);
+  const disco = floor === DISCO_FLOOR ? new DiscoScene(group, level.props) : null;
+  if (!disco) addLights(group, basement);
 
-  return { group, occluders, computerScreens, elevatorDoor, placards, kitchen, shuffleboardSign, cardTableDisplay, maintenance };
+  return { group, occluders, computerScreens, elevatorDoor, photoBooth, placards, kitchen, shuffleboardSign, cardTableDisplay, maintenance, disco };
 }

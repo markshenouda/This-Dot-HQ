@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { OFFICE_FLOOR_IDS, floorCode, floorLabel, type FloorId } from "@shared/constants";
+import { DISCO_FLOOR, PUBLIC_OFFICE_FLOOR_IDS, floorCode, floorLabel, type FloorId } from "@shared/constants";
 import { OFFICE_LEVELS } from "@shared/world";
 import { elevatorViewLayout } from "../game/elevatorView";
 import { useGame } from "../store";
 import { CloseIcon } from "./icons";
 import "./elevator.css";
 
-const BUTTON_FLOORS = [...OFFICE_FLOOR_IDS].sort((a, b) => b - a);
+const BUTTON_FLOORS = [...PUBLIC_OFFICE_FLOOR_IDS].sort((a, b) => b - a);
 
 export function Elevator({ currentFloor }: { currentFloor: FloorId }) {
   const open = useGame((state) => state.elevatorOpen);
@@ -36,6 +36,12 @@ export function Elevator({ currentFloor }: { currentFloor: FloorId }) {
       className="elevator-pov"
       aria-labelledby="elevator-title"
       aria-describedby="elevator-instructions"
+      onKeyDown={(event) => {
+        if (event.key === "9" && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && currentFloor !== DISCO_FLOOR) {
+          event.preventDefault();
+          travel(DISCO_FLOOR);
+        }
+      }}
       onCancel={(event) => {
         event.preventDefault();
         setOpen(false);
@@ -91,7 +97,18 @@ export function Elevator({ currentFloor }: { currentFloor: FloorId }) {
             );
           })}
         </div>
-        <div className="elevator-panel-plaque" aria-hidden="true">CAPACITY 8 PERSONS · 630 KG</div>
+        <div className="elevator-panel-footer">
+          <div className="elevator-panel-plaque" aria-hidden="true">CAPACITY 8 PERSONS · 630 KG</div>
+          <button
+            className={`elevator-floor-button elevator-unmarked-button${currentFloor === DISCO_FLOOR ? " is-current" : ""}`}
+            type="button"
+            aria-label={`${floorLabel(DISCO_FLOOR)}${currentFloor === DISCO_FLOOR ? " · Current floor" : ""}`}
+            disabled={currentFloor === DISCO_FLOOR}
+            onClick={() => travel(DISCO_FLOOR)}
+          >
+            <span className="elevator-button-disc" aria-hidden="true">9</span>
+          </button>
+        </div>
       </div>
       <p className="elevator-pov-hint"><kbd>Esc</kbd> Step out of the elevator</p>
     </dialog>

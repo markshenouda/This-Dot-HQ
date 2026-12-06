@@ -1,4 +1,5 @@
 import { CAMEL, type CamelState } from "./camel";
+import { DISCO_FLOOR } from "./constants";
 
 export const CREATURE_IDS = ["camel", "unicorn"] as const;
 export type CreatureId = (typeof CREATURE_IDS)[number];
@@ -8,7 +9,7 @@ export type CreatureState = CamelState;
 export const CREATURES = {
   camel: { ...CAMEL, label: "Office camel" },
   unicorn: {
-    homeFloor: 3,
+    homeFloor: DISCO_FLOOR,
     homeX: 4.2,
     homeZ: 4.5,
     radius: 0.55,

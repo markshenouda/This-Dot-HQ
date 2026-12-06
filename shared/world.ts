@@ -1,8 +1,9 @@
-import { BASEMENT_FLOOR, GROUND_FLOOR, PLAYER_RADIUS, type FloorId } from "./constants";
+import { BASEMENT_FLOOR, DISCO_FLOOR, GROUND_FLOOR, PLAYER_RADIUS, type FloorId } from "./constants";
 import { BASKETBALL } from "./basketball";
 import { ACTIVITY_MOUNTS, COFFEE_CORNER, DESK_GOLF, SOLO_GAME_IDS, SOLO_GAMES } from "./soloGames";
 import { CUP_CATCH } from "./cupCatch";
 import { SERVER_RACKS } from "./maintenance";
+import { PHOTO_BOOTH } from "./photoBooth";
 
 /** Shared geometry and seats for the first-person card games. */
 export const CARD_TABLE = {
@@ -111,6 +112,7 @@ export type PropKind =
   | "server-rack"
   | "cooling-unit"
   | "server-console"
+  | "photo-booth"
   | "placard";
 
 export interface PropDef {
@@ -141,7 +143,7 @@ export interface StationDef {
   z: number;
   radius: number;
   network: boolean;
-  icon: "coffee" | "water" | "dot" | "reception" | "talk" | "elevator" | "swag" | "phone" | "computer" | "whiteboard" | "snack" | "lunch" | "basketball" | "game";
+  icon: "coffee" | "water" | "dot" | "reception" | "talk" | "elevator" | "swag" | "phone" | "computer" | "whiteboard" | "snack" | "lunch" | "basketball" | "game" | "camera";
 }
 
 /** Interior bounds: the outer walls sit just outside these. */
@@ -446,6 +448,8 @@ const OPERATIONS_PROPS: PropDef[] = [
   { id: "demo-label", kind: "placard", label: "DEMO DESK", x: 8.57, z: 1.61, y: 1.96, w: 1.6, variant: "post", solid: false },
   { id: "demo-devices", kind: "hardware-shelf", x: 10.47, z: 3.79, w: 1.66, d: 0.55, h: 1.05, rotation: -Math.PI / 2, solid: { w: 0.55, d: 1.66 } },
   { id: "ops-elevator-plant", kind: "plant", x: 10.27, z: 7.52, solid: false },
+  { id: PHOTO_BOOTH.id, kind: "photo-booth", x: PHOTO_BOOTH.x, z: PHOTO_BOOTH.z,
+    solid: { w: PHOTO_BOOTH.width, d: PHOTO_BOOTH.depth } },
 ];
 
 const OPERATIONS_STATIONS: StationDef[] = [
@@ -453,6 +457,8 @@ const OPERATIONS_STATIONS: StationDef[] = [
   { id: "water", label: "Drink water", shortLabel: "Water cooler", x: 3.92, z: -2.12, radius: 1.45, network: true, icon: "water" },
   { id: "find-bug", label: "Inspect QA devices", shortLabel: "QA lab", x: SOLO_GAMES["find-bug"].x, z: SOLO_GAMES["find-bug"].z, radius: 1.5, network: false, icon: "computer" },
   { id: "demo-desk", label: "Inspect the demo setup", shortLabel: "Demo desk", x: 8.5, z: 2.55, radius: 1.45, network: true, icon: "computer" },
+  { id: PHOTO_BOOTH.id, label: "Open Photo Booth", shortLabel: "Photo Booth", x: PHOTO_BOOTH.x, z: PHOTO_BOOTH.queueZ,
+    radius: PHOTO_BOOTH.queueRadius, network: false, icon: "camera" },
 ];
 
 const EXECUTIVE_PROPS: PropDef[] = [
@@ -562,6 +568,20 @@ const BASEMENT_PROPS: PropDef[] = [
   { id: "basement-trash", kind: "trash", x: 0.9, z: 5.7, solid: false },
 ];
 
+// Keep the dance floor and the route from the elevator to both mounts open.
+// The disco renderer decorates these same booth/speaker footprints.
+const DISCO_PROPS: PropDef[] = [
+  { id: "disco-dj-booth", kind: "activity-bench", x: 0, z: -6.8, w: 3.8, d: 1.2, h: 1.05, solid: { w: 3.8, d: 1.2 } },
+  { id: "disco-speaker-left", kind: "hardware-case", x: -3.15, z: -6.8, w: 1, d: 0.9, h: 1.8, solid: { w: 1, d: 0.9 } },
+  { id: "disco-speaker-right", kind: "hardware-case", x: 3.15, z: -6.8, w: 1, d: 0.9, h: 1.8, solid: { w: 1, d: 0.9 } },
+  { id: "disco-lounge-north", kind: "sofa", x: -8.5, z: -5.3, w: 3, d: 0.95, variant: "teal", solid: { w: 3, d: 0.95 } },
+  { id: "disco-lounge-south", kind: "sofa", x: -8.5, z: 0.9, w: 3, d: 0.95, variant: "teal", solid: { w: 3, d: 0.95 } },
+  { id: "disco-table-north", kind: "coffee-table", x: -8.5, z: -3.7, w: 1.6, d: 0.7, solid: { w: 1.6, d: 0.7 } },
+  { id: "disco-table-south", kind: "coffee-table", x: -8.5, z: 2.5, w: 1.6, d: 0.7, solid: { w: 1.6, d: 0.7 } },
+  { id: "disco-plant-north", kind: "plant", x: -10.1, z: -7.8, solid: false },
+  { id: "disco-plant-south", kind: "plant", x: -10.1, z: 4.5, solid: false },
+];
+
 export interface OfficeLevel {
   name: string;
   description: string;
@@ -611,6 +631,14 @@ function soloProps(floor: FloorId): PropDef[] {
 }
 
 export const OFFICE_LEVELS: Record<FloorId, OfficeLevel> = {
+  [DISCO_FLOOR]: {
+    name: "Hump Day Disco",
+    description: "A secret dance floor with a camel, a unicorn and room to groove",
+    surfaces: [{ ...MAIN_SURFACE, material: "wood" }],
+    walls: SHELL.map((wall) => ({ ...wall, windows: undefined })),
+    props: [...DISCO_PROPS, ...ELEVATOR_PROPS],
+    stations: [ELEVATOR_STATION],
+  },
   [BASEMENT_FLOOR]: {
     name: "Server Room",
     description: "Server racks, cooling and IT maintenance",
@@ -631,9 +659,9 @@ export const OFFICE_LEVELS: Record<FloorId, OfficeLevel> = {
     props: [...SALES_PROPS, ...deskRow(["north-sales", "north-support", "north-accounts"], [-7.8, -3.8, 0.2], -6.4), ...deskRow(["inside-sales", "inside-support"], [-7.8, -3.8], -3.35), ...ELEVATOR_PROPS, ...soloProps(1)],
     stations: [...BASE_STATIONS.filter((station) => !MANAGEMENT_STATIONS.has(station.id)), ELEVATOR_STATION, ...soloStations(1)],
   },
-  2: {
+  [PHOTO_BOOTH.floor]: {
     name: "Team Rooms",
-    description: "QA lab, demo desk, team rooms and Swag Store",
+    description: "QA lab, demo desk, Swag Store and Photo Booth",
     surfaces: [
       { ...MAIN_SURFACE, material: "operations" },
       { id: "stock", x: 5.76, z: -8.72, w: 5.06, d: 5.87, material: "lino" },
@@ -708,6 +736,7 @@ function buildSeats(level: OfficeLevel): SeatDef[] {
 }
 
 const SEATS: Record<FloorId, SeatDef[]> = {
+  [DISCO_FLOOR]: buildSeats(OFFICE_LEVELS[DISCO_FLOOR]),
   [BASEMENT_FLOOR]: buildSeats(OFFICE_LEVELS[BASEMENT_FLOOR]),
   1: buildSeats(OFFICE_LEVELS[1]),
   2: buildSeats(OFFICE_LEVELS[2]),
@@ -776,6 +805,7 @@ function levelSolids(level: OfficeLevel): Rect[] {
 }
 
 const SOLIDS: Record<FloorId, Rect[]> = {
+  [DISCO_FLOOR]: levelSolids(OFFICE_LEVELS[DISCO_FLOOR]),
   [BASEMENT_FLOOR]: levelSolids(OFFICE_LEVELS[BASEMENT_FLOOR]),
   1: levelSolids(OFFICE_LEVELS[1]),
   2: levelSolids(OFFICE_LEVELS[2]),

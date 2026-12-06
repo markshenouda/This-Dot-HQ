@@ -54,6 +54,8 @@ import { Maintenance } from "./Maintenance";
 import { CardGames } from "./CardGames";
 import { CREATURE_IDS, CREATURES, createCreature, ridingCreature, type CreatureId } from "../../shared/creatures";
 import { PaperPlanes } from "./PaperPlanes";
+import { DanceOff } from "./DanceOff";
+import { PhotoBooth } from "./PhotoBooth";
 
 export interface Client {
   sessionId: string;
@@ -70,6 +72,7 @@ export interface EventTransport {
   send(id: string, type: string, payload: unknown): void;
   broadcast(type: string, payload: unknown): void;
 }
+const CREATURE_HOME_VERSION = 1;
 const PHONE_LINES = [
   "Pizza Friday Shuffleboard is ready in the break room.",
   "Try basketball or Desk Golf in the lounge on Floor 3.",
@@ -121,6 +124,12 @@ export class EventEngine {
     (plane) => this.broadcast("plane:launched", plane),
     (impact) => this.broadcast("plane:impact", impact),
     (id, text) => this.toast(this.client(id), text),
+  );
+  private danceOff = new DanceOff(this.state, (id, text) => this.toast(this.client(id), text));
+  private photoBooth = new PhotoBooth(
+    this.state,
+    (id, photo) => this.transport.send(id, "photo-booth:photo", photo),
+    (id, text) => this.toast(this.client(id), text, "warn"),
   );
   private sessions = new Map<string, string>();
   private presence = new Map<string, Presence>();
@@ -206,6 +215,8 @@ export class EventEngine {
     player.connected = false;
     player.moving = false;
     player.drinking = false;
+    this.danceOff.release(id);
+    this.photoBooth.release(id);
     this.paperPlanes.release(id);
     this.releaseCreature(id);
     this.maintenance.release(id);
@@ -224,6 +235,8 @@ export class EventEngine {
     }
   }
   private removePlayer(id: string) {
+    this.danceOff.release(id);
+    this.photoBooth.release(id);
     this.paperPlanes.release(id, true);
     this.releaseCreature(id);
     this.maintenance.release(id);
@@ -253,7 +266,7 @@ export class EventEngine {
     if (type === "activity") {
       const activity = payload?.activity;
       const riding = ridingCreature(this.state, id);
-      presence.activity = riding ? `Riding the ${riding}` : isSoloGame(activity)
+      presence.activity = this.danceOff.isDancing(id) ? "Dance-off" : riding ? `Riding the ${riding}` : isSoloGame(activity)
         ? SOLO_GAMES[activity].title
         : activity === "basketball"
           ? "Basketball"
@@ -261,6 +274,8 @@ export class EventEngine {
             ? "Card table"
           : activity === "computer"
             ? "Computer"
+            : activity === "photo-booth"
+              ? "Photo Booth"
             : activity === "server-console" || activity === "rack-inspection"
               ? "Server diagnostics"
             : "Exploring";
@@ -269,6 +284,11 @@ export class EventEngine {
     }
     if (type !== "move" || payload?.moving === true)
       presence.lastActiveAt = Date.now();
+    if (this.danceOff.isDancing(id) &&
+      ["interact", "food", "maintenance", "cards", "computer", "board:write", "plane:throw", "emote"].includes(type)) {
+      this.toast(client, "Finish the dance-off or leave the round before starting another activity.");
+      return;
+    }
     const riding = ridingCreature(this.state, id);
     if (riding &&
       ["food", "maintenance", "cards", "computer", "board:write"].includes(type)) {
@@ -276,6 +296,12 @@ export class EventEngine {
       return;
     }
     switch (type) {
+      case "dance-off":
+        this.danceOff.handle(id, payload);
+        break;
+      case "photo-booth":
+        this.photoBooth.handle(id, payload);
+        break;
       case "plane:throw":
         this.paperPlanes.throw(id, payload);
         break;
@@ -324,6 +350,8 @@ export class EventEngine {
     }
     this.cards.tick(now);
     this.paperPlanes.tick(now);
+    this.danceOff.tick(now);
+    this.photoBooth.tick(now);
     for (const [id, until] of this.waterUntil)
       if (now >= until) {
         const player = this.state.players.get(id);
@@ -337,6 +365,8 @@ export class EventEngine {
   get nextDeadline(): number | null {
     const deadlines = [
       this.paperPlanes.deadline ?? 0,
+      ...this.danceOff.deadlines,
+      this.photoBooth.deadline,
       ...this.kitchen.deadlines,
       ...this.maintenance.deadlines,
       ...this.cards.deadlines,
@@ -360,6 +390,8 @@ export class EventEngine {
       camel: this.state.camel,
       unicorn: this.state.unicorn,
       paperPlanes: this.paperPlanes.view,
+      danceOff: this.danceOff.view,
+      photoBooth: this.photoBooth.view,
     };
   }
   stats(): EventStats {
@@ -401,7 +433,10 @@ export class EventEngine {
       maintenance: this.state.maintenance,
       camel: this.state.camel,
       unicorn: this.state.unicorn,
+      creatureHomeVersion: CREATURE_HOME_VERSION,
       paperPlanes: this.paperPlanes.serialize(),
+      danceOff: this.danceOff.serialize(),
+      photoBooth: this.photoBooth.view,
       sessions: this.sessions,
       cards: this.cards.serialize(),
       presence: this.presence,
@@ -413,7 +448,11 @@ export class EventEngine {
       lastBoardAt: this.lastBoardAt,
     };
   }
-  restore(saved: ReturnType<EventEngine["serialize"]>) {
+  restore(saved: Omit<ReturnType<EventEngine["serialize"]>, "creatureHomeVersion" | "danceOff" | "photoBooth"> & {
+    creatureHomeVersion?: number;
+    danceOff?: ReturnType<DanceOff["serialize"]>;
+    photoBooth?: PhotoBooth["view"];
+  }) {
     this.state.players = saved.players;
     for (const [id, player] of this.state.players) {
       player.name = this.uniqueName(cleanName(player.name), id);
@@ -451,8 +490,15 @@ export class EventEngine {
     this.lastEmoteAt = saved.lastEmoteAt;
     this.lastBoardAt = saved.lastBoardAt;
     const restoredRiders = new Set<string>();
+    const moveToDisco = (saved.creatureHomeVersion ?? 0) < CREATURE_HOME_VERSION;
     for (const id of CREATURE_IDS) {
       const creature = this.state[id] = saved[id] ?? createCreature(id);
+      // Move pre-disco parked mounts once, without interrupting active riders.
+      // The persisted version preserves any parking choices made afterward.
+      if (moveToDisco && !creature.riderId) {
+        this.state[id] = createCreature(id);
+        continue;
+      }
       const rider = this.state.players.get(creature.riderId);
       const radius = CREATURES[id].radius;
       if (!isFloorId(creature.floor) || !Number.isFinite(creature.x) || !Number.isFinite(creature.y) ||
@@ -472,10 +518,19 @@ export class EventEngine {
       }
     }
     this.paperPlanes.restore(saved.paperPlanes);
+    this.danceOff.restore(saved.danceOff);
+    this.photoBooth.restore(saved.photoBooth);
   }
   private handleMove(client: Client, payload: MovePayload) {
     const player = this.state.players.get(client.sessionId);
     if (!player?.connected || player.seatId || player.drinking || player.eatingUntil) return;
+    if (this.danceOff.isDancing(client.sessionId)) {
+      player.moving = false;
+      this.lastMove.set(client.sessionId, { x: player.x, y: player.y, at: Date.now() });
+      if (payload?.moving === true || payload?.x !== player.x || payload?.y !== player.y)
+        client.send("correction", { floor: player.floor, x: player.x, y: player.y });
+      return;
+    }
     if (
       !payload ||
       !isFloorId(payload.floor) ||
@@ -846,6 +901,8 @@ export class EventEngine {
       return;
 
     this.paperPlanes.release(client.sessionId);
+    this.danceOff.release(client.sessionId);
+    this.photoBooth.release(client.sessionId);
     player.floor = payload.to;
     player.x = ELEVATOR.landingX;
     player.y = ELEVATOR.z;

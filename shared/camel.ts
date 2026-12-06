@@ -1,4 +1,4 @@
-import type { Direction, FloorId } from "./constants";
+import { DISCO_FLOOR, type Direction, type FloorId } from "./constants";
 
 /** One office camel, shared by every participant. Network y maps to scene z. */
 export interface CamelState {
@@ -10,7 +10,7 @@ export interface CamelState {
 }
 
 export const CAMEL = {
-  homeFloor: 3,
+  homeFloor: DISCO_FLOOR,
   homeX: 6.8,
   homeZ: 4.5,
   radius: 0.55,

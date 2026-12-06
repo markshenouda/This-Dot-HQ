@@ -16,6 +16,7 @@ import type { StationRound } from "./game/three/activities/StationActivity";
 import { net } from "./game/net";
 import type { StartupProgress } from "./game/startupAssets";
 import type { CardGamesView } from "@shared/cardGames";
+import { PHOTO_BOOTH } from "@shared/photoBooth";
 
 export interface ToastItem {
   id: string;
@@ -43,6 +44,7 @@ type WorldPanel =
   | "server-console"
   | "rack-inspection"
   | "card-table"
+  | typeof PHOTO_BOOTH.id
   | SoloGameId;
 
 interface GameState {
@@ -263,6 +265,7 @@ export const useGame = create<GameState>((set, get) => ({
   setElevatorOpen: (open) => set({ elevatorOpen: open, prompt: null }),
   standUp: () => net.interact("stand"),
   setWorldPanel: (panel) => {
+    if (get().worldPanel === PHOTO_BOOTH.id && panel !== PHOTO_BOOTH.id) net.photoBooth({ action: "leave" });
     const wasComputer = get().worldPanel === "computer";
     const isComputer = panel === "computer";
     if (wasComputer !== isComputer)
@@ -327,9 +330,11 @@ function applySnapshot() {
   const gameFloor =
     panel === "basketball"
       ? BASKETBALL.floor
-      : isSoloGame(panel)
-        ? SOLO_GAMES[panel].floor
-        : null;
+      : panel === PHOTO_BOOTH.id
+        ? PHOTO_BOOTH.floor
+        : isSoloGame(panel)
+          ? SOLO_GAMES[panel].floor
+          : null;
   const closePanel =
     (panel === "computer" && (!self?.connected || !self.seatId)) ||
     (gameFloor !== null && (!self?.connected || self.floor !== gameFloor));

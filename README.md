@@ -41,7 +41,7 @@ returning that employee's prepared avatar. Newcomers use the shared code `dot18`
 to receive a random starting avatar and enter their first name. Each newcomer
 gets a separate participant identity. The input displays codes in bold uppercase
 without changing case-insensitive validation. After access is accepted, the client loads the office
-textures, 3D model, artwork and activity interfaces, prepares all four floors,
+textures, 3D model, artwork and activity interfaces, prepares all office floors,
 and opens avatar customization. Loading failures offer **Retry**. There are
 currently no audio assets. Refreshing an active session resumes the participant
 and prepares the office automatically.
@@ -192,7 +192,25 @@ and **Space**. Results combine item accuracy and a speed bonus.
 
 ## Office and controls
 
-The **office camel and unicorn** start together near the Floor 3 elevator lobby.
+The **office camel and unicorn** start together near the elevator on secret
+**Floor 9 — Hump Day Disco**. Enter the elevator and click its small **9** button
+(or press **9** while inside) to find the disco. The destination has no name on
+the elevator panel and is absent from the public floor directory.
+An original funky disco loop plays for everyone on Floor 9, with the groove
+aligned to the shared server clock. It stops when you leave the floor or office,
+and pauses while the tab is hidden. Rejoining picks up the current beat. If the
+browser restores you directly into the disco, click or press a key to enable audio.
+
+On Floor 9, choose **Start dance-off** to open a 10-second joining window for
+everyone in the room. Join on foot with empty hands, then match the arrow cues
+with the arrow keys or on-screen buttons for a roughly 25-second rhythm round.
+The compact controls sit beneath a framed view of your whole dancer. Each press
+performs a shared move: **← Shuffle**, **↓ Dip**, **↑ Disco point**, **→ Spin**.
+Off-beat presses still animate; matching the cue on time earns points.
+Coworkers see the dancers and live leaderboard. The server awards points for
+accuracy; the winner wears a shared golden disco crown for two minutes, including
+when visiting other floors. Leaving the floor or disconnecting forfeits the round.
+
 Walk up to either creature and press **E**, click **Hop on the office camel / unicorn**,
 or use the mobile action button. Ride with the usual movement controls and choose
 **Hop off** to park it. Each creature has one rider, so two coworkers can ride
@@ -200,7 +218,7 @@ together. Everyone on that floor sees both creatures and their seated riders:
 the camel has a goofy pacing walk, and the unicorn has a springy trot, a golden
 horn and a pastel mane. Both can take the elevator with their rider. Hop off before
 using other activities, and put away any food before mounting. Each creature stays
-where it is parked and returns to its own Floor 3 spot when its rider disconnects.
+where it is parked and returns to its own Floor 9 spot when its rider disconnects.
 
 Four floors offer project desks, reception, QA, the Swag Store, conference
 space, a lounge and a basement server room. Use the elevator to travel.

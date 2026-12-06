@@ -9,12 +9,17 @@ import type {
 import type { EmoteId } from "@shared/constants";
 import type { CardGamesView } from "@shared/cardGames";
 import type { PaperPlaneView, PaperPlaneImpact } from "@shared/paperPlanes";
+import type { DanceMove } from "@shared/danceOff";
+import type { GroupPhoto } from "@shared/photoBooth";
 
 export interface GameBusEvents {
   welcome: WelcomePayload;
   snapshot: OfficeView;
   "cards:state": CardGamesView;
+  "photo-booth:photo": GroupPhoto;
   "cards:control": string;
+  "dance:layout": { height: number };
+  "dance:step": DanceMove;
   toast: ToastPayload;
   emote: EmoteEventPayload;
   fx: FxPayload;

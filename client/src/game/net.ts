@@ -11,6 +11,8 @@ import type { FoodPayload } from "@shared/food";
 import type { MaintenancePayload } from "@shared/maintenance";
 import type { CardGameAction } from "@shared/cardGames";
 import type { PaperPlaneThrowPayload } from "@shared/paperPlanes";
+import type { DanceOffAction } from "@shared/danceOff";
+import type { PhotoBoothAction } from "@shared/photoBooth";
 import { bus } from "./bus";
 
 class NetClient {
@@ -127,6 +129,7 @@ class NetClient {
           bus.emit("welcome", payload);
         } else if (type === "toast") bus.emit("toast", payload);
         else if (type === "cards:state") bus.emit("cards:state", payload);
+        else if (type === "photo-booth:photo") bus.emit("photo-booth:photo", payload);
         else if (type === "emote") bus.emit("emote", payload);
         else if (type === "fx") bus.emit("fx", payload);
         else if (type === "correction") bus.emit("correction", payload);
@@ -194,8 +197,18 @@ class NetClient {
   throwPlane(payload: PaperPlaneThrowPayload) {
     this.send("plane:throw", payload);
   }
+  danceOff(payload: DanceOffAction) {
+    if (!this.connected) {
+      bus.emit("toast", { text: "Reconnecting. Wait a moment before joining the dance-off.", tone: "warn" });
+      return;
+    }
+    this.send("dance-off", payload);
+  }
   food(payload: FoodPayload) {
     this.send("food", payload);
+  }
+  photoBooth(payload: PhotoBoothAction) {
+    this.send("photo-booth", payload);
   }
   maintenance(payload: MaintenancePayload) {
     this.send("maintenance", payload);
