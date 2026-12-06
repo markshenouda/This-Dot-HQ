@@ -4,6 +4,7 @@ import { DESK_GOLF, SOLO_GAMES, type SoloGameId, type StationGameId } from "@sha
 import { SWAG_CATALOG, SWAG_SPRINT, type SwagRound } from "@shared/swagSprint";
 import { bus } from "../../game/bus";
 import { useGame } from "../../store";
+import { JoystickPad } from "../Joystick";
 import "./soloGames.css";
 
 function GolfHud({ touch }: { touch: boolean }) {
@@ -51,23 +52,6 @@ function GolfHud({ touch }: { touch: boolean }) {
   );
 }
 
-const DRIVE = [
-  { key: "arrowup", label: "Drive forward", icon: "↑" },
-  { key: "arrowleft", label: "Drive left", icon: "←" },
-  { key: "arrowdown", label: "Reverse", icon: "↓" },
-  { key: "arrowright", label: "Drive right", icon: "→" },
-] as const;
-const CUP_DIRECTIONS = [
-  { key: "arrowleft", label: "Move cup left", icon: "←" },
-  { key: "arrowright", label: "Move cup right", icon: "→" },
-] as const;
-const RC_DRIVE = [
-  { key: "arrowup", label: "Accelerate", icon: "↑" },
-  { key: "arrowleft", label: "Steer left", icon: "←" },
-  { key: "arrowdown", label: "Brake and reverse", icon: "↓" },
-  { key: "arrowright", label: "Steer right", icon: "→" },
-] as const;
-
 function SwagTicket({ round, touch }: { round: SwagRound; touch: boolean }) {
   if (round.result) {
     const result = round.result;
@@ -111,15 +95,18 @@ function ActivityHud({ id, touch }: { id: StationGameId; touch: boolean }) {
   useEffect(() => hud.current?.focus({ preventScroll: true }), []);
   if (!round) return null;
 
-  const drive = (key: string, down: boolean) => bus.emit("activity", { action: "drive", key, down });
+  const sendKey = (key: string, down: boolean) => bus.emit("activity", { action: "key", key, down });
   const reticle = id === "find-bug" || id === "patch-panel";
   const catchControls = id === "cup-catch" && !round.finished;
   const rcRace = id === "rc-race";
-  const directions = catchControls ? CUP_DIRECTIONS : rcRace ? RC_DRIVE : DRIVE;
+  const showJoystick = touch && (catchControls || (rcRace && round.driving));
+  const hint = showJoystick && catchControls ? "Move the stick left, center, or right"
+    : showJoystick && round.countdown && round.countdown !== "GO!" ? "Up to accelerate · Left or right to steer · Down to brake or reverse"
+    : round.hint;
   const lives = round.lives;
-  const choose = (key: string) => { drive(key, true); drive(key, false); };
+  const choose = (key: string) => { sendKey(key, true); sendKey(key, false); };
   return (
-    <section className="hud basketball-hud activity-hud" data-activity={id} aria-labelledby="activity-title" ref={hud} tabIndex={-1}>
+    <section className={`hud basketball-hud activity-hud${showJoystick ? " has-joystick" : ""}`} data-activity={id} aria-labelledby="activity-title" ref={hud} tabIndex={-1}>
       <div className="basketball-top">
         <div className="basketball-score">
           <h2 id="activity-title">{SOLO_GAMES[id].title}</h2>
@@ -162,23 +149,10 @@ function ActivityHud({ id, touch }: { id: StationGameId; touch: boolean }) {
             </button>
           )}
         </div>
-        {!round.finished && <small>{round.hint}</small>}
+        {!round.finished && hint && <small>{hint}</small>}
       </div>
-      {(round.driving || catchControls) && touch && (
-        <div className={`activity-drive${catchControls ? " cup-catch-controls" : ""}`}
-          role="group" aria-label={catchControls ? "Cup controls" : rcRace ? "RC controls" : "Game controls"}>
-          {directions.map(({ key, label, icon }) => (
-            <button type="button" className="basketball-exit" key={key} aria-label={label}
-              onPointerDown={(event) => {
-                event.currentTarget.setPointerCapture(event.pointerId);
-                drive(key, true);
-              }}
-              onPointerUp={() => drive(key, false)}
-              onLostPointerCapture={() => drive(key, false)}
-              onPointerCancel={() => drive(key, false)}>{icon}</button>
-          ))}
-        </div>
-      )}
+      {showJoystick && <JoystickPad label={catchControls ? "Cup joystick" : "RC driving joystick"}
+        horizontal={catchControls} onChange={(x, y, active) => bus.emit("activity", { action: "joystick", x, y, active })} />}
     </section>
   );
 }

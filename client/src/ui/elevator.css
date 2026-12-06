@@ -146,10 +146,7 @@
 .elevator-button-label { display: grid; gap: 5px; min-width: 0; }
 .elevator-button-label strong { font-size: clamp(11px, 5cqw, 17px); font-weight: 600; line-height: 1.25; }
 .elevator-button-label small { font-size: clamp(9px, 3.8cqw, 12px); color: #465347; }
-.elevator-panel-footer { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8%; }
-.elevator-panel-plaque { flex: 1; text-align: center; font-size: clamp(7px, 3cqw, 10px); letter-spacing: 0.08em; line-height: 1.4; }
-.elevator-unmarked-button { flex: 0 0 clamp(32px, 14cqw, 44px); width: auto; aspect-ratio: 1; }
-.elevator-unmarked-button .elevator-button-disc { flex-basis: 100%; box-sizing: border-box; border-width: 2px; font-size: clamp(14px, 6cqw, 20px); }
+.elevator-panel-plaque { text-align: center; font-size: clamp(7px, 3cqw, 10px); letter-spacing: 0.08em; line-height: 1.4; }
 
 .elevator-pov-hint {
   position: absolute;

@@ -1,4 +1,4 @@
-import { BOTTOM_COLORS, HAIR_COLORS, OUTFIT_COLORS, SHOE_COLORS, SKIN_TONES, type AvatarAppearance, type HairStyle } from "@shared/avatar";
+import { BOTTOM_COLORS, HAIR_COLORS, isHolidayTop, OUTFIT_COLORS, SHOE_COLORS, SKIN_TONES, type AvatarAppearance, type HairStyle } from "@shared/avatar";
 
 export interface AvatarLook {
   skin: number;
@@ -156,8 +156,8 @@ export function lookForPlayer(preset: string, appearance: AvatarAppearance | nul
     bottomStyle: appearance.bottoms,
     shoeStyle: appearance.shoeStyle ?? "loafers",
     accent: style === "classic" ? detailColor : undefined,
-    crewneck: ["tee", "sweater", "hoodie", "bomber", "graphicTee", "stripedTee"].includes(style),
-    shortSleeves: ["tee", "polo", "graphicTee", "stripedTee"].includes(style),
+    crewneck: isHolidayTop(style) || ["tee", "sweater", "hoodie", "bomber", "graphicTee", "stripedTee"].includes(style),
+    shortSleeves: ["tee", "polo", "graphicTee", "stripedTee", "spiderwebTee"].includes(style),
     skirt: appearance.bottoms === "skirt",
     pants: BOTTOM_COLORS[appearance.bottomColor ?? "charcoal"].color,
     shoes: SHOE_COLORS[appearance.shoes ?? "espresso"].color,

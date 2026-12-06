@@ -97,18 +97,7 @@ export function Elevator({ currentFloor }: { currentFloor: FloorId }) {
             );
           })}
         </div>
-        <div className="elevator-panel-footer">
-          <div className="elevator-panel-plaque" aria-hidden="true">CAPACITY 8 PERSONS · 630 KG</div>
-          <button
-            className={`elevator-floor-button elevator-unmarked-button${currentFloor === DISCO_FLOOR ? " is-current" : ""}`}
-            type="button"
-            aria-label={`${floorLabel(DISCO_FLOOR)}${currentFloor === DISCO_FLOOR ? " · Current floor" : ""}`}
-            disabled={currentFloor === DISCO_FLOOR}
-            onClick={() => travel(DISCO_FLOOR)}
-          >
-            <span className="elevator-button-disc" aria-hidden="true">9</span>
-          </button>
-        </div>
+        <div className="elevator-panel-plaque" aria-hidden="true">CAPACITY 8 PERSONS · 630 KG</div>
       </div>
       <p className="elevator-pov-hint"><kbd>Esc</kbd> Step out of the elevator</p>
     </dialog>

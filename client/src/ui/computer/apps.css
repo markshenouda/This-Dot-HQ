@@ -114,6 +114,7 @@
 .arcade-controls > button { font-size: 10px; }
 .arcade-dpad { display: flex; gap: 3px; }
 .arcade-dpad button { width: 33px; min-height: 30px; padding: 0; font-size: 17px; }
+.app-root .arcade-controls .joystick { --joystick-size: 84px; position: relative; inset: auto; z-index: auto; }
 .arcade-app .os-status { width: 100%; }
 @container workstation (max-width: 500px) {
   .os-app-heading { padding: 12px; }
@@ -146,7 +147,7 @@
   .arcade-heading { padding-inline: 12px; }
   .arcade-controls > span { width: 100%; text-align: center; }
 }
-@media (pointer: coarse) { .os-app button { min-height: 38px; } .paint-palette button { min-height: 18px; } .arcade-dpad button { width: 42px; min-height: 42px; } }
+@media (pointer: coarse) { .os-app button { min-height: 38px; } .paint-palette button { min-height: 18px; } }
 @media (min-width: 700px) and (max-height: 450px) {
   .arcade-app { display: grid; grid-template-columns: minmax(0, 1fr) 220px; grid-template-rows: auto minmax(0, 1fr) auto; align-items: stretch; }
   .arcade-heading { grid-column: 2; grid-row: 1; gap: 8px; padding: 8px; }

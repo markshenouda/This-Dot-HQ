@@ -195,10 +195,9 @@ and **Space**. Results combine item accuracy and a speed bonus.
 
 ## Office and controls
 
-The **office camel and unicorn** start together near the elevator on secret
-**Floor 9 — Hump Day Disco**. Enter the elevator and click its small **9** button
-(or press **9** while inside) to find the disco. The destination has no name on
-the elevator panel and is absent from the public floor directory.
+The **office camel, unicorn and Santa’s reindeer** start together near the elevator on secret
+**Floor 9 — Hump Day Disco**. Inside the elevator, press **9** on your keyboard
+to reach the disco. Only public floors appear on the panel and in the directory.
 An original funky disco loop plays for everyone on Floor 9, with the groove
 aligned to the shared server clock. It stops when you leave the floor or office,
 and pauses while the tab is hidden. Rejoining picks up the current beat. If the
@@ -214,12 +213,11 @@ Coworkers see the dancers and live leaderboard. The server awards points for
 accuracy; the winner wears a shared golden disco crown for two minutes, including
 when visiting other floors. Leaving the floor or disconnecting forfeits the round.
 
-Walk up to either creature and press **E**, click **Hop on the office camel / unicorn**,
-or use the mobile action button. Ride with the usual movement controls and choose
-**Hop off** to park it. Each creature has one rider, so two coworkers can ride
-together. Everyone on that floor sees both creatures and their seated riders:
-the camel has a goofy pacing walk, and the unicorn has a springy trot, a golden
-horn and a pastel mane. Both can take the elevator with their rider. Hop off before
+Walk up to a creature and press **E**, click its **Hop on** prompt, or use the
+mobile action button. Ride with the usual movement controls and choose **Hop off**
+to park it. Three coworkers can ride together, one per creature. The camel paces,
+the pastel-maned unicorn trots, and the reindeer prances with a red nose and
+a collar of gold bells. Each can take the elevator with its rider. Hop off before
 using other activities, and put away any food before mounting. Each creature stays
 where it is parked and returns to its own Floor 9 spot when its rider disconnects.
 
@@ -296,12 +294,11 @@ Pictures are limited to 32 per player name in this browser. These personal files
 plant progress, and preferences stay in local browser storage. Storage failures
 are shown in the relevant app.
 
-Avatar creation has **Look** and **Wardrobe** tabs: choose hair and facial details,
-including bald, buzzed, close-shaved, short cropped, brushed-back, receding and long
-straight hair; stubble, beards, goatee or
-mustache; eleven top styles; five bottoms; three footwear styles; separate
-clothing and shoe colors, plus independent detail and inner-layer colors;
-headphones, beanie or cap with an independent color; and earrings. First entry uses
+Avatar creation has four tabs. **Look** contains your name, skin tone, hair,
+facial hair, glasses and earrings. **Tops** includes everyday shirts and jackets,
+Christmas sweaters, Halloween tops, and their color options. **Bottoms** contains
+pants, skirts and footwear. **Accessories** includes headphones, everyday hats,
+a Santa hat, and Halloween hats. First entry uses
 the employee's prepared look. Edits are remembered per employee in this browser,
 and **Reset my look** restores that employee's preset. Newcomers using `dot18`
 have **Randomize** instead, which generates another look without changing their name.

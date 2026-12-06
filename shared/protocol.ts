@@ -3,7 +3,7 @@ import type { AvatarAppearance } from "./avatar";
 import type { FoodItem, FoodPayload, KitchenState } from "./food";
 import type { MaintenancePayload, MaintenanceState, PlayerMaintenance } from "./maintenance";
 import type { CardGameAction, CardGamesView } from "./cardGames";
-import type { CreatureState } from "./creatures";
+import type { CreatureId, CreatureState } from "./creatures";
 import type { PaperPlaneImpact, PaperPlaneThrowPayload, PaperPlaneView } from "./paperPlanes";
 import type { DanceOffAction, DanceOffView } from "./danceOff";
 import type { GroupPhoto, PhotoBoothAction, PhotoBoothView } from "./photoBooth";
@@ -27,15 +27,13 @@ export interface PlayerView {
   connected: boolean;
 }
 
-export interface OfficeView {
+export interface OfficeView extends Record<CreatureId, CreatureState> {
   serverTime: number;
   players: PlayerView[];
   board: BoardNote[];
   dots: DotAward[];
   kitchen: KitchenState;
   maintenance: MaintenanceState;
-  camel: CreatureState;
-  unicorn: CreatureState;
   paperPlanes: PaperPlaneView[];
   danceOff: DanceOffView;
   photoBooth: PhotoBoothView;

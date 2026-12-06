@@ -1,10 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { inputState } from "../game/input";
 import { useGame } from "../store";
 import { net } from "../game/net";
 import { ridingCreature } from "@shared/creatures";
-
-const MAX_OFFSET = 42;
 
 export function Joystick() {
   const touch = useGame((state) => state.touchMode);
@@ -16,46 +14,72 @@ export function Joystick() {
     elevatorOpen || worldPanel || emoteWheel || rosterOpen,
   );
 
-  const baseRef = useRef<HTMLDivElement>(null);
-  const activeRef = useRef(false);
-  const [active, setActive] = useState(false);
-  const [knob, setKnob] = useState({ x: 0, y: 0 });
-
-  const reset = () => {
-    activeRef.current = false;
-    setActive(false);
-    setKnob({ x: 0, y: 0 });
-    inputState.joyX = 0;
-    inputState.joyY = 0;
-  };
-
   useEffect(() => {
     inputState.touch = touch;
   }, [touch]);
 
+  if (!touch) return null;
+
+  return <JoystickPad label="Movement joystick" blocked={blocked} onChange={(x, y) => {
+    inputState.joyX = x;
+    inputState.joyY = y;
+  }} />;
+}
+
+interface JoystickPadProps {
+  label: string;
+  blocked?: boolean;
+  horizontal?: boolean;
+  onChange: (x: number, y: number, active: boolean) => void;
+}
+
+export function JoystickPad({ label, blocked, horizontal, onChange }: JoystickPadProps) {
+  const baseRef = useRef<HTMLDivElement>(null);
+  const pointerId = useRef<number | null>(null);
+  const [active, setActive] = useState(false);
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+
+  const reset = () => {
+    const id = pointerId.current;
+    if (id === null) return;
+    pointerId.current = null;
+    const base = baseRef.current;
+    if (base?.hasPointerCapture(id)) base.releasePointerCapture(id);
+    setActive(false);
+    setKnob({ x: 0, y: 0 });
+    onChange(0, 0, false);
+  };
+  const resetFromEffect = useEffectEvent(reset);
+  const releaseInput = useEffectEvent(() => {
+    if (pointerId.current !== null) onChange(0, 0, false);
+  });
+
   useEffect(() => {
-    if (blocked) reset();
+    if (blocked) resetFromEffect();
   }, [blocked]);
 
-  useEffect(() => () => reset(), []);
-
-  if (!touch) return null;
+  useEffect(() => {
+    const blur = () => resetFromEffect();
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("blur", blur);
+      releaseInput();
+    };
+  }, []);
 
   const setVector = (clientX: number, clientY: number) => {
     const rect = baseRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const dx = clientX - cx;
-    const dy = clientY - cy;
+    const dx = clientX - rect.left - rect.width / 2;
+    const dy = horizontal ? 0 : clientY - rect.top - rect.height / 2;
+    const travel = rect.width * 0.34;
     const distance = Math.hypot(dx, dy);
-    const strength = Math.min(1, distance / MAX_OFFSET);
-    const nx = distance > 0 ? (dx / distance) * strength : 0;
-    const ny = distance > 0 ? (dy / distance) * strength : 0;
-    const dead = strength < 0.14 ? 0 : 1;
-    inputState.joyX = nx * dead;
-    inputState.joyY = ny * dead;
-    setKnob({ x: nx * MAX_OFFSET, y: ny * MAX_OFFSET });
+    const scale = Math.max(travel, distance);
+    const x = dx / scale;
+    const y = dy / scale;
+    const dead = distance < travel * 0.14 ? 0 : 1;
+    onChange(x * dead, y * dead, true);
+    setKnob({ x: x * travel, y: y * travel });
   };
 
   return (
@@ -63,22 +87,22 @@ export function Joystick() {
       ref={baseRef}
       className={`joystick${active ? " is-active" : ""}${blocked ? " is-blocked" : ""}`}
       role="application"
-      aria-label="Movement joystick"
+      aria-label={label}
+      onContextMenu={(event) => event.preventDefault()}
       onPointerDown={(event) => {
-        if (blocked) return;
+        if (blocked || pointerId.current !== null || event.button !== 0) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
-        activeRef.current = true;
+        pointerId.current = event.pointerId;
         setActive(true);
         setVector(event.clientX, event.clientY);
       }}
       onPointerMove={(event) => {
-        if (!activeRef.current) return;
-        setVector(event.clientX, event.clientY);
+        if (pointerId.current === event.pointerId) setVector(event.clientX, event.clientY);
       }}
-      onPointerUp={reset}
-      onPointerCancel={reset}
-      onLostPointerCapture={reset}
+      onPointerUp={(event) => { if (pointerId.current === event.pointerId) reset(); }}
+      onPointerCancel={(event) => { if (pointerId.current === event.pointerId) reset(); }}
+      onLostPointerCapture={(event) => { if (pointerId.current === event.pointerId) reset(); }}
     >
       <span className="joystick-ring" aria-hidden="true" />
       <span

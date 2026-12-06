@@ -28,6 +28,7 @@ export interface ActivityControls {
   primary?: () => void;
   pointer?: (phase: Gesture, ray: THREE.Ray) => void;
   key?: (key: string, down: boolean) => boolean;
+  joystick?: (x: number, y: number, active: boolean) => void;
   power?: (value: number) => void;
   replay?: () => void;
   /** Lets a game own the first-person camera (the RC car follows the floor). */
@@ -93,6 +94,10 @@ export class StationActivity {
 
   power(value: number): void {
     this.controls.power?.(value);
+  }
+
+  joystick(x: number, y: number, active: boolean): void {
+    if (!this.round.finished) this.controls.joystick?.(x, y, active);
   }
 
   key(key: string, down: boolean): boolean {

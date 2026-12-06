@@ -116,7 +116,6 @@
 .app-root .system-window-body .system-activation-error { margin: 0; color: #9e3038; font-size: 13px; line-height: 1.5; }
 .app-root .system-activation input[aria-invalid="true"] { border-color: #9e3038; }
 .app-root .system-checking { margin: 0; color: #566271; font-size: 13px; }
-.app-root .avatar-personalized { margin: -10px 0 0; color: var(--ink-dim); font-size: 12px; line-height: 1.5; }
 @media (max-width: 360px) {
   .app-root .system-window { padding-inline: 23px; }
   .app-root .system-window-footer { gap: 13px; }

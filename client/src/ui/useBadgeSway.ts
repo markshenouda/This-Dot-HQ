@@ -17,7 +17,7 @@ export function useBadgeSway(paused: boolean) {
   const rigRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLFormElement>(null);
   const impulse = useRef<(strength: number) => void>(() => {});
-  const motion = useRef({ begin: () => {}, move: (_dx: number, _dy: number) => {}, end: () => {}, reveal: () => {} });
+  const motion = useRef({ enter: () => {}, begin: () => {}, move: (_dx: number, _dy: number) => {}, end: () => {}, reveal: () => {} });
   const drag = useRef<{ id: number; x: number; y: number; lastX: number } | null>(null);
   const interactive = useRef(!paused);
   const settle = useRef<() => void>(() => {});
@@ -123,6 +123,8 @@ export function useBadgeSway(paused: boolean) {
         if (offsetY > downwardTravel) {
           offsetY = downwardTravel;
           velocityY *= falling ? -0.3 : entering ? -0.55 : -0.2;
+          // The session check can interrupt the entrance before the badge lands.
+          if (falling) entranceShown = true;
           falling = false;
         } else if (!entering && offsetY < -upperTravel) {
           offsetY = -upperTravel;
@@ -153,13 +155,27 @@ export function useBadgeSway(paused: boolean) {
       lastTime = performance.now();
       frame = requestAnimationFrame(animate);
     };
+    const enter = () => {
+      if (entranceShown || entering || !interactive.current || document.hidden) return;
+      if (preference.matches) {
+        entranceShown = true;
+        return;
+      }
+      entering = falling = true;
+      offsetY = -(rig.offsetTop + card.offsetHeight + 80);
+      angle = -Math.min(0.6, limit);
+      paint();
+      wake();
+    };
     impulse.current = (strength) => {
       if (!interactive.current || preference.matches || document.hidden || !strength) return;
       velocity = clamp(velocity + strength, 22);
       wake();
     };
     motion.current = {
+      enter,
       reveal: () => {
+        entranceShown = true;
         if (!entering) return;
         entering = falling = false;
         offsetY = velocityY = 0;
@@ -200,31 +216,32 @@ export function useBadgeSway(paused: boolean) {
       },
     };
 
-    const onPreference = () => { if (preference.matches) stop(); };
-    const onVisibility = () => { if (document.hidden) stop(); };
+    const onPreference = () => {
+      if (!preference.matches) return;
+      entranceShown = true;
+      stop();
+    };
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else enter();
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(card);
     window.addEventListener("resize", measure);
     window.addEventListener("blur", stop);
+    window.addEventListener("focus", enter);
     document.addEventListener("visibilitychange", onVisibility);
     preference.addEventListener("change", onPreference);
     measure();
-    if (!entranceShown && interactive.current && !preference.matches && !document.hidden) {
-      entering = falling = true;
-      offsetY = -(rig.offsetTop + card.offsetHeight + 80);
-      angle = -Math.min(0.6, limit);
-      paint();
-      wake();
-    }
-    entranceShown = true;
     return () => {
       stop();
       impulse.current = () => {};
       settle.current = () => {};
-      motion.current = { begin: () => {}, move: () => {}, end: () => {}, reveal: () => {} };
+      motion.current = { enter: () => {}, begin: () => {}, move: () => {}, end: () => {}, reveal: () => {} };
       observer.disconnect();
       window.removeEventListener("resize", measure);
       window.removeEventListener("blur", stop);
+      window.removeEventListener("focus", enter);
       document.removeEventListener("visibilitychange", onVisibility);
       preference.removeEventListener("change", onPreference);
     };
@@ -233,6 +250,7 @@ export function useBadgeSway(paused: boolean) {
   useLayoutEffect(() => {
     interactive.current = !paused;
     if (paused) settle.current();
+    else motion.current.enter();
   }, [paused]);
 
   const onPointerDown = (event: PointerEvent<HTMLFormElement>) => {
@@ -270,7 +288,10 @@ export function useBadgeSway(paused: boolean) {
     surfaceRef,
     rigRef,
     cardRef,
-    onFocus: () => settle.current(),
+    onFocus: () => {
+      entranceShown = true;
+      settle.current();
+    },
     pointerHandlers: {
       onPointerDown,
       onPointerMove,

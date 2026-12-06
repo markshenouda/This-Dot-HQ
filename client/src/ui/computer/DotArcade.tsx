@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { useGame } from "../../store";
+import { JoystickPad } from "../Joystick";
 
 interface Point { x: number; y: number; }
 interface Round { snake: Point[]; food: Point; direction: Point; score: number; status: "ready" | "playing" | "paused" | "over" | "won"; }
@@ -10,6 +12,7 @@ function foodFor(snake: Point[]): Point {
 function fresh(): Round { const snake = [{ x: 8, y: 9 }, { x: 7, y: 9 }, { x: 6, y: 9 }]; return { snake, food: foodFor(snake), direction: { x: 1, y: 0 }, score: 0, status: "ready" }; }
 
 export function DotArcade({ playerName, foreground }: { playerName: string; foreground: boolean }) {
+  const touch = useGame((state) => state.touchMode);
   const key = `clocked-in:branch-os:snake:${playerName.toLowerCase()}`;
   const [round, setRound] = useState<Round>(fresh), [best, setBest] = useState(() => { try { return Math.max(0, Number(localStorage.getItem(key)) || 0); } catch { return 0; } }), [saved, setSaved] = useState(true);
   const canvas = useRef<HTMLCanvasElement>(null), game = useRef<HTMLDivElement>(null), queued = useRef<Point | null>(null), current = useRef(round);
@@ -45,7 +48,12 @@ export function DotArcade({ playerName, foreground }: { playerName: string; fore
     context.fillStyle = "#9c5a42"; context.fillRect(round.food.x * 16 + 3, round.food.y * 16 + 3, 10, 10);
     round.snake.forEach((part, index) => { context.fillStyle = index === 0 ? "#314b31" : "#577747"; context.fillRect(part.x * 16 + 1, part.y * 16 + 1, 14, 14); });
   }, [round]);
-  function turn(direction: Point) { const state = current.current; if (!queued.current && !(direction.x === -state.direction.x && direction.y === -state.direction.y)) queued.current = direction; }
+  function turn(direction: Point) {
+    const { direction: heading } = current.current;
+    if (!queued.current && !same(direction, heading) && !same(direction, { x: -heading.x, y: -heading.y })) {
+      queued.current = direction;
+    }
+  }
   function start() { queued.current = null; setRound({ ...fresh(), status: "playing" }); game.current?.focus(); }
   function pause() { setRound((state) => ({ ...state, status: state.status === "playing" ? "paused" : "playing" })); game.current?.focus(); }
   return <div className="os-app arcade-app" ref={game} tabIndex={0} aria-label="Snake arcade" onKeyDown={(event) => {
@@ -55,6 +63,19 @@ export function DotArcade({ playerName, foreground }: { playerName: string; fore
   }}>
     <div className="arcade-heading"><div><small>DOT ARCADE · 01</small><h3>Snake</h3></div><span>Score <strong aria-label="Snake score">{round.score}</strong></span><span>Best <strong aria-label="Snake high score">{best}</strong></span></div>
     <div className="arcade-board"><canvas ref={canvas} width={288} height={288} aria-label="Snake game board" />{round.status !== "playing" && <div className="arcade-overlay"><strong>{round.status === "ready" ? "One more little round?" : round.status === "paused" ? "Paused" : round.status === "won" ? "You filled the board!" : "Game over"}</strong><button type="button" className="os-primary" onClick={() => round.status === "paused" ? pause() : start()}>{round.status === "paused" ? "Resume game" : round.status === "ready" ? "Start game" : "Play again"}</button></div>}</div>
-    <div className="arcade-controls"><span>Arrows / WASD · Space to pause</span><button type="button" disabled={round.status !== "playing" && round.status !== "paused"} onClick={pause}>{round.status === "paused" ? "Resume" : "Pause game"}</button><div className="arcade-dpad" role="group" aria-label="Snake direction">{[["Up", 0, -1], ["Left", -1, 0], ["Down", 0, 1], ["Right", 1, 0]].map(([name, x, y]) => <button key={name} type="button" aria-label={`Snake ${name}`} onClick={() => turn({ x: Number(x), y: Number(y) })}>{name === "Up" ? "↑" : name === "Left" ? "←" : name === "Down" ? "↓" : "→"}</button>)}</div></div><p className="os-status" role="status">{!saved ? "High score isn’t saved · browser storage is unavailable." : "Collect the dots. Mind the walls. Pauses when you switch apps."}</p>
+    <div className="arcade-controls">
+      {!touch && <span>Arrows / WASD · Space to pause</span>}
+      <button type="button" disabled={round.status !== "playing" && round.status !== "paused"} onClick={pause}>{round.status === "paused" ? "Resume" : "Pause game"}</button>
+      {touch ? <JoystickPad label="Snake joystick" blocked={!foreground || round.status !== "playing"}
+        onChange={(x, y) => {
+          if (Math.max(Math.abs(x), Math.abs(y)) < 0.4) return;
+          turn(Math.abs(x) >= Math.abs(y) ? { x: Math.sign(x), y: 0 } : { x: 0, y: Math.sign(y) });
+        }} /> : <div className="arcade-dpad" role="group" aria-label="Snake direction">
+        {[["Up", 0, -1, "↑"], ["Left", -1, 0, "←"], ["Down", 0, 1, "↓"], ["Right", 1, 0, "→"]].map(([name, x, y, arrow]) => (
+          <button key={name} type="button" aria-label={`Snake ${name}`} onClick={() => turn({ x: Number(x), y: Number(y) })}>{arrow}</button>
+        ))}
+      </div>}
+    </div>
+    <p className="os-status" role="status">{!saved ? "High score isn’t saved · browser storage is unavailable." : "Collect the dots. Mind the walls. Pauses when you switch apps."}</p>
   </div>;
 }

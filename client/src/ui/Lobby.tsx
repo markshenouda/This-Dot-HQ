@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
-import { ACCESSORIES, BOTTOM_COLORS, BOTTOM_STYLES, colorHex, FACIAL_HAIR_STYLES, HAIR_COLORS, HAIR_STYLES,
-  OUTFIT_COLORS, OUTFIT_STYLES, randomAppearance, readAppearance, SHOE_COLORS, SHOE_STYLES, SKIN_TONES, type AvatarAppearance } from "@shared/avatar";
+import { ACCESSORIES, BOTTOM_COLORS, BOTTOM_STYLES, CHRISTMAS_SWEATERS, colorHex, FACIAL_HAIR_STYLES, HAIR_COLORS, HAIR_STYLES,
+  HALLOWEEN_HATS, HALLOWEEN_TOPS, isHolidayTop, OUTFIT_COLORS, OUTFIT_STYLES, randomAppearance, readAppearance,
+  SHOE_COLORS, SHOE_STYLES, SKIN_TONES, type AvatarAppearance, type HolidayTop } from "@shared/avatar";
 import type { EmployeeActivationProfile } from "@shared/protocol";
 import { net } from "../game/net";
 import { useGame } from "../store";
@@ -9,6 +10,33 @@ import { SystemLogin } from "./SystemLogin";
 const AvatarPreview = lazy(() =>
   import("./AvatarPreview").then((module) => ({ default: module.AvatarPreview })),
 );
+
+const HOLIDAY_TOP_COLORS: Record<HolidayTop, AvatarAppearance["outfit"]> = {
+  snowflakeSweater: "navy",
+  reindeerSweater: "forest",
+  candyCaneSweater: "burgundy",
+  snowmanSweater: "teal",
+  gingerbreadSweater: "plum",
+  giftSweater: "blue",
+  pumpkinSweater: "forest",
+  skeletonShirt: "black",
+  ghostHoodie: "plum",
+  batSweater: "navy",
+  spiderwebTee: "burgundy",
+};
+
+const HALLOWEEN_HAT_COLORS: Partial<Record<AvatarAppearance["accessory"], AvatarAppearance["outfit"]>> = {
+  witchHat: "black",
+  pumpkinBeanie: "rust",
+  batCap: "navy",
+};
+
+const AVATAR_TABS = [
+  { id: "look", label: "Look" },
+  { id: "tops", label: "Tops" },
+  { id: "bottoms", label: "Bottoms" },
+  { id: "accessories", label: "Accessories" },
+] as const;
 
 const firstNameOnly = (value: string) => value.trim().split(/\s+/)[0].slice(0, 18);
 
@@ -58,12 +86,19 @@ function savedEmployee(employee: EmployeeActivationProfile): { name: string; app
   return { name: employee.isGuest ? "" : employee.firstName, appearance: { ...employee.appearance } };
 }
 
-function StyleChoice<Key extends string>({ label, options, value, onChange }: {
+function StyleChoice<Key extends string>({ label, options, value, onChange, groups = [], wide }: {
   label: string; options: Record<Key, string>; value: Key; onChange: (value: Key) => void;
+  groups?: readonly { label: string; options: Partial<Record<Key, string>> }[];
+  wide?: boolean;
 }) {
-  return <label className="avatar-field"><span>{label}</span>
+  const entries = Object.entries<string>(options);
+  const option = ([key, name]: [string, string]) => <option value={key} key={key}>{name}</option>;
+  return <label className={wide ? "avatar-field avatar-field-wide" : "avatar-field"}><span>{label}</span>
     <select value={value} onChange={(event) => onChange(event.target.value as Key)}>
-      {Object.entries<string>(options).map(([key, name]) => <option value={key} key={key}>{name}</option>)}
+      {entries.filter(([key]) => !groups.some((group) => Object.hasOwn(group.options, key))).map(option)}
+      {groups.map((group) => <optgroup label={group.label} key={group.label}>
+        {entries.filter(([key]) => Object.hasOwn(group.options, key)).map(option)}
+      </optgroup>)}
     </select>
   </label>;
 }
@@ -106,7 +141,7 @@ export function Lobby() {
 
   const [employee, setEmployee] = useState<EmployeeActivationProfile | null>(null);
   const [appearance, setAppearance] = useState<AvatarAppearance | null>(null);
-  const [category, setCategory] = useState<"look" | "wardrobe">("look");
+  const [category, setCategory] = useState<typeof AVATAR_TABS[number]["id"]>("look");
   const [editing, setEditing] = useState(false);
   const [powerRequested, setPowerRequested] = useState(false);
   const [name, setName] = useState("");
@@ -114,10 +149,15 @@ export function Lobby() {
   const [activationError, setActivationError] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (editing) heading.current?.focus({ preventScroll: true });
   }, [editing]);
+
+  useEffect(() => {
+    if (localError && category === "look") nameInput.current?.focus();
+  }, [localError, category]);
 
   useEffect(() => {
     if (!employee || !appearance) return;
@@ -130,6 +170,22 @@ export function Lobby() {
 
   const choose = <Key extends keyof AvatarAppearance>(key: Key, value: AvatarAppearance[Key]) => {
     setAppearance((avatar) => avatar ? { ...avatar, [key]: value } : avatar);
+  };
+
+  const chooseTop = (style: AvatarAppearance["outfitStyle"]) => {
+    if (isHolidayTop(style)) {
+      setAppearance((avatar) => avatar && {
+        ...avatar, outfitStyle: style, outfit: HOLIDAY_TOP_COLORS[style], detailColor: style === "pumpkinSweater" ? "gold" : "cream",
+      });
+    } else {
+      choose("outfitStyle", style);
+    }
+  };
+
+  const chooseAccessory = (accessory: AvatarAppearance["accessory"]) => {
+    const color = HALLOWEEN_HAT_COLORS[accessory];
+    if (color) setAppearance((avatar) => avatar && { ...avatar, accessory, accessoryColor: color });
+    else choose("accessory", accessory);
   };
 
   useEffect(() => {
@@ -172,6 +228,7 @@ export function Lobby() {
     if (!employee || !appearance || connecting) return;
     const displayName = firstNameOnly(name);
     if (displayName.length < 2) {
+      setCategory("look");
       setLocalError("Enter a first name with at least two characters.");
       return;
     }
@@ -213,36 +270,35 @@ export function Lobby() {
 
           <form className="avatar-editor" onSubmit={submit}>
             <h1 ref={heading} tabIndex={-1}>Your avatar</h1>
-            <p className="avatar-personalized">{employee.isGuest
-              ? "Welcome! Give your avatar a first name and make this look your own."
-              : `Welcome, ${employee.firstName}. Your starting look is ready — make it your own.`}</p>
-            <label className="avatar-field">
-              <span>Your first name</span>
-              <input
-                value={name} onChange={(event) => { setName(event.target.value); setLocalError(null); }}
-                onBlur={() => setName((value) => firstNameOnly(value))}
-                placeholder="Enter your first name" maxLength={18} autoComplete="given-name" disabled={connecting}
-              />
-            </label>
+            <div className="avatar-tabs" role="tablist" aria-label="Avatar customization">
+              {AVATAR_TABS.map(({ id, label }, index) => <button type="button" role="tab"
+                key={id} id={`avatar-tab-${id}`} aria-controls={`avatar-panel-${id}`}
+                aria-selected={category === id} tabIndex={category === id ? 0 : -1} disabled={connecting}
+                className="secondary-button" onClick={() => setCategory(id)} onKeyDown={(event) => {
+                  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+                  event.preventDefault();
+                  const count = AVATAR_TABS.length;
+                  const step = event.key === "ArrowRight" ? 1 : -1;
+                  const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? count - 1 : (index + step + count) % count;
+                  const next = AVATAR_TABS[nextIndex].id;
+                  setCategory(next);
+                  document.getElementById(`avatar-tab-${next}`)?.focus();
+                }}>{label}</button>)}
+            </div>
             <fieldset className="avatar-customization" disabled={connecting}>
               <legend className="visually-hidden">Appearance</legend>
-              <div className="avatar-tabs" role="tablist" aria-label="Avatar customization">
-                {(["look", "wardrobe"] as const).map((tab) => <button type="button" role="tab"
-                  key={tab} id={`avatar-tab-${tab}`} aria-controls={`avatar-panel-${tab}`}
-                  aria-selected={category === tab} tabIndex={category === tab ? 0 : -1}
-                  className="secondary-button" onClick={() => setCategory(tab)} onKeyDown={(event) => {
-                    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-                    event.preventDefault();
-                    const next = event.key === "Home" ? "look" : event.key === "End" ? "wardrobe" : tab === "look" ? "wardrobe" : "look";
-                    setCategory(next);
-                    document.getElementById(`avatar-tab-${next}`)?.focus();
-                  }}>{tab === "look" ? "Look" : "Wardrobe"}</button>)}
-              </div>
               <div className="avatar-options" id="avatar-panel-look" role="tabpanel" aria-labelledby="avatar-tab-look" hidden={category !== "look"}>
-                <ColorChoices label="Skin tone" options={SKIN_TONES} value={appearance.skin} onChange={(value) => choose("skin", value)} />
+                <label className="avatar-field avatar-field-wide">
+                  <span>Your first name</span>
+                  <input ref={nameInput} value={name} onChange={(event) => { setName(event.target.value); setLocalError(null); }}
+                    onBlur={() => setName((value) => firstNameOnly(value))} aria-invalid={localError ? true : undefined}
+                    aria-describedby={localError ? "avatar-error" : undefined}
+                    placeholder="Enter your first name" maxLength={18} autoComplete="given-name" />
+                </label>
                 <StyleChoice label="Hair style" options={HAIR_STYLES} value={appearance.hairStyle} onChange={(value) => choose("hairStyle", value)} />
-                <ColorChoices label="Hair color" options={HAIR_COLORS} value={appearance.hairColor} onChange={(value) => choose("hairColor", value)} />
                 <StyleChoice label="Facial hair" options={FACIAL_HAIR_STYLES} value={appearance.facialHair ?? (appearance.mustache ? "mustache" : "none")} onChange={(value) => setAppearance((avatar) => avatar ? { ...avatar, facialHair: value, mustache: value === "mustache" } : avatar)} />
+                <ColorChoices label="Skin tone" options={SKIN_TONES} value={appearance.skin} onChange={(value) => choose("skin", value)} />
+                <ColorChoices label="Hair color" options={HAIR_COLORS} value={appearance.hairColor} onChange={(value) => choose("hairColor", value)} />
                 <div className="avatar-details">
                   {(["glasses", "earrings"] as const).map((key) => <label key={key} className="avatar-glasses">
                     <input type="checkbox" checked={appearance[key]} onChange={(event) => choose(key, event.target.checked)} />
@@ -250,25 +306,33 @@ export function Lobby() {
                   </label>)}
                 </div>
               </div>
-              <div className="avatar-options" id="avatar-panel-wardrobe" role="tabpanel" aria-labelledby="avatar-tab-wardrobe" hidden={category !== "wardrobe"}>
-                <StyleChoice label="Top style" options={OUTFIT_STYLES} value={appearance.outfitStyle} onChange={(value) => choose("outfitStyle", value)} />
-                <StyleChoice label="Bottoms" options={BOTTOM_STYLES} value={appearance.bottoms} onChange={(value) => choose("bottoms", value)} />
+              <div className="avatar-options" id="avatar-panel-tops" role="tabpanel" aria-labelledby="avatar-tab-tops" hidden={category !== "tops"}>
+                <StyleChoice label="Top style" options={OUTFIT_STYLES} wide
+                  groups={[{ label: "Christmas sweaters", options: CHRISTMAS_SWEATERS }, { label: "Halloween tops", options: HALLOWEEN_TOPS }]}
+                  value={appearance.outfitStyle} onChange={chooseTop} />
                 <ColorChoices label="Outfit color" options={OUTFIT_COLORS} value={appearance.outfit} onChange={(value) => choose("outfit", value)} />
                 {appearance.outfitStyle !== "tee" && appearance.outfitStyle !== "sweater" && <ColorChoices
                   label={["jacket", "overshirt", "bomber"].includes(appearance.outfitStyle) ? "Inner layer color"
+                    : isHolidayTop(appearance.outfitStyle) ? "Pattern color"
                     : ["graphicTee", "stripedTee"].includes(appearance.outfitStyle) ? "Print color" : "Detail color"}
                   options={OUTFIT_COLORS} value={appearance.detailColor ?? "cream"}
                   onChange={(value) => choose("detailColor", value)}
                 />}
-                <ColorChoices label="Bottoms color" options={BOTTOM_COLORS} value={appearance.bottomColor} onChange={(value) => choose("bottomColor", value)} />
+              </div>
+              <div className="avatar-options" id="avatar-panel-bottoms" role="tabpanel" aria-labelledby="avatar-tab-bottoms" hidden={category !== "bottoms"}>
+                <StyleChoice label="Bottoms" options={BOTTOM_STYLES} value={appearance.bottoms} onChange={(value) => choose("bottoms", value)} />
                 <StyleChoice label="Footwear" options={SHOE_STYLES} value={appearance.shoeStyle ?? "loafers"} onChange={(value) => choose("shoeStyle", value)} />
+                <ColorChoices label="Bottoms color" options={BOTTOM_COLORS} value={appearance.bottomColor} onChange={(value) => choose("bottomColor", value)} />
                 <ColorChoices label="Shoe color" options={SHOE_COLORS} value={appearance.shoes} onChange={(value) => choose("shoes", value)} />
-                <StyleChoice label="Accessory" options={ACCESSORIES} value={appearance.accessory} onChange={(value) => choose("accessory", value)} />
-                {appearance.accessory !== "none" && <ColorChoices label="Accessory color" options={OUTFIT_COLORS} value={appearance.accessoryColor ?? appearance.outfit} onChange={(value) => choose("accessoryColor", value)} />}
+              </div>
+              <div className="avatar-options" id="avatar-panel-accessories" role="tabpanel" aria-labelledby="avatar-tab-accessories" hidden={category !== "accessories"}>
+                <StyleChoice label="Accessory" options={ACCESSORIES} value={appearance.accessory} onChange={chooseAccessory} wide
+                  groups={[{ label: "Halloween hats", options: HALLOWEEN_HATS }]} />
+                {appearance.accessory !== "none" && appearance.accessory !== "santaHat" && <ColorChoices label="Accessory color" options={OUTFIT_COLORS} value={appearance.accessoryColor ?? appearance.outfit} onChange={(value) => choose("accessoryColor", value)} />}
               </div>
             </fieldset>
             {(localError || error) && (
-              <div className="form-error" role="alert">
+              <div className="form-error" id="avatar-error" role="alert">
                 {localError ?? error}
                 {error && <button type="button" aria-label="Dismiss error" onClick={dismissError}>×</button>}
               </div>

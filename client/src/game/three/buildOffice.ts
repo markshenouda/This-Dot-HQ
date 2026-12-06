@@ -519,6 +519,29 @@ function buildReception(group: THREE.Group, prop: PropDef, mats: OfficeMaterials
   box(g, 0.25, 0.006, 0.184, mats.paper, clipboard, 1.119, 0.35, false, 0, 0.06);
   box(g, 0.086, 0.009, 0.025, mats.metal, clipboard, 1.124, 0.273, false, 0, 0.06);
   buildFoliage(g, mats, -1.64, surface, -0.036, 0.4);
+  buildReceptionGarland(g, mats, w, d);
+}
+
+function buildReceptionGarland(group: THREE.Group, mats: OfficeMaterials, width: number, depth: number): void {
+  const span = width * 0.41;
+  for (const start of [-span, 0]) {
+    const points = Array.from({ length: 17 }, (_, i) => {
+      const t = i / 16;
+      return new THREE.Vector3(start + span * t, 0.982 - Math.sin(t * Math.PI) * 0.235, depth / 2 + 0.017);
+    });
+    const swag = new THREE.CatmullRomCurve3(points);
+    addMesh(group, new THREE.TubeGeometry(swag, 24, 0.04, 8), mats.plantDark, 0, 0, 0, false);
+    for (const [i, point] of points.entries()) {
+      const sprig = sphere(group, 0.058, i % 3 === 0 ? mats.plant : mats.plantDark,
+        point.x, point.y, point.z, false);
+      sprig.scale.set(1.55, 0.65, 0.8);
+      const tangent = swag.getTangent(i / 16);
+      sprig.rotation.z = Math.atan2(tangent.y, tangent.x) + (i % 2 ? 0.48 : -0.48);
+      if (i % 4 === 2) {
+        sphere(group, 0.035, i % 8 === 2 ? mats.red : mats.gold, point.x, point.y - 0.025, point.z + 0.044, false);
+      }
+    }
+  }
 }
 
 function buildModernMonitor(parent: THREE.Group, mats: OfficeMaterials, x: number, top: number, z: number): void {
@@ -585,6 +608,23 @@ function buildCoffeeCart(group: THREE.Group, prop: PropDef, mats: OfficeMaterial
     false,
   );
   sign.castShadow = false;
+  buildCoffeeCartLights(g, mats);
+}
+
+function buildCoffeeCartLights(group: THREE.Group, mats: OfficeMaterials): void {
+  const points = Array.from({ length: 9 }, (_, i) => {
+    const t = i / 8;
+    return new THREE.Vector3(
+      (t - 0.5) * COFFEE_CORNER.width * 0.88,
+      COFFEE_CORNER.topY - 0.036 - 0.026 * Math.sin(t * Math.PI),
+      COFFEE_CORNER.depth / 2 + 0.018,
+    );
+  });
+  addMesh(group, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 16, 0.006, 5), mats.plantDark, 0, 0, 0, false);
+  for (const [i, { x, y, z }] of points.entries()) {
+    const bulb = sphere(group, 0.022, i % 2 ? mats.paper : mats.amberLed, x, y - 0.018, z + 0.015, false);
+    bulb.scale.set(0.75, 1, 0.75);
+  }
 }
 
 function buildCoffeeMaker(g: THREE.Group, mats: OfficeMaterials, x: number, y: number, z: number): void {
@@ -924,6 +964,39 @@ function buildBrandEmblem(group: THREE.Group, prop: PropDef, mats: OfficeMateria
   const dotRadius = 0.176 * width;
   const dot = new THREE.CylinderGeometry(dotRadius, dotRadius, depth, 40);
   addMesh(emblem, dot, mats.brandRed, 0, 0, depth / 2, true, Math.PI / 2);
+
+  buildReceptionWreath(emblem, mats, width / 2 + 0.62);
+}
+
+function buildReceptionWreath(parent: THREE.Group, mats: OfficeMaterials, x: number): void {
+  const wreath = new THREE.Group();
+  wreath.position.set(x, -0.065, 0.048);
+  parent.add(wreath);
+
+  const radius = 0.294;
+  addMesh(wreath, new THREE.TorusGeometry(radius, 0.062, 8, 32), mats.plantDark);
+  for (let i = 0; i < 22; i += 1) {
+    const angle = i / 22 * Math.PI * 2;
+    const distance = radius + (i % 2 ? 0.025 : -0.029);
+    const sprig = sphere(wreath, 0.064, i % 3 ? mats.plantDark : mats.plant,
+      Math.cos(angle) * distance, Math.sin(angle) * distance, 0.044);
+    sprig.scale.set(1.65, 0.65, 0.72);
+    sprig.rotation.z = angle + Math.PI / 2 + (i % 2 ? 0.48 : -0.45);
+    if (i % 4 === 1) {
+      const berryX = Math.cos(angle) * radius;
+      const berryY = Math.sin(angle) * radius;
+      sphere(wreath, 0.027, mats.red, berryX, berryY, 0.098, false);
+      sphere(wreath, 0.02, mats.red, berryX + 0.037, berryY + 0.016, 0.089, false);
+    }
+  }
+
+  for (const side of [-1, 1]) {
+    const loop = sphere(wreath, 0.078, mats.red, side * 0.091, -0.257, 0.097);
+    loop.scale.set(1.4, 0.68, 0.48);
+    loop.rotation.z = side * 0.26;
+    box(wreath, 0.055, 0.159, 0.026, mats.red, side * 0.064, -0.338, 0.087, true, 0, 0, side * 0.4);
+  }
+  sphere(wreath, 0.048, mats.red, 0, -0.277, 0.115).scale.z = 0.69;
 }
 
 function buildTrash(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {

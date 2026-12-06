@@ -635,7 +635,7 @@ function soloProps(floor: FloorId): PropDef[] {
 export const OFFICE_LEVELS: Record<FloorId, OfficeLevel> = {
   [DISCO_FLOOR]: {
     name: "Hump Day Disco",
-    description: "A secret dance floor with a camel, a unicorn and room to groove",
+    description: "A secret dance floor with a camel, a unicorn and Santa’s reindeer",
     surfaces: [{ ...MAIN_SURFACE, material: "wood" }],
     walls: SHELL.map((wall) => ({ ...wall, windows: undefined })),
     props: [...DISCO_PROPS, ...ELEVATOR_PROPS],

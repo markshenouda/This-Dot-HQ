@@ -292,6 +292,8 @@ kbd {
   min-width: 0;
 }
 
+.avatar-field-wide { grid-column: 1 / -1; }
+
 .avatar-field > span,
 .avatar-colors legend {
   color: #e4dac4;
@@ -327,10 +329,10 @@ kbd {
 }
 
 .avatar-customization { min-width: 0; margin: 0; padding: 0; border: 0; }
-.avatar-tabs { display: flex; gap: 6px; margin-bottom: 18px; }
+.avatar-tabs { display: flex; gap: 6px; }
 .avatar-tabs button { flex: 1; min-height: 38px; }
 .avatar-options[hidden] { display: none; }
-.avatar-details { display: grid; gap: 10px; padding-top: 2px; }
+.avatar-details { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 20px; padding-top: 2px; }
 .avatar-details .avatar-glasses { min-height: 24px; }
 
 .visually-hidden {
@@ -1552,13 +1554,14 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 124px;
-  height: 124px;
+  width: var(--joystick-size, 124px);
+  height: var(--joystick-size, 124px);
   border: 1px solid rgba(216, 180, 106, 0.24);
   border-radius: 50%;
   background: radial-gradient(circle, rgba(20, 25, 20, 0.52), rgba(12, 15, 12, 0.22));
   backdrop-filter: blur(4px);
   touch-action: none;
+  -webkit-touch-callout: none;
   user-select: none;
   pointer-events: auto;
   transition: opacity 0.15s ease;
@@ -1571,7 +1574,7 @@ kbd {
 
 .joystick-ring {
   position: absolute;
-  inset: 17px;
+  inset: 14%;
   border: 1px dashed rgba(216, 180, 106, 0.2);
   border-radius: 50%;
 }
@@ -1580,9 +1583,9 @@ kbd {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 54px;
-  height: 54px;
-  margin: -27px 0 0 -27px;
+  width: 44%;
+  height: 44%;
+  margin: -22% 0 0 -22%;
   border: 1px solid rgba(255, 255, 255, 0.38);
   border-radius: 50%;
   background: linear-gradient(180deg, rgba(234, 214, 167, 0.92), rgba(174, 140, 82, 0.92));

@@ -66,7 +66,7 @@ export const OUTFIT_COLORS = {
   lavender: { label: "Lavender", color: 0xaaa0c8 },
 } as const;
 
-export const OUTFIT_STYLES = {
+const EVERYDAY_TOPS = {
   tee: "T-shirt",
   sweater: "Sweater",
   jacket: "Studio jacket",
@@ -79,6 +79,36 @@ export const OUTFIT_STYLES = {
   graphicTee: "Graphic tee",
   stripedTee: "Striped tee",
 } as const;
+
+export const CHRISTMAS_SWEATERS = {
+  snowflakeSweater: "Snowflake sweater",
+  reindeerSweater: "Reindeer sweater",
+  candyCaneSweater: "Candy cane sweater",
+  snowmanSweater: "Snowman sweater",
+  gingerbreadSweater: "Gingerbread sweater",
+  giftSweater: "Wrapped gift sweater",
+} as const;
+
+export const HALLOWEEN_TOPS = {
+  pumpkinSweater: "Jack-o’-lantern sweater",
+  skeletonShirt: "Skeleton shirt",
+  ghostHoodie: "Ghost hoodie",
+  batSweater: "Midnight bat sweater",
+  spiderwebTee: "Spiderweb tee",
+} as const;
+
+const HOLIDAY_TOPS = { ...CHRISTMAS_SWEATERS, ...HALLOWEEN_TOPS } as const;
+export const OUTFIT_STYLES = { ...EVERYDAY_TOPS, ...HOLIDAY_TOPS } as const;
+
+export type HolidayTop = keyof typeof HOLIDAY_TOPS;
+
+export function isHolidayTop(style: AvatarAppearance["outfitStyle"] | undefined): style is HolidayTop {
+  return style !== undefined && Object.hasOwn(HOLIDAY_TOPS, style);
+}
+
+export function isHolidaySweater(style: AvatarAppearance["outfitStyle"] | undefined): boolean {
+  return style !== undefined && (Object.hasOwn(CHRISTMAS_SWEATERS, style) || style === "pumpkinSweater" || style === "batSweater");
+}
 
 export const BOTTOM_STYLES = {
   trousers: "Trousers", skirt: "Skirt", jeans: "Jeans", joggers: "Joggers", shorts: "Shorts",
@@ -99,7 +129,9 @@ export const SHOE_COLORS = {
 
 export const SHOE_STYLES = { loafers: "Loafers", sneakers: "Sneakers", boots: "Boots" } as const;
 
-export const ACCESSORIES = { none: "None", headphones: "Headphones", beanie: "Beanie", cap: "Baseball cap" } as const;
+const EVERYDAY_ACCESSORIES = { none: "None", headphones: "Headphones", beanie: "Beanie", cap: "Baseball cap" } as const;
+export const HALLOWEEN_HATS = { witchHat: "Witch hat", pumpkinBeanie: "Pumpkin beanie", batCap: "Bat-ear cap" } as const;
+export const ACCESSORIES = { ...EVERYDAY_ACCESSORIES, santaHat: "Santa hat", ...HALLOWEEN_HATS } as const;
 
 export type HairStyle = keyof typeof HAIR_STYLES;
 
@@ -139,13 +171,13 @@ export function randomAppearance(): AvatarAppearance {
     glasses: Math.random() < 0.3,
     earrings: Math.random() < 0.2,
     outfit: pick(OUTFIT_COLORS),
-    outfitStyle: pick(OUTFIT_STYLES),
+    outfitStyle: pick(EVERYDAY_TOPS),
     detailColor: pick(OUTFIT_COLORS),
     bottoms: pick(BOTTOM_STYLES),
     bottomColor: pick(BOTTOM_COLORS),
     shoes: pick(SHOE_COLORS),
     shoeStyle: pick(SHOE_STYLES),
-    accessory: Math.random() < 0.6 ? "none" : pick(ACCESSORIES),
+    accessory: Math.random() < 0.6 ? "none" : pick(EVERYDAY_ACCESSORIES),
     accessoryColor: pick(OUTFIT_COLORS),
   };
 }

@@ -43,6 +43,8 @@ import { net } from "../net";
 import { Avatar3D } from "./Avatar3D";
 import { Camel3D } from "./Camel3D";
 import { Unicorn3D } from "./Unicorn3D";
+import { Reindeer3D } from "./Reindeer3D";
+import type { Mount3D } from "./Mount3D";
 import { CREATURE_IDS, CREATURES, ridingCreature, type CreatureId } from "@shared/creatures";
 import { PAPER_PLANE } from "@shared/paperPlanes";
 import { PaperPlanes3D } from "./PaperPlanes3D";
@@ -57,6 +59,8 @@ import { lookForPlayer } from "./avatarConfigs";
 import { buildOffice, type ComputerScreen, type OfficeBuild } from "./buildOffice";
 import { drawBoardNotes, type OfficeMaterials } from "./officeAssets";
 import { loadStartupAssets, STARTUP_STEPS, type StartupProgress } from "../startupAssets";
+
+const MOUNT_MODELS = { camel: Camel3D, unicorn: Unicorn3D, reindeer: Reindeer3D } satisfies Record<CreatureId, new () => Mount3D>;
 
 const CAMERA = {
   minPitch: 0.46,
@@ -182,7 +186,7 @@ export class OfficeScene {
   private readonly signNdc = new THREE.Vector3();
   private readonly playerNdc = new THREE.Vector3();
   private local: Avatar3D | null = null;
-  private readonly creatures = new Map<CreatureId, { model: Camel3D | Unicorn3D; label: CSS2DObject }>();
+  private readonly creatures = new Map<CreatureId, { model: Mount3D; label: CSS2DObject }>();
   private localRiding: CreatureId | null = null;
   private localDancing = false;
   private predictedDanceMove: DanceMove | null = null;
@@ -553,7 +557,7 @@ export class OfficeScene {
       entry.avatar.setDrinking(player.drinking);
       entry.avatar.setUsingComputer(player.usingComputer);
       entry.avatar.setFood(player.food, player.eatingUntil);
-      entry.avatar.setRiding(Boolean(ridingCreature(view, player.id)));
+      entry.avatar.setRiding(ridingCreature(view, player.id));
       entry.dancing = player.connected && player.floor === DISCO_FLOOR && dancers.has(player.id);
       const danceMove = dance?.participants.find((participant) => participant.id === player.id)?.lastMove;
       entry.avatar.setDiscoDance(entry.dancing ? dance!.startsAt : null, serverTime, danceMove);
@@ -617,7 +621,7 @@ export class OfficeScene {
     this.localRiding = riding;
     if (!dancing || !this.localDancing) this.predictedDanceMove = null;
     this.localDancing = dancing;
-    this.local.setRiding(Boolean(riding));
+    this.local.setRiding(riding);
     this.local.setDiscoDance(dancing ? dance!.startsAt : null, serverTime,
       this.predictedDanceMove ?? dance?.participants.find((participant) => participant.id === selfId)?.lastMove);
     this.local.setDiscoCrown(selfId === crownId, serverTime);
@@ -667,12 +671,12 @@ export class OfficeScene {
         continue;
       }
       if (!entry) {
-        const model = id === "camel" ? new Camel3D() : new Unicorn3D();
+        const model = new MOUNT_MODELS[id]();
         const element = document.createElement("div");
         element.className = "scene-name";
         element.textContent = CREATURES[id].label;
         const label = new CSS2DObject(element);
-        label.position.set(0, 2.65, 0);
+        label.position.set(0, model.labelHeight, 0);
         model.root.add(label);
         this.scene.add(model.root);
         entry = { model, label };
@@ -1521,6 +1525,7 @@ export class OfficeScene {
     this.offs.push(bus.on("activity", (event) => {
       if (event.action === "primary") this.stationActivity?.primary(this.camera);
       else if (event.action === "power") this.stationActivity?.power(event.value);
+      else if (event.action === "joystick") this.stationActivity?.joystick(event.x, event.y, event.active);
       else if (this.stationActivity && this.stationActivity.key(event.key, event.down)) {
         if (event.down) this.keys.add(event.key);
         else this.keys.delete(event.key);

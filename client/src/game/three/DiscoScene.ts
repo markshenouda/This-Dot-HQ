@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { CREATURE_IDS, CREATURES } from "@shared/creatures";
 import type { PropDef } from "@shared/world";
 import type { OfficeMaterials } from "./officeAssets";
 
@@ -95,8 +96,10 @@ export class DiscoScene {
     for (const x of [-6.11, 4.11]) this.box(0.035, 0.024, 9.2, rim, x, 0.03, -1);
 
     // Flush parking halos leave the mount area and the elevator approach clear.
-    for (const [x, color] of [[6.8, "#edb763"], [4.2, "#ba8df2"]] as const) {
-      const pad = this.mesh(new THREE.RingGeometry(0.99, 1.04, 48), this.neon(color), x, 0.023, 4.5);
+    const padColors = { camel: "#edb763", unicorn: "#ba8df2", reindeer: "#7bcfa8" };
+    for (const id of CREATURE_IDS) {
+      const { homeX, homeZ } = CREATURES[id];
+      const pad = this.mesh(new THREE.RingGeometry(0.99, 1.04, 48), this.neon(padColors[id]), homeX, 0.023, homeZ);
       pad.rotation.x = -Math.PI / 2;
     }
   }

@@ -36,4 +36,5 @@ export class OfficeState {
   maintenance = createMaintenance();
   camel = createCreature("camel");
   unicorn = createCreature("unicorn");
+  reindeer = createCreature("reindeer");
 }

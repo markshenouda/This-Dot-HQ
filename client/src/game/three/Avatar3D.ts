@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+import { isHolidaySweater, isHolidayTop, type HolidayTop } from "@shared/avatar";
 import type { Direction, EmoteId } from "@shared/constants";
+import type { CreatureId } from "@shared/creatures";
 import { DANCE_OFF, type DanceDirection } from "@shared/danceOff";
 import type { PhotoReaction } from "@shared/photoBooth";
 import { EMOTE_EMOJI } from "../emotes";
@@ -9,11 +11,26 @@ import type { AvatarLook } from "./avatarConfigs";
 import { FOOD, type FoodItem } from "@shared/food";
 import { FoodProp } from "./foodProps";
 import { createPaperPlaneModel } from "./PaperPlanes3D";
+import { holidayTopTexture } from "./holidayTopTextures";
 
 const DOWN = 0;
 const UP = Math.PI;
 const LEFT = -Math.PI / 2;
 const RIGHT = Math.PI / 2;
+
+const HAT_CLEARANCE: Partial<Record<NonNullable<AvatarLook["accessory"]>, number>> = {
+  santaHat: 0.16,
+  witchHat: 0.29,
+  pumpkinBeanie: 0.07,
+  batCap: 0.16,
+};
+
+// Fit the legs and, when worn, the skirt to each saddle blanket.
+const RIDING_POSES = {
+  reindeer: { hipAngle: 0.94, skirtWidth: 0.90 },
+  unicorn: { hipAngle: 1.09, skirtWidth: 0.96 },
+  camel: { hipAngle: 1.22, skirtWidth: 1 },
+} satisfies Record<CreatureId, { hipAngle: number; skirtWidth: number }>;
 
 function angleForDirection(direction: Direction): number {
   if (direction === "up") return UP;
@@ -66,7 +83,7 @@ interface AvatarLimbs {
   legR: Limb;
   armL: Limb;
   armR: Limb;
-  skirt: THREE.Group | null;
+  skirt: THREE.Mesh | null;
   cup: THREE.Group | null;
 }
 
@@ -124,6 +141,7 @@ export class Avatar3D {
   private currentAngle = DOWN;
   private moving = false;
   private riding = false;
+  private ridingPose = RIDING_POSES.camel;
   private rideAmount = 0;
   private rideBob = 0;
   private rideRoll = 0;
@@ -335,9 +353,12 @@ export class Avatar3D {
     return this.currentAngle;
   }
 
-  setRiding(riding: boolean): void {
-    this.riding = riding;
-    if (!riding) this.rideBob = this.rideRoll = 0;
+  setRiding(mount: CreatureId | null): void {
+    // The server places the rider at the saddle immediately, so seat them in the same frame.
+    if (mount && !this.riding) this.rideAmount = 1;
+    this.riding = mount !== null;
+    if (mount) this.ridingPose = RIDING_POSES[mount];
+    else this.rideBob = this.rideRoll = 0;
   }
 
   setRideMotion(bob: number, roll: number): void {
@@ -486,15 +507,21 @@ export class Avatar3D {
     legR.pivot.rotation.x = THREE.MathUtils.damp(legR.pivot.rotation.x, -legSwing - kneeAngle, 17, dt);
     legL.joint.rotation.x = legR.joint.rotation.x = kneeAngle;
     // Knees spread around the saddle; lower legs hang beside the blanket.
-    legL.pivot.rotation.z = -0.85 * ride;
-    legR.pivot.rotation.z = 0.85 * ride;
-    legL.joint.rotation.z = 0.50 * ride;
-    legR.joint.rotation.z = -0.50 * ride;
+    const hipSpread = this.ridingPose.hipAngle * ride;
+    const kneeReturn = hipSpread - 0.21 * ride;
+    legL.pivot.rotation.z = -hipSpread;
+    legR.pivot.rotation.z = hipSpread;
+    legL.joint.rotation.z = kneeReturn;
+    legR.joint.rotation.z = -kneeReturn;
     legL.pivot.rotation.x = THREE.MathUtils.lerp(legL.pivot.rotation.x, -0.62, ride);
     legR.pivot.rotation.x = THREE.MathUtils.lerp(legR.pivot.rotation.x, -0.62, ride);
     legL.joint.rotation.x = THREE.MathUtils.lerp(legL.joint.rotation.x, 0.78, ride);
     legR.joint.rotation.x = THREE.MathUtils.lerp(legR.joint.rotation.x, 0.78, ride);
-    if (skirt) skirt.rotation.x = -kneeAngle;
+    if (skirt) {
+      skirt.rotation.x = -kneeAngle;
+      skirt.scale.x = THREE.MathUtils.lerp(1, this.ridingPose.skirtWidth, ride);
+      skirt.morphTargetInfluences![0] = ride;
+    }
 
     const typing = Math.sin(time * 0.018 + this.phaseOffset);
     const leftArm = THREE.MathUtils.lerp(-stride * 0.42 - seat * 0.08, -0.69 + typing * 0.04, computer);
@@ -521,7 +548,7 @@ export class Avatar3D {
     }
 
     this.body.position.y = Math.abs(stride) * 0.025 * (1 - seat) - seat * this.seatDrop;
-    // Hip height is 0.852; both creatures have a 1.55 m saddle.
+    // Hip height is 0.852 and the mounts have a 1.55 m saddle.
     const rideLift = (0.70 + this.rideBob) * ride;
     this.body.position.y += rideLift;
     this.body.position.z = Math.cos(this.currentAngle) * computer * 0.1;
@@ -563,13 +590,14 @@ export class Avatar3D {
       }
     }
     this.applyPaperPlanePose(time);
+    const hatLift = HAT_CLEARANCE[this.look.accessory ?? "none"] ?? 0;
     if (this.discoCrown?.visible) {
       const crownTime = this.crownServerTime / 1000;
       const bob = this.reducedMotion.matches ? 0 : Math.sin(crownTime * Math.PI * 2 * DANCE_OFF.bpm / 60 / 4) * 0.025;
-      this.discoCrown.position.y = 1.99 - seat * this.seatDrop + rideLift + bob;
+      this.discoCrown.position.y = 1.99 - seat * this.seatDrop + rideLift + bob + hatLift;
       this.discoCrown.rotation.y = this.reducedMotion.matches ? 0 : (crownTime % 8) * Math.PI / 4;
     }
-    const labelLift = this.crowned ? 0.56 : 0;
+    const labelLift = (this.crowned ? 0.56 : 0) + hatLift;
     this.nameObject.position.y = 1.98 - seat * this.seatDrop + rideLift + labelLift;
     this.bubbleObject.position.y = 2.15 - seat * this.seatDrop + rideLift + labelLift;
     if (this.emoteObject) this.emoteObject.position.y = 2.32 - seat * this.seatDrop + rideLift + labelLift;
@@ -784,7 +812,10 @@ export class Avatar3D {
   }
 
   private buildModel(look: AvatarLook): AvatarLimbs {
-    const style = look.outfitStyle;
+    const outfitStyle = look.outfitStyle;
+    const style = outfitStyle === "ghostHoodie" ? "hoodie" : outfitStyle;
+    const patterned = isHolidayTop(outfitStyle);
+    const patternedSweater = isHolidaySweater(outfitStyle);
     const skin = this.mat(look.skin, { roughness: 0.78 });
     const hair = this.mat(look.hair, { roughness: 0.82 });
     const shirt = this.mat(look.shirt, { roughness: 0.82 });
@@ -810,34 +841,11 @@ export class Avatar3D {
     );
     const brass = this.mat(0xd8b46a, { roughness: 0.34, metalness: 0.48 });
     this.addRounded(this.body, 0.345 * widthScale, 0.18, 0.242, 0.047, pants, 0, 0.87, 0);
-    let skirt: THREE.Group | null = null;
+    let skirt: THREE.Mesh | null = null;
     if (look.skirt) {
-      // A rounded flare leaves room for both thighs through the full stride.
-      // Keep the waist fitted, with more depth toward the open hem.
-      const profile = [
-        new THREE.Vector2(0.286, -0.371),
-        new THREE.Vector2(0.293, -0.35),
-        new THREE.Vector2(0.286, -0.285),
-        new THREE.Vector2(0.263, -0.17),
-        new THREE.Vector2(0.23, -0.055),
-        new THREE.Vector2(0.202, 0.035),
-        new THREE.Vector2(0.195, 0.0765),
-      ];
-      const skirtGeo = this.trackGeo(new THREE.LatheGeometry(profile, 32));
-      const points = skirtGeo.getAttribute("position");
-      for (let i = 0; i < points.count; i += 1) {
-        const fullness = THREE.MathUtils.smoothstep(-points.getY(i), -0.04, 0.3);
-        points.setX(i, points.getX(i) * widthScale);
-        points.setZ(i, points.getZ(i) * (0.72 + fullness * 0.26));
-      }
-      skirtGeo.computeVertexNormals();
-      const fabricMaterial = this.mat(look.pants, { roughness: 0.84, side: THREE.DoubleSide });
-      const fabric = new THREE.Mesh(skirtGeo, fabricMaterial);
-      skirt = new THREE.Group();
+      skirt = this.makeSkirt(widthScale, look.pants);
       skirt.position.y = 0.852;
-      skirt.add(fabric);
       this.body.add(skirt);
-      this.bodyMaterials.add(fabricMaterial);
     } else if (look.bottomStyle === "joggers") {
       const waistband = this.mat(pants.color.clone().multiplyScalar(0.72).getHex(), { roughness: 0.9 });
       this.addRounded(this.body, 0.35 * widthScale, 0.045, 0.25, 0.012, waistband, 0, 0.92, 0);
@@ -909,10 +917,25 @@ export class Avatar3D {
       }
     }
 
-    const cuff = style === "buttonDown" ? detail : contrast;
-    const armL = this.makeArm(-0.235 * widthScale, jacket, cuff, skin, look.shortSleeves === true);
-    const armR = this.makeArm(0.235 * widthScale, jacket, cuff, skin, look.shortSleeves === true);
+    if (patterned) this.buildHolidayTopPattern(outfitStyle, widthScale, detail);
+    if (patternedSweater) this.addRounded(this.body, 0.38 * widthScale, 0.047, 0.243, 0.014, contrast, 0, 0.944, 0);
+
+    const cuff = style === "buttonDown" || patternedSweater ? detail : contrast;
+    const armL = this.makeArm(-0.235 * widthScale, jacket, cuff, skin, look.shortSleeves === true, relaxed);
+    const armR = this.makeArm(0.235 * widthScale, jacket, cuff, skin, look.shortSleeves === true, relaxed);
     this.body.add(armL.pivot, armR.pivot);
+    if (outfitStyle === "skeletonShirt") {
+      for (const arm of [armL, armR]) {
+        const side = Math.sign(arm.pivot.position.x);
+        this.addRounded(arm.pivot, 0.023, 0.149, 0.008, 0.004, detail, side * 0.027, -0.125, 0.082);
+        for (const y of [-0.056, -0.194]) {
+          this.addRounded(arm.pivot, 0.041, 0.026, 0.009, 0.004, detail, side * 0.027, y, 0.082);
+        }
+        for (const offset of [-0.014, 0.014]) {
+          this.addRounded(arm.joint, 0.014, 0.149, 0.008, 0.004, detail, side * 0.039 + offset, -0.099, 0.085, -0.07);
+        }
+      }
+    }
     if (style === "polo" || style === "stripedTee") {
       for (const arm of [armL, armR]) {
         const side = Math.sign(arm.pivot.position.x);
@@ -948,7 +971,7 @@ export class Avatar3D {
     this.buildFace(skin, hair, dark, white, lip);
     const hairStart = this.head.children.length;
     this.buildHair(hair);
-    if (look.accessory === "beanie" || look.accessory === "cap") {
+    if (look.accessory && look.accessory !== "none" && look.accessory !== "headphones") {
       for (const part of this.head.children.slice(hairStart)) {
         if (part.position.y >= 1.7) part.visible = false;
       }
@@ -1053,9 +1076,10 @@ export class Avatar3D {
       crew(seam);
       this.addRounded(this.body, 0.27 * width, 0.115, 0.02, 0.022, seam, 0, 1.09, 0.148);
       this.addRounded(this.body, 0.25 * width, 0.098, 0.014, 0.02, outer, 0, 1.092, 0.16);
+      const stringLength = this.look.outfitStyle === "ghostHoodie" ? 0.074 : 0.13;
       for (const side of [-1, 1]) {
-        this.addRounded(this.body, 0.008, 0.13, 0.009, 0.003, detail, side * 0.048, 1.338, 0.15, 0, 0, side * 0.055);
-        this.addRounded(this.body, 0.012, 0.019, 0.012, 0.003, detail, side * 0.052, 1.274, 0.15);
+        this.addRounded(this.body, 0.008, stringLength, 0.009, 0.003, detail, side * 0.048, 1.403 - stringLength / 2, 0.15, 0, 0, side * 0.055);
+        this.addRounded(this.body, 0.012, 0.019, 0.012, 0.003, detail, side * 0.052, 1.404 - stringLength, 0.15);
         this.addRounded(this.body, 0.008, 0.065, 0.007, 0.003, seam, side * 0.109 * width, 1.104, 0.17, 0, 0, side * -0.36);
       }
       this.addRounded(this.body, 0.43 * width, 0.042, 0.272, 0.018, seam, 0, 0.941, 0);
@@ -1107,6 +1131,22 @@ export class Avatar3D {
     }
   }
 
+  private buildHolidayTopPattern(style: HolidayTop, width: number, detail: THREE.MeshStandardMaterial): void {
+    const print = this.mat(0xffffff, { map: holidayTopTexture(style, detail.color), alphaTest: 0.2, roughness: 0.95 });
+    const hoodie = style === "ghostHoodie";
+    for (const side of [1, -1]) {
+      const panel = this.trackGeo(new THREE.PlaneGeometry((hoodie ? 0.29 : 0.37) * width, hoodie ? 0.22 : 0.37));
+      const uv = panel.getAttribute("uv");
+      // The chest and back patterns sit side by side in the same texture.
+      for (let i = 0; i < uv.count; i += 1) uv.setX(i, uv.getX(i) / 2 + (side === -1 ? 0.5 : 0));
+      const motif = new THREE.Mesh(panel, print);
+      motif.position.set(0, hoodie ? 1.226 : 1.17, side * (hoodie ? 0.15 : 0.136));
+      motif.rotation.set(side * 0.033, side === -1 ? Math.PI : 0, 0);
+      this.body.add(motif);
+    }
+    this.bodyMaterials.add(print);
+  }
+
   private buildHeadAccessory(look: AvatarLook): void {
     if (look.accessory === "headphones") {
       const shell = this.mat(look.accessoryColor ?? 0x263735, { roughness: 0.55 });
@@ -1119,7 +1159,7 @@ export class Avatar3D {
         this.addSphere(this.head, 0.066, shell, side * 0.197, 1.609, 0.009).scale.set(0.42, 1, 0.84);
         this.addCylinder(this.head, 0.041, 0.041, 0.018, metal, side * 0.223, 1.609, 0.009, 0, 0, Math.PI / 2);
       }
-    } else if (look.accessory === "beanie") {
+    } else if (look.accessory === "beanie" || look.accessory === "pumpkinBeanie") {
       const knit = this.mat(look.accessoryColor ?? look.shirt, { roughness: 0.95 });
       const rib = this.mat(knit.color.clone().multiplyScalar(0.82).getHex(), { roughness: 0.95 });
       const cap = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.204, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2)), knit);
@@ -1128,8 +1168,53 @@ export class Avatar3D {
       this.head.add(cap);
       this.bodyMaterials.add(knit);
       this.addCylinder(this.head, 0.207, 0.21, 0.064, rib, 0, 1.715, -0.023);
-      this.addSphere(this.head, 0.041, knit, 0, 1.889, -0.023);
-    } else if (look.accessory === "cap") {
+      if (look.accessory === "pumpkinBeanie") {
+        const points = cap.geometry.getAttribute("position");
+        for (let i = 0; i < points.count; i += 1) {
+          const x = points.getX(i);
+          const z = points.getZ(i);
+          const lobe = 1 + 0.07 * Math.sin(8 * Math.atan2(z, x));
+          points.setX(i, x * lobe);
+          points.setZ(i, z * lobe);
+        }
+        cap.geometry.computeVertexNormals();
+        const stem = this.mat(0x516a35, { roughness: 0.89 });
+        this.addCylinder(this.head, 0.017, 0.031, 0.072, stem, 0.01, 1.899, -0.024, 0, 0, -0.25);
+        const leaf = this.addSphere(this.head, 0.039, stem, -0.035, 1.872, -0.005);
+        leaf.scale.set(1.23, 0.27, 0.66);
+        leaf.rotation.z = 0.32;
+      } else {
+        this.addSphere(this.head, 0.041, knit, 0, 1.889, -0.023);
+      }
+    } else if (look.accessory === "santaHat") {
+      const velvet = this.mat(0xb92531, { roughness: 0.93 });
+      const fleece = this.mat(0xf5eee1, { roughness: 1 });
+      const brim = this.trackGeo(new THREE.LatheGeometry([
+        new THREE.Vector2(0.189, -0.038), new THREE.Vector2(0.206, -0.029), new THREE.Vector2(0.214, -0.013),
+        new THREE.Vector2(0.214, 0.015), new THREE.Vector2(0.204, 0.034), new THREE.Vector2(0.184, 0.039),
+      ], 28));
+      const cuff = new THREE.Mesh(brim, fleece);
+      cuff.position.set(0, 1.716, -0.014);
+      cuff.scale.z = 0.97;
+      const crown = this.trackGeo(new THREE.LatheGeometry([
+        new THREE.Vector2(0.201, 0), new THREE.Vector2(0.19, 0.07), new THREE.Vector2(0.152, 0.15),
+        new THREE.Vector2(0.112, 0.223), new THREE.Vector2(0.073, 0.288), new THREE.Vector2(0.039, 0.355),
+        new THREE.Vector2(0, 0.414),
+      ], 28));
+      const points = crown.getAttribute("position");
+      for (let i = 0; i < points.count; i += 1) {
+        const t = points.getY(i) / 0.414;
+        points.setXYZ(i, points.getX(i) + 0.277 * t ** 2, points.getY(i) - 0.194 * t ** 4, points.getZ(i) * 0.97);
+      }
+      crown.computeVertexNormals();
+      const cap = new THREE.Mesh(crown, velvet);
+      cap.position.copy(cuff.position);
+      this.head.add(cuff, cap);
+      this.bodyMaterials.add(velvet);
+      this.addSphere(this.head, 0.058, fleece, 0.278, 1.938, -0.01);
+    } else if (look.accessory === "witchHat") {
+      this.buildWitchHat(look.accessoryColor ?? 0x26282d);
+    } else if (look.accessory === "cap" || look.accessory === "batCap") {
       const fabric = this.mat(look.accessoryColor ?? look.shirt, { roughness: 0.87 });
       const seam = this.mat(fabric.color.clone().multiplyScalar(0.76).getHex(), { roughness: 0.9 });
       const crown = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.201, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2)), fabric);
@@ -1151,7 +1236,79 @@ export class Avatar3D {
         ]);
         this.head.add(new THREE.Mesh(this.trackGeo(new THREE.TubeGeometry(stitch, 12, 0.002, 4)), seam));
       }
+      if (look.accessory === "batCap") this.buildBatEars(fabric);
     }
+  }
+
+  private buildWitchHat(color: number): void {
+    const felt = this.mat(color, { roughness: 0.93 });
+    const ribbon = this.mat(0x765685, { roughness: 0.75 });
+    const gold = this.mat(0xe0ae53, { roughness: 0.5, metalness: 0.38 });
+    const brim = this.addSphere(this.head, 0.285, felt, 0, 1.731, -0.018);
+    brim.scale.set(1.11, 0.105, 0.96);
+    brim.rotation.x = 0.12;
+
+    const cone = this.trackGeo(new THREE.LatheGeometry([
+      new THREE.Vector2(0.207, 0), new THREE.Vector2(0.197, 0.031), new THREE.Vector2(0.17, 0.087),
+      new THREE.Vector2(0.119, 0.174), new THREE.Vector2(0.071, 0.263), new THREE.Vector2(0.038, 0.34),
+      new THREE.Vector2(0.018, 0.399), new THREE.Vector2(0, 0.439),
+    ], 28));
+    const points = cone.getAttribute("position");
+    for (let i = 0; i < points.count; i += 1) {
+      const t = points.getY(i) / 0.439;
+      points.setXYZ(i, points.getX(i) - 0.169 * t ** 2, points.getY(i) - 0.046 * t ** 3, points.getZ(i) - 0.045 * t);
+    }
+    cone.computeVertexNormals();
+    // Keep the front edge of the brim above the eyes.
+    const crown = new THREE.Mesh(cone, felt);
+    crown.position.set(0, 1.736, -0.018);
+    this.head.add(crown);
+    this.addCylinder(this.head, 0.178, 0.205, 0.057, ribbon, 0, 1.771, -0.02);
+    this.addRounded(this.head, 0.083, 0.061, 0.017, 0.007, gold, 0, 1.775, 0.178);
+    this.addRounded(this.head, 0.047, 0.031, 0.012, 0.004, ribbon, 0, 1.775, 0.187);
+  }
+
+  private buildBatEars(fabric: THREE.MeshStandardMaterial): void {
+    const inner = this.mat(0xab7c9c, { roughness: 0.88 });
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.063, 0);
+    shape.quadraticCurveTo(-0.055, 0.075, 0.012, 0.164);
+    shape.quadraticCurveTo(0.035, 0.147, 0.046, 0.079);
+    shape.lineTo(0.07, -0.014);
+    shape.closePath();
+    const geometry = this.trackGeo(new THREE.ExtrudeGeometry(shape, {
+      depth: 0.031, bevelThickness: 0.008, bevelSize: 0.009, bevelSegments: 1, steps: 1,
+    }));
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(geometry, fabric);
+      ear.position.set(side * 0.122, 1.823, -0.02);
+      ear.scale.x = side;
+      ear.rotation.z = -side * 0.27;
+      const lining = new THREE.Mesh(geometry, inner);
+      lining.position.set(0, 0.013, 0.024);
+      lining.scale.set(0.57, 0.64, 0.44);
+      ear.add(lining);
+      this.head.add(ear);
+    }
+    const bat = new THREE.Shape();
+    bat.moveTo(0, 0.01);
+    bat.lineTo(-0.009, 0.02);
+    bat.lineTo(-0.013, 0.004);
+    bat.quadraticCurveTo(-0.039, 0.021, -0.056, 0.016);
+    bat.lineTo(-0.044, -0.016);
+    bat.quadraticCurveTo(-0.027, -0.006, -0.021, -0.021);
+    bat.quadraticCurveTo(-0.01, -0.014, 0, -0.026);
+    bat.quadraticCurveTo(0.01, -0.014, 0.021, -0.021);
+    bat.quadraticCurveTo(0.027, -0.006, 0.044, -0.016);
+    bat.lineTo(0.056, 0.016);
+    bat.quadraticCurveTo(0.039, 0.021, 0.013, 0.004);
+    bat.lineTo(0.009, 0.02);
+    bat.closePath();
+    const patch = new THREE.Mesh(this.trackGeo(new THREE.ShapeGeometry(bat)), inner);
+    patch.position.set(0, 1.752, 0.18);
+    patch.rotation.x = -0.22;
+    this.head.add(patch);
+    this.bodyMaterials.add(inner);
   }
 
   // -----------------------------------------------------------------------
@@ -1482,6 +1639,51 @@ export class Avatar3D {
     }
   }
 
+  private makeSkirt(widthScale: number, color: number): THREE.Mesh {
+    // Matching rings let the standing hem drape over the thighs as the rider mounts.
+    // The waistband stays fitted; the fabric hangs lower on either side of the saddle.
+    const rings = [
+      // standing radius, height, mounted half-width, depth, side height
+      [0.286, -0.371, 0.564, 0.308, -0.259],
+      [0.293, -0.350, 0.565, 0.307, -0.243],
+      [0.286, -0.285, 0.552, 0.296, -0.155],
+      [0.263, -0.170, 0.520, 0.269, -0.052],
+      [0.230, -0.055, 0.393, 0.215,  0.025],
+      [0.202,  0.035, 0.235, 0.159,  0.052],
+      [0.195,  0.0765, 0.195, 0.1404, 0.0765],
+    ];
+    const geometry = this.trackGeo(new THREE.LatheGeometry(rings.map(([r, y]) => new THREE.Vector2(r, y)), 32));
+    const standing = geometry.getAttribute("position");
+    const mounted = standing.clone();
+    for (let i = 0; i < standing.count; i++) {
+      const [radius, y, width, depth, sideY] = rings[i % rings.length];
+      const side = standing.getX(i) / radius;
+      const front = standing.getZ(i) / radius;
+      const fullness = THREE.MathUtils.smoothstep(-y, -0.04, 0.3);
+      standing.setXYZ(i, standing.getX(i) * widthScale, y, standing.getZ(i) * (0.72 + fullness * 0.26));
+
+      const drape = THREE.MathUtils.smoothstep(-y, -0.0765, 0.28);
+      const sideWeight = THREE.MathUtils.smoothstep(Math.abs(side), 0.73, 0.97);
+      const exponent = 1 - 0.34 * drape;
+      const fittedWidth = width + (widthScale - 1) * 0.195;
+      const lapY = sideY < 0 ? sideY * 0.22 : sideY;
+      mounted.setXYZ(i,
+        Math.sign(side) * Math.pow(Math.abs(side), exponent) * fittedWidth,
+        THREE.MathUtils.lerp(lapY, sideY, sideWeight),
+        Math.sign(front) * Math.pow(Math.abs(front), exponent) * depth + 0.082 * drape * sideWeight,
+      );
+    }
+    geometry.setAttribute("position", mounted);
+    geometry.computeVertexNormals();
+    geometry.morphAttributes.normal = [geometry.getAttribute("normal").clone()];
+    geometry.setAttribute("position", standing);
+    geometry.computeVertexNormals();
+    geometry.morphAttributes.position = [mounted];
+    const material = this.mat(color, { roughness: 0.84, side: THREE.DoubleSide });
+    this.bodyMaterials.add(material);
+    return new THREE.Mesh(geometry, material);
+  }
+
   private makeLeg(
     x: number,
     legMaterial: THREE.MeshStandardMaterial,
@@ -1495,6 +1697,8 @@ export class Avatar3D {
     knee.position.y = -0.35;
     leg.add(knee);
     const skirt = this.look.skirt === true;
+    // Unroll the hip spread at the knee so the shin hangs down the saddle.
+    knee.rotation.order = "ZXY";
     const shorts = this.look.bottomStyle === "shorts";
     const joggers = this.look.bottomStyle === "joggers";
     const jeans = this.look.bottomStyle === "jeans";
@@ -1565,6 +1769,7 @@ export class Avatar3D {
     cuff: THREE.MeshStandardMaterial,
     skin: THREE.MeshStandardMaterial,
     shortSleeves: boolean,
+    relaxed: boolean,
   ): Limb {
     const arm = new THREE.Group();
     arm.position.set(x, 1.371, 0);
@@ -1577,7 +1782,6 @@ export class Avatar3D {
       this.addRounded(arm, 0.154, 0.22, 0.169, 0.049, sleeve, side * 0.027, -0.107, 0);
       this.addRounded(elbow, 0.122, 0.33, 0.13, 0.048, skin, side * 0.045, -0.086, 0);
     } else {
-      const relaxed = this.look.outfitStyle === "hoodie" || this.look.outfitStyle === "bomber";
       this.addRounded(arm, relaxed ? 0.176 : 0.155, 0.272, relaxed ? 0.179 : 0.162, 0.051,
         sleeve, side * 0.026, -0.12, 0);
       this.addRounded(elbow, relaxed ? 0.15 : 0.13, 0.263, relaxed ? 0.157 : 0.14, 0.038,

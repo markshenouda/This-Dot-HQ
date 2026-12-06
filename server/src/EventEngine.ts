@@ -396,6 +396,7 @@ export class EventEngine {
       maintenance: this.state.maintenance,
       camel: this.state.camel,
       unicorn: this.state.unicorn,
+      reindeer: this.state.reindeer,
       paperPlanes: this.paperPlanes.view,
       danceOff: this.danceOff.view,
       photoBooth: this.photoBooth.view,
@@ -440,6 +441,7 @@ export class EventEngine {
       maintenance: this.state.maintenance,
       camel: this.state.camel,
       unicorn: this.state.unicorn,
+      reindeer: this.state.reindeer,
       creatureHomeVersion: CREATURE_HOME_VERSION,
       paperPlanes: this.paperPlanes.serialize(),
       danceOff: this.danceOff.serialize(),
@@ -455,7 +457,8 @@ export class EventEngine {
       lastBoardAt: this.lastBoardAt,
     };
   }
-  restore(saved: Omit<ReturnType<EventEngine["serialize"]>, "creatureHomeVersion" | "danceOff" | "photoBooth"> & {
+  restore(saved: Omit<ReturnType<EventEngine["serialize"]>, CreatureId | "creatureHomeVersion" | "danceOff" | "photoBooth"> &
+    Partial<Pick<OfficeView, CreatureId>> & {
     creatureHomeVersion?: number;
     danceOff?: ReturnType<DanceOff["serialize"]>;
     photoBooth?: PhotoBooth["view"];
@@ -710,7 +713,7 @@ export class EventEngine {
     client.send("correction", { floor: player.floor, ...landing });
   }
 
-  /** Return only this rider's mount; the other creature stays with its owner. */
+  /** Return this rider's mount to its home on the disco floor. */
   private releaseCreature(riderId: string) {
     const id = ridingCreature(this.state, riderId);
     if (!id) return;

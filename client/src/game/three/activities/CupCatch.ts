@@ -97,6 +97,9 @@ export const cupCatch: BuildActivity = (station) => {
 
   updateHud();
   return {
+    joystick(x, _y, active) {
+      if (active) lane = x < -0.3 ? 0 : x > 0.3 ? taps.length - 1 : 1;
+    },
     key(key, down) {
       const direction = LEFT_KEYS.includes(key) ? -1 : RIGHT_KEYS.includes(key) ? 1 : 0;
       if (!direction) return false;

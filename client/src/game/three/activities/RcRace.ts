@@ -6,13 +6,16 @@ import { clamp, type BuildActivity } from "./StationActivity";
 
 const FLOOR = SOLO_GAMES["rc-race"].floor;
 const LAPS = 3;
-const GRID = { x: 2.1, z: -2.32 };
+const PIT = ACTIVITY_MOUNTS["rc-race"];
+const GRID = { x: PIT.x, z: PIT.z };
 const TOP_SPEED = 3.6;
 const ACCEL = 4.8;
-const BRAKE = 8;
-const REVERSE = 1.15;
-const DRAG = 2.3;
-const TURN = 2.6;
+const BRAKE = 9;
+const REVERSE_SPEED = 1.25;
+const COAST = 2.9;
+const LOW_SPEED_CURVATURE = 2.6;
+const HIGH_SPEED_CURVATURE = 0.85;
+const STICK_DEAD_ZONE = 0.12;
 const RADIUS = 0.15;
 const GATE_REACH = 0.72;
 const FINISH_REACH = 0.5;
@@ -26,6 +29,8 @@ const GUIDE_HEIGHT = 0.019;
 const GUIDE_DASH = 0.3;
 const GUIDE_GAP = 0.2;
 const GUIDE_COLOR = "#6b7d77";
+const CHASE_DISTANCE = 2.15;
+const CAMERA_CLEARANCE = 0.11;
 
 interface GateDef {
   label: string;
@@ -35,36 +40,40 @@ interface GateDef {
   yaw: number;
 }
 
-const GATES: readonly GateDef[] = [
-  { label: "North aisle", x: -4.8, z: -2.32, yaw: Math.PI / 2 },
-  { label: "West wall", x: -9.3, z: 0.7, yaw: Math.PI },
-  { label: "Southwest turn", x: -9.0, z: 4.35, yaw: Math.PI },
-  { label: "Reception straight", x: -3.4, z: 4.4, yaw: -Math.PI / 2 },
-  { label: "Coffee corner", x: 4.2, z: 4.35, yaw: -Math.PI / 2 },
-  { label: "East aisle", x: 5.5, z: 1.7, yaw: -2.75 },
-  { label: "Final corner", x: 5.5, z: -3.05, yaw: 0 },
-];
+const FINISH: GateDef = { label: "Start / finish", x: GRID.x - 0.7, z: GRID.z, yaw: Math.PI / 2 };
 
-const FINISH: GateDef = { label: "Start / finish", x: 1.4, z: -2.32, yaw: Math.PI / 2 };
-
-const TRACK_POINTS: ReadonlyArray<readonly [number, number]> = [
-  [2.1, -2.32],
+const TRACK_POINTS: ReadonlyArray<readonly [x: number, z: number, checkpoint?: string]> = [
+  [FINISH.x, FINISH.z],
+  [-4.8, -2.32, "North aisle"],
   [-8.55, -2.32],
-  [-9.05, -1.9],
-  [-9.1, 4.05],
-  [-8.7, 4.4],
-  [-4.5, 4.35],
-  [0.5, 4.35],
-  [4.1, 4.4],
-  [4.4, 4.05],
-  [4.4, 2.95],
-  [5.3, 1.6],
-  [5.5, 0.9],
-  [5.5, -2.8],
-  [5.2, -3.2],
-  [3.4, -3.2],
-  [3.15, -2.9],
-  [3.1, -2.4],
+  [-9.22, -1.8],
+  [-9.46, 0.7, "West wall"],
+  [-9.46, 3.65],
+  [-9.02, 4.35],
+  [-7.9, 4.52, "Southwest turn"],
+  [-3.4, 4.47, "Reception straight"],
+  [1, 4.35],
+  [3.65, 4.34],
+  [4.43, 4.75],
+  [4.92, 5.75, "Reception bend"],
+  [5.6, 6.35],
+  [6.55, 6.6, "South straight"],
+  [7.85, 6.44],
+  [8.65, 5.81],
+  [8.9, 4.63, "Coffee corner"],
+  [8.61, 3.51],
+  [7.99, 2.77],
+  [6.92, 2.19],
+  [6.04, 1.45, "East aisle"],
+  [5.61, 0.58],
+  [5.67, -1.73],
+  [5.62, -2.83],
+  [5.02, -3.52, "Final corner"],
+  [3.68, -3.3],
+  [3.14, -2.96],
+  [2.79, -2.46],
+  [2.38, GRID.z],
+  [GRID.x, GRID.z],
 ];
 
 const track = new THREE.CatmullRomCurve3(
@@ -72,8 +81,19 @@ const track = new THREE.CatmullRomCurve3(
   true,
   "centripetal",
 );
-track.arcLengthDivisions = 400;
+const SAMPLES_PER_POINT = 20;
+track.arcLengthDivisions = TRACK_POINTS.length * SAMPLES_PER_POINT;
+const arcLengths = track.getLengths();
 const TRACK_LENGTH = track.getLength();
+const GATES = TRACK_POINTS.flatMap(([x, z, label], index) => {
+  if (!label) return [];
+  const tangent = track.getTangent(index / TRACK_POINTS.length);
+  return [{
+    x, z, label,
+    yaw: Math.atan2(-tangent.x, -tangent.z),
+    t: arcLengths[index * SAMPLES_PER_POINT] / TRACK_LENGTH,
+  }];
+});
 const SPEED_SAMPLES = 240;
 const CORNER_SPEED = new Float32Array(SPEED_SAMPLES);
 for (let index = 0; index < SPEED_SAMPLES; index++) {
@@ -83,23 +103,6 @@ for (let index = 0; index < SPEED_SAMPLES; index++) {
   const bend = Math.acos(clamp(before.dot(after), -1, 1));
   CORNER_SPEED[index] = clamp(1 - bend * 3.2, 0.55, 1);
 }
-
-function gateT(gate: GateDef): number {
-  let best = 0;
-  let bestDistance = Infinity;
-  for (let index = 0; index < 900; index++) {
-    const t = index / 900;
-    const point = track.getPointAt(t);
-    const distance = (point.x - gate.x) ** 2 + (point.z - gate.z) ** 2;
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = t;
-    }
-  }
-  return best;
-}
-
-const GATE_TS = GATES.map(gateT);
 
 const LINE_SAMPLES = 480;
 const RACING_LINE = track.getSpacedPoints(LINE_SAMPLES);
@@ -147,10 +150,9 @@ function buildGuide(): THREE.BufferGeometry {
   };
   const period = GUIDE_DASH + GUIDE_GAP;
   // The pit mat already has its own markings; the line starts at its edges.
-  const pit = ACTIVITY_MOUNTS["rc-race"];
   for (let start = 0; start < TRACK_LENGTH; start += period) {
     track.getPointAt(((start + GUIDE_DASH / 2) / TRACK_LENGTH) % 1, point);
-    if (Math.abs(point.x - pit.x) < pit.width / 2 && Math.abs(point.z - pit.z) < pit.depth / 2) continue;
+    if (Math.abs(point.x - PIT.x) < PIT.width / 2 && Math.abs(point.z - PIT.z) < PIT.depth / 2) continue;
     for (let step = 0; step < 4; step++) {
       const from = (start + (GUIDE_DASH * step) / 4) / TRACK_LENGTH;
       const to = (start + (GUIDE_DASH * (step + 1)) / 4) / TRACK_LENGTH;
@@ -178,6 +180,11 @@ function formatTime(seconds: number): string {
 
 function ordinal(place: number): string {
   return place === 1 ? "1st" : place === 2 ? "2nd" : "3rd";
+}
+
+function driveAxis(value: number): number {
+  const magnitude = Math.max(0, Math.abs(value) - STICK_DEAD_ZONE);
+  return Math.sign(value) * magnitude / (1 - STICK_DEAD_ZONE);
 }
 
 interface GateView {
@@ -331,8 +338,8 @@ export const rcRace: BuildActivity = (station) => {
   pointer.add(arrowFace);
 
   const aiCars: AiCar[] = [
-    { ...buildCar("#d8844c", 2), t: 0.985, lap: -1, speed: 0, base: 2.42, offset: -0.085, finished: false },
-    { ...buildCar("#b8574e", 3), t: 0.963, lap: -1, speed: 0, base: 2.56, offset: 0.085, finished: false },
+    { ...buildCar("#d8844c", 2), t: 1 - 1.25 / TRACK_LENGTH, lap: -1, speed: 0, base: 2.42, offset: -0.12, finished: false },
+    { ...buildCar("#b8574e", 3), t: 1 - 1.95 / TRACK_LENGTH, lap: -1, speed: 0, base: 2.56, offset: 0.12, finished: false },
   ];
 
   const placeAi = (car: AiCar): void => {
@@ -360,10 +367,10 @@ export const rcRace: BuildActivity = (station) => {
   let bumpCooldown = 0;
   let feedback = "3 laps · 2 rivals";
   let finished = false;
-  let forward = false;
-  let back = false;
-  let left = false;
-  let right = false;
+  const heldKeys = new Set<string>();
+  let stickThrottle = 0;
+  let stickSteer = 0;
+  let steering = 0;
   let speed = 0;
   let heading = Math.PI / 2;
   let worldX = GRID.x;
@@ -403,12 +410,13 @@ export const rcRace: BuildActivity = (station) => {
   const cameraLook = new THREE.Vector3(GRID.x, 0.14, GRID.z);
   const desiredPosition = new THREE.Vector3();
   const desiredLook = new THREE.Vector3();
-  let cameraReady = false;
+  let cameraHeading = heading;
+  let cameraDistance = CHASE_DISTANCE;
   let finishCameraSet = false;
 
   const playerFraction = (): number => {
-    const previousT = gateCursor === 0 ? 0 : GATE_TS[gateCursor - 1];
-    const nextT = gateCursor < GATES.length ? GATE_TS[gateCursor] : 1;
+    const previousT = GATES[gateCursor - 1]?.t ?? 0;
+    const nextT = GATES[gateCursor]?.t ?? 1;
     const previous = gateCursor === 0 ? FINISH : GATES[gateCursor - 1];
     const next = gateCursor < GATES.length ? GATES[gateCursor] : FINISH;
     const span = Math.hypot(next.x - previous.x, next.z - previous.z) || 1;
@@ -457,7 +465,7 @@ export const rcRace: BuildActivity = (station) => {
     const currentLap = Math.min(lap + 1, LAPS);
     const target = nextGate();
     const hint = phase === "countdown"
-      ? "Hold W or ↑ to launch at GO."
+      ? "W / ↑ accelerate · A / D steer · S / ↓ brake or reverse"
       : phase === "racing"
         ? `Next: ${target.label} · ${Math.ceil(Math.hypot(worldX - target.x, worldZ - target.z))}m`
         : "";
@@ -512,30 +520,41 @@ export const rcRace: BuildActivity = (station) => {
   };
 
   const updatePlayer = (dt: number): void => {
-    const throttle = (forward ? 1 : 0) - (back ? 1 : 0);
-    const steer = (left ? 1 : 0) - (right ? 1 : 0);
-    if (throttle > 0) speed += ACCEL * dt;
-    else if (throttle < 0) speed += (speed > 0.2 ? -BRAKE : -ACCEL * 0.55) * dt;
-    else speed -= Math.sign(speed) * Math.min(Math.abs(speed), DRAG * dt);
-    speed = clamp(speed, -REVERSE, TOP_SPEED);
+    const forward = heldKeys.has("w") || heldKeys.has("arrowup");
+    const back = heldKeys.has("s") || heldKeys.has("arrowdown");
+    const left = heldKeys.has("a") || heldKeys.has("arrowleft");
+    const right = heldKeys.has("d") || heldKeys.has("arrowright");
+    const throttle = forward || back ? Number(forward) - Number(back) : stickThrottle;
+    const steer = left || right ? Number(left) - Number(right) : stickSteer;
+    steering = THREE.MathUtils.damp(steering, steer, steer === 0 ? 28 : 19, dt);
 
-    const steerScale = clamp(Math.abs(speed) / 1.1, 0, 1) * (speed < 0 ? -1 : 1);
-    heading += steer * TURN * dt * steerScale;
+    const braking = speed * throttle < 0;
+    const speedLimit = throttle < 0 ? REVERSE_SPEED : TOP_SPEED * (1 - Math.abs(steering) * 0.18);
+    const targetSpeed = braking ? 0 : throttle * speedLimit;
+    const rate = braking ? BRAKE : Math.abs(targetSpeed) < Math.abs(speed) ? COAST : ACCEL;
+    speed += clamp(targetSpeed - speed, -rate * dt, rate * dt);
 
-    const stepX = -Math.sin(heading) * speed * dt;
-    const stepZ = -Math.cos(heading) * speed * dt;
+    const speedRatio = Math.abs(speed) / TOP_SPEED;
+    const curvature = THREE.MathUtils.lerp(LOW_SPEED_CURVATURE, HIGH_SPEED_CURVATURE, speedRatio);
+    const turn = steering * speed * curvature * dt;
+    const travelHeading = heading + turn / 2;
+    heading += turn;
+
+    const stepX = -Math.sin(travelHeading) * speed * dt;
+    const stepZ = -Math.cos(travelHeading) * speed * dt;
     const next = slideMove(worldX, worldZ, worldX + stepX, worldZ + stepZ, RADIUS, FLOOR);
     const moved = Math.hypot(next.x - worldX, next.z - worldZ);
     const intended = Math.abs(speed) * dt;
+    const wheelTravel = moved * Math.sign(speed);
     if (intended > 0.001 && moved < intended * 0.25) {
       if (Math.abs(speed) > 0.5 && bumpCooldown <= 0) {
         bumps += 1;
         feedback = "Bump";
         bumpCooldown = 0.65;
       }
-      speed *= -0.12;
+      speed = 0;
     } else if (intended > 0.001 && moved < intended * 0.82) {
-      speed *= 0.94;
+      speed *= Math.exp(-7 * dt);
     }
     bumpCooldown = Math.max(0, bumpCooldown - dt);
     worldX = next.x;
@@ -543,10 +562,9 @@ export const rcRace: BuildActivity = (station) => {
 
     player.root.position.set(worldX - mount.x, 0.012, worldZ - mount.z);
     player.root.rotation.y = heading;
-    const lean = -steer * 0.085 * clamp(Math.abs(speed) / TOP_SPEED, 0, 1);
-    player.body.rotation.z += (lean - player.body.rotation.z) * (1 - Math.exp(-10 * dt));
-    for (const wheel of player.wheels) wheel.rotateX(-speed * dt / player.wheelRadius);
-    for (const pivot of player.front) pivot.rotation.y = steer * 0.38 * steerScale;
+    player.body.rotation.z = THREE.MathUtils.damp(player.body.rotation.z, -steering * 0.085 * speedRatio, 10, dt);
+    for (const wheel of player.wheels) wheel.rotateX(-wheelTravel / player.wheelRadius);
+    for (const pivot of player.front) pivot.rotation.y = steering * 0.38;
 
     if (gateCursor < GATES.length) {
       const gate = GATES[gateCursor];
@@ -574,12 +592,14 @@ export const rcRace: BuildActivity = (station) => {
   readout();
 
   return {
+    joystick(x, y) {
+      stickSteer = driveAxis(-x);
+      stickThrottle = driveAxis(-y);
+    },
     key(key, down) {
-      if (key === "w" || key === "arrowup") forward = down;
-      else if (key === "s" || key === "arrowdown") back = down;
-      else if (key === "a" || key === "arrowleft") left = down;
-      else if (key === "d" || key === "arrowright") right = down;
-      else return false;
+      if (!["w", "a", "s", "d", "arrowup", "arrowleft", "arrowdown", "arrowright"].includes(key)) return false;
+      if (down) heldKeys.add(key);
+      else heldKeys.delete(key);
       return true;
     },
     frameCamera(camera) {
@@ -607,21 +627,23 @@ export const rcRace: BuildActivity = (station) => {
         }
         return;
       }
-      const chaseDistance = 1.75;
-      let distance = chaseDistance;
-      while (distance > 0.7 && !isWalkable(
-        carX + Math.sin(heading) * distance,
-        carZ + Math.cos(heading) * distance,
-        0.11,
-        FLOOR,
-      )) distance -= 0.1;
-      const chaseHeight = 1.08;
-      desiredPosition.set(
-        carX + Math.sin(heading) * distance,
-        chaseHeight,
-        carZ + Math.cos(heading) * distance,
-      );
-      desiredLook.set(carX - Math.sin(heading) * 0.95, 0.18, carZ - Math.cos(heading) * 0.95);
+      const headingDelta = heading - cameraHeading;
+      const shortestTurn = Math.atan2(Math.sin(headingDelta), Math.cos(headingDelta));
+      cameraHeading += shortestTurn * (1 - Math.exp(-18 * lastDt));
+      const sin = Math.sin(cameraHeading);
+      const cos = Math.cos(cameraHeading);
+      // Sweep back from the car so furniture can't sit between it and the camera.
+      let clearDistance = 0;
+      const steps = 22;
+      for (let step = 1; step <= steps; step++) {
+        const distance = CHASE_DISTANCE * step / steps;
+        if (!isWalkable(carX + sin * distance, carZ + cos * distance, CAMERA_CLEARANCE, FLOOR)) break;
+        clearDistance = distance;
+      }
+      cameraDistance = Math.min(clearDistance, THREE.MathUtils.damp(cameraDistance, clearDistance, 10, lastDt));
+      const lookAhead = 0.06 + 0.69 * cameraDistance / CHASE_DISTANCE;
+      desiredPosition.set(carX + sin * cameraDistance, 1.55, carZ + cos * cameraDistance);
+      desiredLook.set(carX - sin * lookAhead, 0.14, carZ - cos * lookAhead);
 
       if (phase === "countdown") {
         const raw = clamp(1 - countdown / COUNTDOWN, 0, 1);
@@ -630,20 +652,10 @@ export const rcRace: BuildActivity = (station) => {
         const introLook = new THREE.Vector3(carX, 0.15, carZ);
         desiredPosition.lerpVectors(intro, desiredPosition, ease);
         desiredLook.lerpVectors(introLook, desiredLook, ease);
-        cameraPosition.copy(desiredPosition);
-        cameraLook.copy(desiredLook);
-        cameraReady = true;
-      } else if (!cameraReady) {
-        cameraPosition.copy(desiredPosition);
-        cameraLook.copy(desiredLook);
-        cameraReady = true;
-      } else {
-        cameraPosition.lerp(desiredPosition, 1 - Math.exp(-7 * lastDt));
-        cameraLook.lerp(desiredLook, 1 - Math.exp(-11 * lastDt));
       }
 
-      camera.position.copy(cameraPosition);
-      camera.lookAt(cameraLook);
+      camera.position.copy(desiredPosition);
+      camera.lookAt(desiredLook);
       camera.updateMatrixWorld();
       const zoom = camera.aspect < 1 ? 0.78 : 0.9;
       if (camera.zoom !== zoom) {

@@ -33,7 +33,8 @@ export interface GameBusEvents {
   interact: undefined;
   basketball: "shoot" | "replay";
   golf: { action: "putt" | "advance" } | { action: "power"; value: number };
-  activity: { action: "primary" } | { action: "power"; value: number } | { action: "drive"; key: string; down: boolean };
+  activity: { action: "primary" } | { action: "power"; value: number } | { action: "key"; key: string; down: boolean }
+    | { action: "joystick"; x: number; y: number; active: boolean };
   emotePicked: EmoteId;
 }
 

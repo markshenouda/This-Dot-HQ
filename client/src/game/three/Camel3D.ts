@@ -1,38 +1,10 @@
 import * as THREE from "three";
-import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
-
-interface CamelLeg {
-  hip: THREE.Group;
-  knee: THREE.Group;
-  side: number;
-  front: boolean;
-}
+import { Mount3D } from "./Mount3D";
 
 /** The office's one very enthusiastic, slightly uncoordinated company camel. */
-export class Camel3D {
-  readonly root = new THREE.Group();
-  private readonly heading = new THREE.Group();
-  private readonly body = new THREE.Group();
-  private readonly neck = new THREE.Group();
-  private readonly head = new THREE.Group();
-  private readonly tail = new THREE.Group();
-  private readonly ears: THREE.Group[] = [];
-  private readonly eyes: THREE.Mesh[] = [];
-  private readonly legs: CamelLeg[] = [];
-  private readonly geometries = new Set<THREE.BufferGeometry>();
-  private readonly materials = new Set<THREE.Material>();
-  private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  private stride = 0;
-  private pace = 0;
-
-  /** Share this saddle movement with the rider instead of animating them separately. */
-  get riderBob(): number { return this.body.position.y; }
-  get riderRoll(): number { return this.body.rotation.z; }
-
+export class Camel3D extends Mount3D {
   constructor() {
-    this.root.name = "office-camel";
-    this.root.add(this.heading);
-    this.heading.add(this.body);
+    super("office-camel", 0.88);
 
     const sand = this.material(0xc99b61);
     const lightSand = this.material(0xe0b87c);
@@ -123,10 +95,10 @@ export class Camel3D {
       for (const z of [-0.035, 0.03, 0.095]) {
         this.ellipsoid(this.body, teal, [side * 0.458, 1.24, z], [0.012, 0.021, 0.021]);
       }
-      this.segment(this.body, leather, [side * 0.31, 1.48, 0.17], [side * 0.42, 0.84, 0.17], 0.02);
-      const stirrup = this.mesh(this.body, new THREE.TorusGeometry(0.078, 0.013, 5, 10), gold);
-      stirrup.rotation.y = Math.PI / 2;
-      stirrup.position.set(side * 0.42, 0.81, 0.17);
+      this.segment(this.body, leather, [side * 0.31, 1.48, 0.17], [side * 0.52, 1.13, 0.09], 0.02);
+      const stirrup = this.mesh(this.body, new THREE.TorusGeometry(0.108, 0.013, 5, 12), gold);
+      stirrup.scale.y = 0.77;
+      stirrup.position.set(side * 0.52, 1.05, 0.09);
     }
     // Halter follows the moving neck; its gold noseband frames the long muzzle.
     const noseband = this.mesh(this.head, new THREE.TorusGeometry(0.19, 0.022, 5, 12), teal);
@@ -140,17 +112,8 @@ export class Camel3D {
     this.segment(this.tail, sand, [0, 0, 0], [0, -0.36, -0.19], 0.034);
     this.ellipsoid(this.tail, darkSand, [0, -0.39, -0.20], [0.07, 0.12, 0.065]);
 
-    const shadow = this.mesh(this.root, new THREE.CircleGeometry(0.72, 24), new THREE.MeshBasicMaterial({
-      color: 0x31291e, transparent: true, opacity: 0.13, depthWrite: false,
-    }));
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.y = 0.017;
-    shadow.scale.y = 1.35;
-    shadow.castShadow = shadow.receiveShadow = false;
+    this.addShadow(0.72, 1.35, 0x31291e, 0.13);
   }
-
-  setPosition(x: number, z: number): void { this.root.position.set(x, 0, z); }
-  setAngle(angle: number): void { this.heading.rotation.y = angle; }
 
   tick(dt: number, time: number, moving: boolean): void {
     const reduced = this.reducedMotion.matches;
@@ -179,52 +142,5 @@ export class Camel3D {
     });
     const blink = reduced ? 1 : 1 - 0.9 * Math.max(0, 1 - Math.abs((time * 0.001 % 5.2) - 0.12) / 0.10);
     this.eyes.forEach((eye) => { eye.scale.y = blink; });
-  }
-
-  destroy(): void {
-    this.root.traverse((child) => {
-      if (child instanceof CSS2DObject) child.element.remove();
-    });
-    this.root.removeFromParent();
-    this.geometries.forEach((geometry) => geometry.dispose());
-    this.materials.forEach((material) => material.dispose());
-  }
-
-  private material(color: number): THREE.MeshStandardMaterial {
-    const material = new THREE.MeshStandardMaterial({ color, roughness: 0.88, flatShading: true });
-    this.materials.add(material);
-    return material;
-  }
-
-  private mesh(parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material): THREE.Mesh {
-    this.geometries.add(geometry);
-    this.materials.add(material);
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.castShadow = mesh.receiveShadow = true;
-    parent.add(mesh);
-    return mesh;
-  }
-
-  private ellipsoid(parent: THREE.Object3D, material: THREE.Material, position: [number, number, number], size: [number, number, number]): THREE.Mesh {
-    // Bake dimensions into geometry so animation can scale the eyes independently.
-    const geometry = new THREE.SphereGeometry(1, 10, 7);
-    geometry.scale(...size);
-    const mesh = this.mesh(parent, geometry, material);
-    mesh.position.set(...position);
-    return mesh;
-  }
-
-  private box(parent: THREE.Object3D, material: THREE.Material, position: [number, number, number], size: [number, number, number]): THREE.Mesh {
-    const mesh = this.mesh(parent, new THREE.BoxGeometry(...size), material);
-    mesh.position.set(...position);
-    return mesh;
-  }
-
-  private segment(parent: THREE.Object3D, material: THREE.Material, from: [number, number, number], to: [number, number, number], radius: number): void {
-    const a = new THREE.Vector3(...from), b = new THREE.Vector3(...to);
-    const delta = b.clone().sub(a);
-    const mesh = this.mesh(parent, new THREE.CylinderGeometry(radius, radius, delta.length(), 7), material);
-    mesh.position.copy(a.add(b).multiplyScalar(0.5));
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize());
   }
 }
