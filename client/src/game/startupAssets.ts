@@ -1,7 +1,7 @@
 import { OFFICE_FLOOR_IDS, PRESETS } from "@shared/constants";
 import { loadOfficeMaterials } from "./three/officeAssets";
 import { loadRcCar } from "./three/rcCar";
-import { loadCardArt } from "./three/activities/CardMatch";
+import { CARD_BACK_URL } from "@shared/cardCatalog";
 
 export interface StartupProgress {
   completed: number;
@@ -19,11 +19,17 @@ async function loadPortrait(preset: string): Promise<void> {
   await image.decode();
 }
 
+async function loadCardBack(): Promise<void> {
+  const image = new Image();
+  image.src = CARD_BACK_URL;
+  await image.decode();
+}
+
 export async function loadStartupAssets(complete: (label: string) => void) {
   const [materials, ...resources] = await Promise.allSettled([
     loadOfficeMaterials(() => complete("Loading office textures…")),
     loadRcCar().then(() => complete("Loading 3D models…")),
-    loadCardArt().then(() => complete("Loading activity artwork…")),
+    loadCardBack().then(() => complete("Loading activity artwork…")),
     ...PRESETS.map(({ id }) => loadPortrait(id).then(() => complete("Loading portraits…"))),
     import("../ui/AvatarPreview").then(() => complete("Preparing the avatar studio…")),
     import("../ui/solo/SoloGameHud").then(() => complete("Preparing office activities…")),

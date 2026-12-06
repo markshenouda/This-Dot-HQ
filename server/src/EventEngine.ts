@@ -13,11 +13,13 @@ import {
   type EmoteId,
 } from "../../shared/constants";
 import {
+  CARD_TABLE,
   ELEVATOR,
   SEAT_RADIUS,
   SPAWNS,
   distance,
   isWalkable,
+  isCardTableSeat,
   seatById,
   stationById,
   type SeatDef,
@@ -49,6 +51,7 @@ import { createKitchen } from "../../shared/food";
 import { Kitchen } from "./Kitchen";
 import { createMaintenance, createPlayerMaintenance } from "../../shared/maintenance";
 import { Maintenance } from "./Maintenance";
+import { CardGames } from "./CardGames";
 
 export interface Client {
   sessionId: string;
@@ -71,13 +74,14 @@ const PHONE_LINES = [
   "Try Find the Bug in the QA lab on Floor 2.",
 ];
 function cleanName(value: unknown): string {
-  if (typeof value !== "string") return "New Hire";
+  if (typeof value !== "string") return "Guest";
   const name = value
     .replace(/[\u0000-\u001f\u007f]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
+    .split(" ")[0]
     .slice(0, 18);
-  return name.length >= 2 ? name : "New Hire";
+  return name.length >= 2 ? name : "Guest";
 }
 function cleanBoardNote(value: unknown): string {
   return typeof value === "string"
@@ -105,6 +109,11 @@ export class EventEngine {
   readonly state = new OfficeState();
   private kitchen = new Kitchen(this.state, (id, text) => this.toast(this.client(id), text));
   private maintenance = new Maintenance(this.state, (id, text) => this.toast(this.client(id), text));
+  private cards = new CardGames(
+    () => this.state.players,
+    (id, view) => this.transport.send(id, "cards:state", view),
+    (id, text) => this.toast(this.client(id), text, "warn"),
+  );
   private sessions = new Map<string, string>();
   private presence = new Map<string, Presence>();
   private peak = 0;
@@ -153,6 +162,12 @@ export class EventEngine {
         disconnectAt: now + RECONNECT_MS,
         activity: "Exploring",
       });
+    } else {
+      // Re-entering through the editor applies the employee's latest choices.
+      const player = this.state.players.get(id)!;
+      player.name = this.uniqueName(cleanName(options?.name), id);
+      player.preset = isPreset(options?.preset) ? options.preset : "custom";
+      player.appearance = readAppearance(options?.appearance);
     }
     return { id, token: token! };
   }
@@ -173,6 +188,7 @@ export class EventEngine {
     );
     this.transport.send(id, "welcome", { selfId: id });
     this.transport.send(id, "snapshot", this.view());
+    this.cards.publish();
     return true;
   }
   disconnect(id: string, leave = false) {
@@ -183,9 +199,13 @@ export class EventEngine {
     player.moving = false;
     player.drinking = false;
     this.maintenance.release(id);
-    this.standUp(id, player);
+    // Keep card seats and private games during the existing reconnect grace period.
+    if (leave || player.floor !== CARD_TABLE.floor || !isCardTableSeat(player.seatId)) {
+      this.standUp(id, player);
+    }
     presence.disconnectAt = Date.now() + RECONNECT_MS;
     if (leave) this.removePlayer(id);
+    else this.cards.publish();
   }
   reconcileConnections(ids: Set<string>) {
     for (const [id, player] of this.state.players) {
@@ -196,7 +216,10 @@ export class EventEngine {
   private removePlayer(id: string) {
     this.maintenance.release(id);
     this.kitchen.release(id);
+    this.cards.remove(id);
     this.state.players.delete(id);
+    for (const [token, playerId] of this.sessions)
+      if (playerId === id) this.sessions.delete(token);
     this.presence.delete(id);
     this.lastMove.delete(id);
     this.lastWaterAt.delete(id);
@@ -221,6 +244,8 @@ export class EventEngine {
         ? SOLO_GAMES[activity].title
         : activity === "basketball"
           ? "Basketball"
+          : activity === "card-table"
+            ? "Card table"
           : activity === "computer"
             ? "Computer"
             : activity === "server-console" || activity === "rack-inspection"
@@ -247,6 +272,9 @@ export class EventEngine {
       case "maintenance":
         this.maintenance.handle(id, payload);
         break;
+      case "cards":
+        this.cards.handle(id, payload);
+        break;
       case "elevator":
         this.handleElevator(client, payload);
         break;
@@ -272,6 +300,7 @@ export class EventEngine {
       )
         this.removePlayer(id);
     }
+    this.cards.tick(now);
     for (const [id, until] of this.waterUntil)
       if (now >= until) {
         const player = this.state.players.get(id);
@@ -286,6 +315,7 @@ export class EventEngine {
     const deadlines = [
       ...this.kitchen.deadlines,
       ...this.maintenance.deadlines,
+      ...this.cards.deadlines,
       ...this.waterUntil.values(),
       ...[...this.presence.values()].map(
         (p) => p.disconnectAt || p.lastSeenAt + HEARTBEAT_TIMEOUT_MS,
@@ -343,6 +373,7 @@ export class EventEngine {
       kitchen: this.state.kitchen,
       maintenance: this.state.maintenance,
       sessions: this.sessions,
+      cards: this.cards.serialize(),
       presence: this.presence,
       peak: this.peak,
       chairApproaches: this.chairApproaches,
@@ -354,7 +385,8 @@ export class EventEngine {
   }
   restore(saved: ReturnType<EventEngine["serialize"]>) {
     this.state.players = saved.players;
-    for (const player of this.state.players.values()) {
+    for (const [id, player] of this.state.players) {
+      player.name = this.uniqueName(cleanName(player.name), id);
       player.appearance = readAppearance(player.appearance);
       player.food ??= null;
       player.eatingUntil ??= 0;
@@ -362,12 +394,28 @@ export class EventEngine {
     }
     this.state.kitchen = saved.kitchen ?? createKitchen();
     this.state.maintenance = saved.maintenance ?? createMaintenance();
-    this.state.board = saved.board;
+    this.cards.restore(saved.cards);
+    this.state.board = saved.board.map((note) => ({ ...note, author: cleanName(note.author) }));
     this.state.dots = saved.dots;
     this.sessions = saved.sessions;
+    for (const [token, id] of this.sessions)
+      if (!this.state.players.has(id)) this.sessions.delete(token);
     this.presence = saved.presence;
     this.peak = saved.peak;
     this.chairApproaches = saved.chairApproaches;
+    // Chairs can move with the office layout. Resume at their current geometry.
+    for (const [id, player] of this.state.players) {
+      if (player.floor !== CARD_TABLE.floor || !isCardTableSeat(player.seatId)) continue;
+      const seat = seatById(player.seatId, CARD_TABLE.floor);
+      if (!seat) continue;
+      player.x = seat.x;
+      player.y = seat.z;
+      const approach = this.chairApproaches.get(id);
+      if (!approach || !isWalkable(approach.x, approach.y, PLAYER_RADIUS, CARD_TABLE.floor)) {
+        const fallback = this.cardSeatApproach(seat);
+        if (fallback) this.chairApproaches.set(id, fallback);
+      }
+    }
     this.waterUntil = saved.waterUntil;
     this.lastWaterAt = saved.lastWaterAt;
     this.lastEmoteAt = saved.lastEmoteAt;
@@ -445,6 +493,10 @@ export class EventEngine {
     )
       return;
     if (player.drinking || player.eatingUntil) return;
+    if (payload.stationId === "card-table") {
+      this.sitAtCardTable(client, player);
+      return;
+    }
     const station = stationById(payload.stationId, player.floor);
     if (player.seatId) {
       if (payload.stationId === "stand") this.standUp(client.sessionId, player);
@@ -488,9 +540,54 @@ export class EventEngine {
     player.moving = false;
   }
 
-  private standUp(sessionId: string, player: PlayerState) {
-    const approach = this.chairApproaches.get(sessionId);
+  private cardSeatApproach(seat: SeatDef): { x: number; y: number } | undefined {
+    const backX = -Math.sin(seat.angle);
+    const backZ = -Math.cos(seat.angle);
+    const candidates = [
+      { x: seat.x + backX * 0.68, y: seat.z + backZ * 0.68 },
+      { x: seat.x + backX * 0.68 + backZ * 0.5, y: seat.z + backZ * 0.68 - backX * 0.5 },
+      { x: seat.x + backX * 0.68 - backZ * 0.5, y: seat.z + backZ * 0.68 + backX * 0.5 },
+      { x: CARD_TABLE.x, y: -3.28 },
+    ];
+    return candidates.find(({ x, y }) => isWalkable(x, y, PLAYER_RADIUS, CARD_TABLE.floor));
+  }
+
+  /** Explicit menu shortcut: travel to an available real seat at the table. */
+  private sitAtCardTable(client: Client, player: PlayerState) {
+    if (player.floor === CARD_TABLE.floor && isCardTableSeat(player.seatId)) return;
+    const order = ["conf-chair-2", ...CARD_TABLE.seatIds.filter((id) => id !== "conf-chair-2")];
+    const seat = order.map((id) => seatById(id, CARD_TABLE.floor)).find((candidate) =>
+      candidate && ![...this.state.players.values()].some((coworker) =>
+        coworker.floor === CARD_TABLE.floor && coworker.seatId === candidate.id));
+    if (!seat) {
+      this.toast(client, "All eight card-table seats are occupied. Try again when a seat is free.", "warn");
+      return;
+    }
+    const approach = this.cardSeatApproach(seat);
     if (!approach) return;
+    if (player.seatId) this.standUp(client.sessionId, player);
+    this.chairApproaches.set(client.sessionId, approach);
+    player.floor = CARD_TABLE.floor;
+    player.seatId = seat.id;
+    player.x = seat.x;
+    player.y = seat.z;
+    player.dir = Math.abs(Math.sin(seat.angle)) > 0.5
+      ? Math.sin(seat.angle) > 0 ? "right" : "left"
+      : Math.cos(seat.angle) > 0 ? "down" : "up";
+    player.usingComputer = false;
+    player.moving = false;
+    this.lastMove.set(client.sessionId, { x: seat.x, y: seat.z, at: Date.now() });
+  }
+
+  private standUp(sessionId: string, player: PlayerState) {
+    const cardSeat = player.floor === CARD_TABLE.floor && isCardTableSeat(player.seatId)
+      ? seatById(player.seatId, CARD_TABLE.floor) : undefined;
+    let approach = this.chairApproaches.get(sessionId);
+    if (cardSeat && (!approach || !isWalkable(approach.x, approach.y, PLAYER_RADIUS, CARD_TABLE.floor))) {
+      approach = this.cardSeatApproach(cardSeat);
+    }
+    if (!approach) return;
+    if (cardSeat) this.cards.remove(sessionId);
     this.chairApproaches.delete(sessionId);
     player.seatId = "";
     player.usingComputer = false;
@@ -605,9 +702,9 @@ export class EventEngine {
     this.state.board.push(note);
   }
 
-  private uniqueName(base: string): string {
+  private uniqueName(base: string, exceptId?: string): string {
     const names = new Set(
-      [...this.state.players.values()].map((player) => player.name),
+      [...this.state.players].filter(([id]) => id !== exceptId).map(([, player]) => player.name),
     );
     if (!names.has(base)) return base;
     for (let i = 2; i < 100; i += 1) {

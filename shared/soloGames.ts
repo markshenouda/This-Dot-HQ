@@ -36,7 +36,6 @@ export const SOLO_GAMES = {
   "find-bug": { title: "Find the Bug", sign: "FIND THE BUG", floor: 2, x: -6.67, z: -5.10 },
   "rc-race": { title: "Office RC Grand Prix", sign: "RC GRAND PRIX", floor: 1, x: 1.81, z: -1.35 },
   "patch-panel": { title: "Patch Panel", sign: "PATCH PANEL", floor: 0, x: 3.65, z: 2.85 },
-  "card-match": { title: "This Dot Card Match", sign: "THIS DOT CARD MATCH", floor: 3, x: -1.81, z: -7.05 },
 } as const satisfies Record<string, SoloStation>;
 
 export type SoloGameId = keyof typeof SOLO_GAMES;
@@ -69,7 +68,6 @@ export const ACTIVITY_MOUNTS: Record<StationGameId, ActivityMount> = {
   "find-bug": { x: -6.83, z: -5.92, height: 0.87, width: 1.30, depth: 0.58, bench: true, focus: [0, 0.23, 0], framingAspect: 1.65 },
   "rc-race": { x: 2.10, z: -2.32, height: 0, width: 1.72, depth: 1.22 },
   "patch-panel": { x: 3.62, z: 2.02, height: 0.89, width: 1.31, depth: 0.57, bench: true, focus: [0, 0.33, 0], framingAspect: 1.65 },
-  "card-match": { x: -0.78, z: -5.55, height: 0.806, width: 1.56, depth: 1.23, yaw: Math.PI, eye: [0, 0.82, 1.07], focus: [0, 0, -0.06] },
 };
 
 export function isSoloGame(id: string | null): id is SoloGameId {

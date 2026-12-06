@@ -1,5 +1,8 @@
 import { EventEngine } from "./EventEngine";
-import type { JoinOptions } from "../../shared/protocol";
+import { EMPLOYEES } from "./employees";
+import { createNewcomer } from "./newcomers";
+import { readAppearance } from "../../shared/avatar";
+import type { EmployeeActivationProfile, JoinOptions } from "../../shared/protocol";
 
 interface Env {
   ASSETS: Fetcher;
@@ -12,11 +15,29 @@ interface Env {
 // ADMIN_PASSWORD secret can override it without rebuilding either interface.
 const ADMIN_PASSWORD = "DotHQ-Event-2026!";
 const ADMIN_SESSION_MS = 12 * 60 * 60 * 1000;
+const EMPLOYEE_SESSION_MS = 24 * 60 * 60 * 1000;
 const EVENT_ID = "this-dot-single-event";
+interface ActivationSession {
+  employeeId: string;
+  until: number;
+}
+interface EmployeeSession {
+  token: string;
+  until: number;
+}
+interface NewcomerSession {
+  profile: EmployeeActivationProfile;
+  until: number;
+}
 interface Attachment {
   id: string;
+  employeeId: string;
   windowAt: number;
   messages: number;
+}
+
+function normalizeActivationCode(value: string): string {
+  return value.trim().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
 function cookie(request: Request, name: string): string | null {
@@ -83,6 +104,9 @@ export default {
 export class EventServer implements DurableObject {
   private engine: EventEngine;
   private adminSessions = new Map<string, number>();
+  private activations = new Map<string, ActivationSession>();
+  private employeeSessions = new Map<string, EmployeeSession>();
+  private newcomers = new Map<string, NewcomerSession>();
   private attempts = new Map<string, { count: number; until: number }>();
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -108,10 +132,31 @@ export class EventServer implements DurableObject {
       const saved = await ctx.storage.get<{
         event: ReturnType<EventEngine["serialize"]>;
         admins: Map<string, number>;
+        activations?: Map<string, ActivationSession>;
+        employeeSessions?: Map<string, EmployeeSession>;
+        newcomers?: Map<string, NewcomerSession>;
       }>("state");
       if (saved) {
         this.engine.restore(saved.event);
         this.adminSessions = saved.admins;
+        this.activations = new Map([...(saved.activations ?? [])].map(([token, activation]) =>
+          [token, { ...activation, employeeId: this.canonicalEmployeeId(activation.employeeId) }]));
+        for (const [oldId, session] of saved.employeeSessions ?? []) {
+          const id = this.canonicalEmployeeId(oldId);
+          if ((this.employeeSessions.get(id)?.until ?? 0) < session.until)
+            this.employeeSessions.set(id, session);
+        }
+        this.newcomers = saved.newcomers ?? new Map();
+      }
+      // Sessions created before employee activation was introduced cannot resume.
+      for (const socket of this.sockets()) {
+        const attachment = socket.deserializeAttachment() as Attachment;
+        attachment.employeeId = this.canonicalEmployeeId(attachment.employeeId);
+        socket.serializeAttachment(attachment);
+        if (!this.validEmployeeSocket(attachment)) {
+          this.engine.disconnect(attachment.id, true);
+          socket.close(4008, "Enter your access code to join");
+        }
       }
       this.engine.reconcileConnections(
         new Set(
@@ -121,7 +166,8 @@ export class EventServer implements DurableObject {
         ),
       );
       this.engine.tick();
-      await this.scheduleAlarm();
+      // Persist legacy identity/name migration and discard expired sessions.
+      await this.checkpoint();
     });
   }
   private sockets(id?: string): WebSocket[] {
@@ -140,9 +186,54 @@ export class EventServer implements DurableObject {
     const token = cookie(request, "event_admin");
     return !!token && (this.adminSessions.get(token) ?? 0) > Date.now();
   }
+  private canonicalEmployeeId(id: string): string {
+    // Legacy roster IDs contained a surname. Retain their sessions under the
+    // unique first-name ID without keeping a second roster of old names.
+    if (typeof id !== "string" || id.startsWith("guest-")) return id;
+    return EMPLOYEES.find((employee) => employee.id === id.split("-")[0])?.id ?? id;
+  }
+  private profileFor(id: string): EmployeeActivationProfile | undefined {
+    const employee = EMPLOYEES.find((entry) => entry.id === id && entry.birthdayDay);
+    if (employee) return {
+      id: employee.id,
+      name: employee.name,
+      firstName: employee.firstName,
+      appearance: employee.appearance,
+      previousAppearance: employee.previousAppearance,
+    };
+    const newcomer = this.newcomers.get(id);
+    return newcomer && newcomer.until > Date.now() ? newcomer.profile : undefined;
+  }
+  private activatedEmployee(request: Request) {
+    const token = cookie(request, "event_activation");
+    const activation = token ? this.activations.get(token) : undefined;
+    if (!activation || activation.until <= Date.now()) return undefined;
+    return this.profileFor(activation.employeeId);
+  }
+  private playerSession(request: Request): { id: string; employeeId: string } | undefined {
+    const token = cookie(request, "event_player");
+    if (!token) return undefined;
+    const entry = [...this.employeeSessions].find(([, session]) =>
+      session.token === token && session.until > Date.now());
+    if (!entry) return undefined;
+    const [employeeId] = entry;
+    const activation = this.activatedEmployee(request);
+    if (activation && activation.id !== employeeId) return undefined;
+    if (!this.profileFor(employeeId)) return undefined;
+    const id = this.engine.session(token);
+    return id && this.engine.state.players.has(id) ? { id, employeeId } : undefined;
+  }
+  private validEmployeeSocket(attachment: Attachment): boolean {
+    const employeeId = this.canonicalEmployeeId(attachment.employeeId);
+    const session = this.employeeSessions.get(employeeId);
+    return !!session && session.until > Date.now() &&
+      !!this.profileFor(employeeId) &&
+      this.engine.session(session.token) === attachment.id;
+  }
   private async scheduleAlarm() {
-    const deadline = this.engine.nextDeadline;
-    if (deadline) await this.ctx.storage.setAlarm(deadline);
+    let deadline = this.engine.nextDeadline ?? Infinity;
+    for (const guest of this.newcomers.values()) deadline = Math.min(deadline, guest.until);
+    if (Number.isFinite(deadline)) await this.ctx.storage.setAlarm(deadline);
     else await this.ctx.storage.deleteAlarm();
   }
   private async checkpoint() {
@@ -153,9 +244,18 @@ export class EventServer implements DurableObject {
     const now = Date.now();
     for (const [token, until] of this.adminSessions)
       if (until <= now) this.adminSessions.delete(token);
+    for (const [token, activation] of this.activations)
+      if (activation.until <= now) this.activations.delete(token);
+    for (const [employeeId, session] of this.employeeSessions)
+      if (session.until <= now) this.employeeSessions.delete(employeeId);
+    for (const [id, newcomer] of this.newcomers)
+      if (newcomer.until <= now) this.newcomers.delete(id);
     await this.ctx.storage.put("state", {
       event: this.engine.serialize(),
       admins: this.adminSessions,
+      activations: this.activations,
+      employeeSessions: this.employeeSessions,
+      newcomers: this.newcomers,
     });
     await this.scheduleAlarm();
   }
@@ -175,9 +275,41 @@ export class EventServer implements DurableObject {
       }, 1000);
   }
   async fetch(request: Request): Promise<Response> {
-    const { pathname } = new URL(request.url);
+    const url = new URL(request.url);
+    const { pathname } = url;
     this.engine.tick();
     try {
+      if (pathname === "/api/activate" && request.method === "POST") {
+        const key = `activate:${request.headers.get("CF-Connecting-IP") ?? "local"}`;
+        const now = Date.now();
+        for (const [attemptKey, attempt] of this.attempts)
+          if (attempt.until <= now) this.attempts.delete(attemptKey);
+        const attempt = this.attempts.get(key) ?? { count: 0, until: now + 60_000 };
+        if (attempt.count >= 20)
+          return json({ error: "Too many access attempts. Try again in a minute." }, 429);
+        attempt.count++;
+        this.attempts.set(key, attempt);
+        const body = await readBody(request);
+        const code = typeof body?.activationCode === "string" && body.activationCode.length <= 128
+          ? normalizeActivationCode(body.activationCode) : "";
+        const matches = code ? EMPLOYEES.filter((employee) =>
+          employee.birthdayDay && normalizeActivationCode(`${employee.firstName}${employee.birthdayDay}`) === code) : [];
+        // Missing birthdays and duplicate codes never grant an arbitrary identity.
+        if (code !== "dot18" && matches.length !== 1)
+          return json({ error: "That access code was not recognized. Please try again." }, 401);
+        this.attempts.delete(key);
+        const employee = code === "dot18" ? createNewcomer() : this.profileFor(matches[0].id)!;
+        if (employee.isGuest)
+          this.newcomers.set(employee.id, { profile: employee, until: now + EMPLOYEE_SESSION_MS });
+        const previousToken = cookie(request, "event_activation");
+        if (previousToken) this.activations.delete(previousToken);
+        const token = crypto.randomUUID();
+        this.activations.set(token, { employeeId: employee.id, until: now + EMPLOYEE_SESSION_MS });
+        await this.checkpoint();
+        return json({ employee }, 200, {
+          "Set-Cookie": setCookie(request, "event_activation", token, EMPLOYEE_SESSION_MS / 1000),
+        });
+      }
       if (pathname === "/api/admin/login" && request.method === "POST") {
         const ip = request.headers.get("CF-Connecting-IP") ?? "local";
         const now = Date.now();
@@ -233,42 +365,58 @@ export class EventServer implements DurableObject {
         return json({ error: "Not found." }, 404);
       }
       if (pathname === "/api/session" && request.method === "GET") {
-        const id = this.engine.session(cookie(request, "event_player"));
-        const player = id ? this.engine.state.players.get(id) : undefined;
-        return player
-          ? json({ selfId: id })
+        const session = this.playerSession(request);
+        return session
+          ? json({ selfId: session.id })
           : new Response(null, {
               status: 204,
               headers: { "Cache-Control": "no-store" },
             });
       }
       if (pathname === "/api/join" && request.method === "POST") {
+        const employee = this.activatedEmployee(request);
+        if (!employee)
+          return json({ error: "Your access has expired. Go back and enter your access code again." }, 401);
         const options = (await readBody(request)) as JoinOptions;
+        if (typeof options?.employeeId !== "string" || this.canonicalEmployeeId(options.employeeId) !== employee.id)
+          return json({ error: "Your access changed in another tab. Go back and enter your access code again." }, 401);
+        const firstName = typeof options?.name === "string"
+          ? options.name.replace(/[\u0000-\u001f\u007f]/g, " ").trim().split(/\s+/)[0].slice(0, 18) : "";
         if (
           !options ||
           typeof options.name !== "string" ||
-          options.name.trim().length < 2
+          firstName.length < 2
         )
           return json(
-            { error: "Enter a name with at least two characters." },
+            { error: "Enter a first name with at least two characters." },
             400,
           );
+        const appearance = readAppearance(options.appearance);
+        if (!appearance)
+          return json({ error: "Choose a valid avatar before joining the office." }, 400);
+        const previous = this.employeeSessions.get(employee.id);
         const session = this.engine.join(
-          cookie(request, "event_player"),
-          options,
+          previous && previous.until > Date.now() ? previous.token : null,
+          { ...options, name: firstName, preset: "custom", appearance },
         );
+        this.employeeSessions.set(employee.id, { token: session.token, until: Date.now() + EMPLOYEE_SESSION_MS });
+        const newcomer = this.newcomers.get(employee.id);
+        if (newcomer) newcomer.until = Date.now() + EMPLOYEE_SESSION_MS;
         await this.checkpoint();
         return json({ selfId: session.id }, 200, {
           "Set-Cookie": setCookie(
             request,
             "event_player",
             session.token,
-            24 * 60 * 60,
+            EMPLOYEE_SESSION_MS / 1000,
           ),
         });
       }
       if (pathname === "/api/leave" && request.method === "POST") {
-        const id = this.engine.session(cookie(request, "event_player"));
+        const id = this.playerSession(request)?.id;
+        const body = await readBody(request);
+        if (typeof body?.selfId !== "string" || !id || body.selfId !== id)
+          return json({ error: "Your access changed in another tab. This player cannot be signed out here." }, 401);
         if (id) {
           this.engine.disconnect(id, true);
           for (const socket of this.sockets(id))
@@ -281,13 +429,17 @@ export class EventServer implements DurableObject {
       if (pathname === "/api/play" && request.method === "GET") {
         if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
           return json({ error: "WebSocket upgrade required." }, 426);
-        const id = this.engine.session(cookie(request, "event_player"));
-        if (!id || !this.engine.state.players.has(id))
-          return json({ error: "Join the event first." }, 401);
+        const session = this.playerSession(request);
+        if (!session)
+          return json({ error: "Enter your access code and join the event first." }, 401);
+        if (url.searchParams.get("selfId") !== session.id)
+          return json({ error: "Your access changed in another tab. Enter your access code again." }, 401);
+        const { id, employeeId } = session;
         const [client, server] = Object.values(new WebSocketPair());
         const oldSockets = this.sockets(id);
         server.serializeAttachment({
           id,
+          employeeId,
           windowAt: Date.now(),
           messages: 0,
         } satisfies Attachment);
@@ -315,6 +467,10 @@ export class EventServer implements DurableObject {
   }
   async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer) {
     const attachment = socket.deserializeAttachment() as Attachment;
+    if (!this.validEmployeeSocket(attachment)) {
+      socket.close(4008, "Your access has expired");
+      return;
+    }
     if (typeof message !== "string" || message.length > 8192) {
       socket.close(1009, "Message too large");
       return;
@@ -370,8 +526,12 @@ export class EventServer implements DurableObject {
   async alarm() {
     this.engine.tick();
     for (const socket of this.sockets()) {
-      const { id } = socket.deserializeAttachment() as Attachment;
-      if (!this.engine.state.players.get(id)?.connected)
+      const attachment = socket.deserializeAttachment() as Attachment;
+      const { id } = attachment;
+      if (!this.validEmployeeSocket(attachment)) {
+        this.engine.disconnect(id, true);
+        socket.close(4008, "Your access has expired");
+      } else if (!this.engine.state.players.get(id)?.connected)
         socket.close(4000, "Heartbeat expired");
     }
     this.changed();

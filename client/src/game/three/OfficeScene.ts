@@ -8,6 +8,7 @@ import {
   nearestSeat,
   nearestStation,
   slideMove,
+  isCardTableSeat,
 } from "@shared/world";
 import { BASKETBALL } from "@shared/basketball";
 import { DESK_GOLF, isSoloGame } from "@shared/soloGames";
@@ -36,6 +37,7 @@ import { inputState } from "../input";
 import { net } from "../net";
 import { Avatar3D } from "./Avatar3D";
 import { BasketballGame } from "./BasketballGame";
+import { CardTable3D } from "./CardTable3D";
 import { GolfGame } from "./GolfGame";
 import { ElevatorCabin } from "./ElevatorCabin";
 import { STATION_ACTIVITIES } from "./activities";
@@ -78,6 +80,7 @@ const BREAK_LINES = [
 
 interface RemoteEntry {
   avatar: Avatar3D;
+  appearanceSignature: string;
   targetX: number;
   targetZ: number;
   dir: Direction;
@@ -161,6 +164,9 @@ export class OfficeScene {
   private readonly playerNdc = new THREE.Vector3();
   private local: Avatar3D | null = null;
   private basketball: BasketballGame | null = null;
+  private cardTable: CardTable3D | null = null;
+  private cardControlsSignature = "";
+  private lastCardControlsAt = 0;
   private golf: GolfGame | null = null;
   private stationActivity: StationActivity | null = null;
   private repairMarker: RepairMarker | null = null;
@@ -297,6 +303,7 @@ export class OfficeScene {
     for (const off of this.offs) off();
     this.offs.length = 0;
     this.closeFirstPersonGame();
+    this.closeCardTable();
     this.repairMarker?.dispose(); this.repairMarker = null;
     this.elevatorCabin?.dispose();
     this.elevatorCabin = null;
@@ -426,17 +433,22 @@ export class OfficeScene {
       if (player.id === selfId || player.floor !== this.floor) continue;
       seen.add(player.id);
       let entry = this.remotes.get(player.id);
-      if (!entry) {
+      const appearanceSignature = JSON.stringify([player.name, player.preset, player.appearance]);
+      if (!entry || entry.appearanceSignature !== appearanceSignature) {
         const avatar = new Avatar3D({
           look: lookForPlayer(player.preset, player.appearance),
           name: player.name,
         });
-        avatar.setPosition(player.x, player.y);
+        // Rejoining employees keep their ID. Replace a changed look or label
+        // at the current interpolated position, then continue toward the snapshot.
+        avatar.setPosition(entry?.avatar.x ?? player.x, entry?.avatar.z ?? player.y);
         avatar.setDirection(player.dir);
         avatar.setAway(!player.connected);
+        entry?.avatar.destroy();
         this.scene.add(avatar.root);
         entry = {
           avatar,
+          appearanceSignature,
           targetX: player.x,
           targetZ: player.y,
           dir: player.dir,
@@ -519,6 +531,13 @@ export class OfficeScene {
     this.localEating = eating;
     this.local.setUsingComputer(self.usingComputer);
     this.local.setFood(self.food, self.eatingUntil);
+    if (isCardTableSeat(self.seatId) && (fresh || floorChanged || poseChanged)) {
+      this.keys.clear();
+      this.dragging = false;
+      useGame.getState().setWorldPanel("card-table");
+    } else if (!isCardTableSeat(self.seatId) && state.worldPanel === "card-table") {
+      useGame.getState().setWorldPanel(null);
+    }
   }
 
   private clearPlayers(): void {
@@ -709,6 +728,9 @@ export class OfficeScene {
 
   private interactionChoice(): InteractionChoice | null {
     if (this.localSeatId) {
+      if (isCardTableSeat(this.localSeatId)) {
+        return { id: "card-table", kind: "station", label: "Play cards at the table", icon: "game", network: false };
+      }
       const seat = seatById(this.localSeatId, this.floor);
       if (seat?.computer) {
         return { id: "computer", kind: "station", label: "Use computer", icon: "computer", network: false };
@@ -743,7 +765,7 @@ export class OfficeScene {
         id: seat.seat.id,
         kind: "station",
         label: occupied ? (seat.seat.kind === "couch" ? "Couch seat occupied" : "Chair occupied")
-          : seat.seat.computer ? "Sit at cubicle" : `Sit on ${seat.seat.kind}`,
+          : isCardTableSeat(seat.seat.id) ? "Sit at the card table" : seat.seat.computer ? "Sit at cubicle" : `Sit on ${seat.seat.kind}`,
         icon: "chair",
         network: true,
       };
@@ -777,6 +799,13 @@ export class OfficeScene {
 
   private localInteraction(stationId: string): void {
     if (!this.local) return;
+    if (stationId === "card-table") {
+      this.keys.clear();
+      this.dragging = false;
+      if (isCardTableSeat(this.localSeatId)) useGame.getState().setWorldPanel("card-table");
+      else net.interact("card-table");
+      return;
+    }
     const self = net.latest?.players.find((player) => player.id === net.selfId);
     if (stationId === "server-console") {
       this.keys.clear(); useGame.getState().setWorldPanel("server-console"); return;
@@ -876,10 +905,20 @@ export class OfficeScene {
     useGame.setState({ basketballRound: null, golfRound: null, stationRound: null });
   }
 
+  private closeCardTable(): void {
+    this.cardTable?.dispose();
+    this.cardTable = null;
+    this.cardControlsSignature = "";
+    if (this.currentOffice?.cardTableDisplay) this.currentOffice.cardTableDisplay.visible = true;
+    this.renderer.domElement.style.cursor = "";
+    this.labelRenderer.domElement.style.visibility = "";
+    useGame.setState({ cardTableControls: [], cardTableStatus: "Choose a game on the table." });
+  }
+
   private updateCamera(dt: number): void {
     const state = useGame.getState();
     const fov = isKitchenStation(state.worldPanel) && this.container.clientHeight > this.container.clientWidth ? 65 : 42;
-    if (this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+    if (state.worldPanel !== "card-table" && this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     const inGame = state.screen === "game" && Boolean(this.local);
     const shuffleboardSign = this.currentOffice?.shuffleboardSign;
     if (shuffleboardSign) shuffleboardSign.visible = !(inGame && state.worldPanel === "fridge");
@@ -896,6 +935,36 @@ export class OfficeScene {
       this.labelRenderer.domElement.style.visibility = "";
       this.camera.position.copy(this.cameraTargetState.position);
       this.camera.lookAt(this.cameraTargetState.target);
+    }
+    if (inGame && state.worldPanel === "card-table" && this.currentOffice && isCardTableSeat(this.localSeatId)) {
+      if (!this.cardTable) {
+        this.keys.clear();
+        this.dragging = false;
+        this.cardTable = new CardTable3D(this.currentOffice.group, {
+          send: (action) => net.cards(action),
+          exit: () => useGame.getState().setWorldPanel(null),
+          report: (status) => {
+            if (useGame.getState().cardTableStatus !== status) useGame.setState({ cardTableStatus: status });
+          },
+        });
+      }
+      if (this.currentOffice.cardTableDisplay) this.currentOffice.cardTableDisplay.visible = false;
+      if (this.local) this.local.root.visible = false;
+      this.labelRenderer.domElement.style.visibility = "hidden";
+      this.cardTable.update(state.cards, state.selfId ?? net.selfId, net.serverNow(), dt);
+      const seat = seatById(this.localSeatId, this.floor);
+      if (seat) this.cardTable.setSeat({ x: seat.x, z: seat.z, angle: seat.angle });
+      this.cardTable.frameCamera(this.camera, this.container.clientWidth, this.container.clientHeight, seat?.angle);
+      if (performance.now() - this.lastCardControlsAt > 150) {
+        this.lastCardControlsAt = performance.now();
+        const controls = this.cardTable.getActions();
+        const signature = JSON.stringify(controls);
+        if (signature !== this.cardControlsSignature) {
+          this.cardControlsSignature = signature;
+          useGame.setState({ cardTableControls: controls });
+        }
+      }
+      return;
     }
     const firstPerson = this.basketball ?? this.golf ?? this.stationActivity;
     if (firstPerson) {
@@ -1086,6 +1155,7 @@ export class OfficeScene {
   }
 
   private bindBus(): void {
+    this.offs.push(bus.on("cards:control", (id) => this.cardTable?.activate(id)));
     this.offs.push(bus.on("snapshot", (view) => this.updateBoard(view.board)));
     this.offs.push(bus.on("interact", () => this.tryInteract()));
     this.offs.push(bus.on("basketball", (action) => {
@@ -1106,6 +1176,10 @@ export class OfficeScene {
       }
     }));
     this.offs.push(useGame.subscribe((state, previous) => {
+      if (previous.worldPanel === "card-table" && state.worldPanel !== "card-table") {
+        this.closeCardTable();
+        if (state.screen === "game" && isCardTableSeat(this.localSeatId)) net.interact("stand");
+      }
       if (isMaintenanceGame(previous.worldPanel) && state.worldPanel !== previous.worldPanel) net.maintenance({ action: "cancel", game: previous.worldPanel });
       if (state.elevatorOpen && !previous.elevatorOpen) {
         this.keys.clear();
@@ -1137,6 +1211,7 @@ export class OfficeScene {
   }
 
   private bindInput(): void {
+    window.addEventListener("keydown", this.onCardKeyDown, true);
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("blur", this.onBlur);
@@ -1154,6 +1229,7 @@ export class OfficeScene {
   }
 
   private unbindInput(): void {
+    window.removeEventListener("keydown", this.onCardKeyDown, true);
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("blur", this.onBlur);
@@ -1167,6 +1243,19 @@ export class OfficeScene {
     window.removeEventListener("resize", this.resize);
   }
 
+  // Card reference pages get Escape before the general HUD's stand-up shortcut,
+  // including after hot reload or reconnect changes listener registration order.
+  private onCardKeyDown = (event: KeyboardEvent): void => {
+    if (!this.cardTable) return;
+    const target = event.target as HTMLElement | null;
+    if (target && (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)) return;
+    if (!["Escape", "ArrowLeft", "ArrowRight"].includes(event.key) && target instanceof HTMLButtonElement) return;
+    if (this.cardTable.key(event.key)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  };
+
   private onKeyDown = (event: KeyboardEvent): void => {
     const key = event.key.toLowerCase();
     if (key === "f" && !event.repeat) {
@@ -1177,6 +1266,7 @@ export class OfficeScene {
       }
     }
     if (useGame.getState().elevatorOpen) return;
+    if (this.cardTable) return;
     if (this.basketball) {
       const yaw = key === "arrowright" ? 1 : key === "arrowleft" ? -1 : 0;
       const pitch = key === "arrowup" ? 1 : key === "arrowdown" ? -1 : 0;
@@ -1239,6 +1329,7 @@ export class OfficeScene {
   private onPointerDown = (event: PointerEvent): void => {
     if (useGame.getState().screen !== "game" || this.localComputerScreen) return;
     if (!event.isPrimary || event.button !== 0) return;
+    if (this.cardTable) { this.dragTravel = 0; return; }
     this.dragging = true;
     this.dragTravel = 0;
     this.dragPointerId = event.pointerId;
@@ -1252,6 +1343,11 @@ export class OfficeScene {
   };
 
   private onPointerMove = (event: PointerEvent): void => {
+    if (this.cardTable) {
+      const point = this.pointerNdc(event);
+      this.renderer.domElement.style.cursor = this.cardTable.pointer(this.camera, point.x, point.y, false) ? "pointer" : "";
+      return;
+    }
     if (this.localComputerScreen) {
       this.renderer.domElement.style.cursor = this.hitsComputerScreen(event) ? "pointer" : "";
       return;
@@ -1326,6 +1422,11 @@ export class OfficeScene {
 
   private onCanvasClick = (event: MouseEvent): void => {
     if (event.button !== 0 || this.dragTravel > 5) return;
+    if (this.cardTable) {
+      const point = this.pointerNdc(event);
+      this.cardTable.pointer(this.camera, point.x, point.y, true);
+      return;
+    }
     if (this.hitsComputerScreen(event)) {
       this.tryInteract();
       return;
@@ -1339,7 +1440,7 @@ export class OfficeScene {
   private onWheel = (event: WheelEvent): void => {
     if (useGame.getState().screen !== "game" || this.localComputerScreen) return;
     event.preventDefault();
-    if (this.basketball || this.golf || this.stationActivity) return;
+    if (this.cardTable || this.basketball || this.golf || this.stationActivity) return;
     this.cameraDistance = THREE.MathUtils.clamp(
       this.cameraDistance + event.deltaY * 0.0025,
       CAMERA.minDistance,

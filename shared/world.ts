@@ -4,6 +4,24 @@ import { ACTIVITY_MOUNTS, COFFEE_CORNER, DESK_GOLF, SOLO_GAME_IDS, SOLO_GAMES } 
 import { CUP_CATCH } from "./cupCatch";
 import { SERVER_RACKS } from "./maintenance";
 
+/** Shared geometry and seats for the first-person card games. */
+export const CARD_TABLE = {
+  floor: 3,
+  x: 0,
+  z: -5.6,
+  width: 4.6,
+  depth: 2.4,
+  topY: 0.806,
+  seatIds: [
+    "conf-chair-1", "conf-chair-2", "conf-chair-3", "conf-chair-4",
+    "conf-chair-5", "conf-chair-6", "conf-chair-7", "conf-chair-8",
+  ],
+} as const;
+
+export function isCardTableSeat(id: string): boolean {
+  return (CARD_TABLE.seatIds as readonly string[]).includes(id);
+}
+
 /**
  * The 3D This Dot HQ floor plan, in meters.
  *
@@ -452,14 +470,16 @@ const EXECUTIVE_PROPS: PropDef[] = [
   { id: "michael-poster", kind: "poster", x: -10.885, z: -5.4, y: 1.78, rotation: Math.PI / 2, w: 1.2, h: 0.82, solid: false },
 
   // ---- conference -----------------------------------------------------
-  { id: "conference-rug", kind: "rug", x: 0, z: -5.6, y: 0.013, w: 4.4, d: 2.2, variant: "conference", solid: false },
-  { id: "conference-table", kind: "conference-table", x: 0, z: -5.6, w: 3.8, d: 1.4, solid: { w: 3.8, d: 1.4 } },
-  { id: "conf-chair-1", kind: "chair", x: -1.25, z: -4.75, rotation: Math.PI, variant: "green", solid: { w: 0.58, d: 0.58 } },
-  { id: "conf-chair-2", kind: "chair", x: 0, z: -4.75, rotation: Math.PI, variant: "green", solid: { w: 0.58, d: 0.58 } },
-  { id: "conf-chair-3", kind: "chair", x: 1.25, z: -4.75, rotation: Math.PI, variant: "green", solid: { w: 0.58, d: 0.58 } },
-  { id: "conf-chair-4", kind: "chair", x: -1.25, z: -6.45, variant: "green", solid: { w: 0.58, d: 0.58 } },
-  { id: "conf-chair-5", kind: "chair", x: 0, z: -6.45, variant: "green", solid: { w: 0.58, d: 0.58 } },
-  { id: "conf-chair-6", kind: "chair", x: 1.25, z: -6.45, variant: "green", solid: { w: 0.58, d: 0.58 } },
+  { id: "conference-rug", kind: "rug", x: CARD_TABLE.x, z: CARD_TABLE.z, y: 0.013, w: 6.2, d: 4.1, variant: "conference", solid: false },
+  { id: "conference-table", kind: "conference-table", x: CARD_TABLE.x, z: CARD_TABLE.z, w: CARD_TABLE.width, d: CARD_TABLE.depth, solid: { w: CARD_TABLE.width, d: CARD_TABLE.depth } },
+  { id: "conf-chair-1", kind: "chair", x: -1.45, z: -4.0, rotation: Math.PI, variant: "green", solid: { w: 0.58, d: 0.58 } },
+  { id: "conf-chair-2", kind: "chair", x: 0, z: -4.0, rotation: Math.PI, variant: "green", solid: { w: 0.58, d: 0.58 } },
+  { id: "conf-chair-3", kind: "chair", x: 1.45, z: -4.0, rotation: Math.PI, variant: "green", solid: { w: 0.58, d: 0.58 } },
+  { id: "conf-chair-4", kind: "chair", x: -1.45, z: -7.2, variant: "green", solid: { w: 0.58, d: 0.58 } },
+  { id: "conf-chair-5", kind: "chair", x: 0, z: -7.2, variant: "green", solid: { w: 0.58, d: 0.58 } },
+  { id: "conf-chair-6", kind: "chair", x: 1.45, z: -7.2, variant: "green", solid: { w: 0.58, d: 0.58 } },
+  { id: "conf-chair-7", kind: "chair", x: -2.7, z: -5.6, rotation: Math.PI / 2, variant: "green", solid: { w: 0.58, d: 0.58 } },
+  { id: "conf-chair-8", kind: "chair", x: 2.7, z: -5.6, rotation: -Math.PI / 2, variant: "green", solid: { w: 0.58, d: 0.58 } },
   { id: "conf-tv", kind: "tv", x: 3.0, z: -7.85, w: 1.15, d: 0.4, solid: { w: 1.15, d: 0.4 } },
   { id: "conf-plant", kind: "plant", x: -3.35, z: -7.85, solid: false },
   { id: "conf-whiteboard", kind: "whiteboard", x: 3.725, z: -5.9, y: 1.68, rotation: -Math.PI / 2, w: 2.1, h: 1.0, solid: false },
@@ -624,13 +644,14 @@ export const OFFICE_LEVELS: Record<FloorId, OfficeLevel> = {
   },
   3: {
     name: "Conference & Lounge",
-    description: "Conference room, card match, basketball and Desk Golf",
+    description: "Conference room, Dot Clash, Dot Bluff, basketball and Desk Golf",
     surfaces: [MAIN_SURFACE, ...EXECUTIVE_SURFACES],
     walls: [...SHELL, ...EXECUTIVE_WALLS],
     props: [...EXECUTIVE_PROPS, ...ELEVATOR_PROPS, ...soloProps(3),
       { id: "desk-golf-green", kind: "desk-golf", x: DESK_GOLF.x, z: DESK_GOLF.nearZ, solid: false }],
     stations: [
       ...BASE_STATIONS.filter((station) => MANAGEMENT_STATIONS.has(station.id)),
+      { id: "card-table", label: "Sit at the card table", shortLabel: "Card table", x: CARD_TABLE.x, z: -3.28, radius: 1.2, network: true, icon: "game" },
       { id: "lounge", label: "Listen for lounge gossip", shortLabel: "Staff lounge", x: 7.95, z: -5.47, radius: 1.5, network: false, icon: "talk" },
       { id: BASKETBALL.id, label: "Play basketball", shortLabel: "Basketball", x: BASKETBALL.x, z: BASKETBALL.z, radius: 1.55, network: false, icon: "basketball" },
       { id: "whiteboard", label: "Write on the whiteboard", shortLabel: "Conference whiteboard", x: 2.78, z: -5.94, radius: 1.06, network: false, icon: "whiteboard" },

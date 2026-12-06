@@ -7,10 +7,13 @@ import type {
   WelcomePayload,
 } from "@shared/protocol";
 import type { EmoteId } from "@shared/constants";
+import type { CardGamesView } from "@shared/cardGames";
 
 export interface GameBusEvents {
   welcome: WelcomePayload;
   snapshot: OfficeView;
+  "cards:state": CardGamesView;
+  "cards:control": string;
   toast: ToastPayload;
   emote: EmoteEventPayload;
   fx: FxPayload;

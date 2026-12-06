@@ -21,6 +21,7 @@ const SoloGameHud = lazy(() =>
     default: module.SoloGameHud,
   })),
 );
+const CardTable = lazy(() => import("./cards/CardTable").then((module) => ({ default: module.CardTable })));
 
 export function Hud() {
   const view = useGame((state) => state.view);
@@ -52,6 +53,7 @@ export function Hud() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -98,6 +100,11 @@ export function Hud() {
   ]);
 
   if (worldPanel === "basketball") return <BasketballHud touch={touch} />;
+  if (worldPanel === "card-table") return (
+    <Suspense fallback={null}>
+      <CardTable />
+    </Suspense>
+  );
   if (isSoloGame(worldPanel)) {
     return (
       <Suspense fallback={null}>

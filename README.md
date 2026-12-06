@@ -1,8 +1,9 @@
 # This Dot HQ
 
-A multiplayer 3D office for **one event**. Everyone opens the same website,
-chooses a name and avatar, and enters the same shared office. There are no
-NPCs, room selectors, invite codes, or separate player-created offices.
+A multiplayer 3D office for **one closed employee event**. Everyone opens the same
+website, enters their access code, customizes their avatar,
+and enters the same shared office. There are no NPCs, room selectors, or separate
+player-created offices.
 
 The project has three parts in one repository:
 
@@ -32,12 +33,31 @@ Vite proxies `/api` and `/health` to the local Worker. Wrangler runs the real
 Durable Objects runtime locally; there is no separate Node/Colyseus backend.
 Local event state is stored in the ignored `.wrangler` directory.
 
-The opening employee ID screen starts with **Enter office**. It loads the office
+The opening employee ID screen asks for an **Access code** and accepts
+**first name + two-digit birthday day**
+(for example, someone named Alex born on the 5th uses `alex05`). Codes ignore
+capitalization and surrounding whitespace. The server validates the code before
+returning that employee's prepared avatar. Newcomers use the shared code `dot18`
+to receive a random starting avatar and enter their first name. Each newcomer
+gets a separate participant identity. The input displays codes in bold uppercase
+without changing case-insensitive validation. After access is accepted, the client loads the office
 textures, 3D model, artwork and activity interfaces, prepares all four floors,
-and then opens avatar creation. Loading failures offer **Retry**. There are
+and opens avatar customization. Loading failures offer **Retry**. There are
 currently no audio assets. Refreshing an active session resumes the participant
 and prepares the office automatically.
-The activation-code field is currently input-only and does not control access.
+Employee records live only in `server/src/employees.ts`; the client receives only
+the matching employee's first name and avatar. The roster uses first names only;
+full birthdays and reference photos are not shipped with the game. Join and
+reconnect endpoints require participant-bound sessions. These simple codes are
+event access passes, not individual passwords.
+
+The prepared roster includes only the 21 employees with supplied photos.
+Birthday days come from the supplied calendar, with missing details supplied by
+the event organizer. Never use an employment anniversary instead. Looks are
+manually prepared approximations of the supplied photos. To maintain the roster,
+edit each employee's day (`01`–`31`) and appearance
+in the server module.
+Duplicate codes are rejected rather than assigned to an arbitrary employee.
 
 ## Admin access
 
@@ -74,7 +94,6 @@ The dashboard updates every two seconds and shows:
 npx wrangler login
 npm run typecheck
 npm run build
-npm run test:e2e
 npm run deploy
 ```
 
@@ -97,18 +116,59 @@ saved state and socket attachments after waking, and uses alarms for
 drinking timers, stale connections and reconnect deadlines. Event
 state can survive server restarts; clients retry interrupted connections.
 A refresh automatically resumes a participant during the reconnect window.
-Opening a second game tab in the same browser replaces the first connection
-instead of counting the same session twice. Different browsers/devices are
-separate participants; there is no account system.
+Opening the same employee in a second game tab or browser replaces their first
+connection instead of counting them twice. Editors and reconnects check their
+expected employee/player identity, so switching codes in another tab cannot apply
+the wrong person's appearance or silently change who is playing.
 
 ## Office activities
 
 Walk up to activity stations for individual rounds: shuffleboard, Cup
 Catch, Coffee Corner Pour-Off, Swag Box Sprint, Sticker Flick, Find the Bug,
-Office RC Grand Prix, Patch Panel, card match, basketball and Desk Golf.
-Most activities are individual simulations; their balls, cards, cars and scores
-are local. QA inspection and server repair share their progress and equipment
-results with the office.
+Office RC Grand Prix, Patch Panel, basketball and Desk Golf. The Floor 3 card
+table offers **Dot Clash** and **Dot Bluff**. Sit in any of its eight chairs,
+or use **Game menu → Card table** to travel to a free seat. Sitting switches
+to a first-person view of the actual table. Choose the game and mode by
+clicking its tabletop pieces; cards, targets, moves, votes and reveals all
+live in the 3D scene. Multiplayer uses the office's shared game lobbies.
+Most other activities are individual simulations; their balls, cars and scores
+are local. Card games, QA inspection and server repair share their progress
+with the office.
+
+**Dot Clash** supports 2–4 players. Choose different creature families, then
+secretly lock an attack, guard, charge, or family special each round. Charge
+to evolve; specials spend energy. Choices resolve together, and knocked-out
+creatures return in their basic form. First to three knockout points wins;
+after twelve rounds the highest score wins, including ties. Unanswered turns
+default to guard so the table keeps moving.
+
+**Dot Bluff** supports 3–8 players. Only the speaker sees the drawn creature.
+They claim a card name, then everyone else votes Believe or Bluff. Correct
+voters earn a point, and the speaker earns a point for every fooled voter.
+The true card and votes are revealed together. Each player gets two speaking
+turns; highest score wins, including ties. A missed claim defaults to the
+truth, and a missed vote abstains.
+
+The host starts the game or a rematch. Anyone seated can watch. **Stand up**
+or **Escape** returns to the office and leaves the game. One player can join
+one card game at a time. Seats survive short connection interruptions, host
+ownership transfers when needed, and matches stop if too few players remain.
+Card state is authoritative and persisted on the server. Private cards and
+unrevealed choices are sent only to their owner, separately from office
+snapshots.
+
+Choose computer play for a private practice table: one computer opponent in
+Clash, or two in Bluff. The same rules, scoring and rematches apply. Computers
+take turns automatically and never inspect another player's secret card or
+unrevealed move. Practice games save and resume separately from multiplayer.
+
+Hover for quick card properties, or select a card to hold its reference book
+straight in front of you. Game stats and original printed HP, abilities,
+attacks, weakness, resistance and retreat cost have separate pages. The book
+fits the window without stretching or shrinking its text; longer entries
+use page buttons or Left/Right arrows. Escape lowers the book back to the
+table. Generated images remain unchanged. Tab and Enter provide keyboard
+access to the same tabletop actions.
 
 On Floor 2, **Inspect QA devices** opens Find the Bug at the QA bench. Compare
 each batch with the reference and flag the faulty unit by clicking it, using
@@ -198,30 +258,26 @@ plant progress, and preferences stay in local browser storage. Storage failures
 are shown in the relevant app.
 
 Avatar creation has **Look** and **Wardrobe** tabs: choose hair and facial details,
-four top styles, trousers or a skirt, separate clothing/shoe colors, headphones
-or a beanie, and earrings. Your choices are remembered in this browser and shared
-with coworkers when you join. **Rotate**, **Wave** and **Dance** preview your look.
+including bald, buzzed, close-shaved, short cropped, brushed-back, receding and long
+straight hair; stubble, beards, goatee or
+mustache; eleven top styles; five bottoms; three footwear styles; separate
+clothing and shoe colors, plus independent detail and inner-layer colors;
+headphones, beanie or cap with an independent color; and earrings. First entry uses
+the employee's prepared look. Edits are remembered per employee in this browser,
+and **Reset my look** restores that employee's preset. Newcomers using `dot18`
+have **Randomize** instead, which generates another look without changing their name.
+**Rotate**, **Wave** and
+**Dance** preview your look. The customized avatar is shared with coworkers on join.
 All eight office emotes keep their floating emoji and add matching body gestures;
 gestures blend with walking and sitting, while typing and drinking take priority.
 Reduced-motion preferences retain emoji without the extra gesture animation.
 
 ## Validation
 
-```bash
-npm run typecheck
-npm run build
-npm run test:e2e
-```
-
-Playwright covers joining, absence of rooms/invites/NPCs, shared avatars,
-emotes, elevators, seat ownership, walk-up activities, admin authentication,
-live counts, refresh recovery and removal of the hosted event-game feature.
-No unit test runner is used.
-
-Install Chromium once with `npx playwright install chromium`, or set
-`PLAYWRIGHT_CHROMIUM_EXECUTABLE` to an existing Chromium executable.
-Playwright starts or reuses the development server on port 5173. If reusing
-Vite, ensure the Worker is also running on port 8787.
+Follow `AGENTS.md`: verify changes through browser use only. Do not add unit tests
+or run Playwright or another end-to-end test suite. Run the development client and
+Worker, then check valid/invalid codes, prepared avatars, customization and reset,
+switching employees, joining, and refresh recovery in the browser.
 
 ## Art
 

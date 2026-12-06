@@ -1,21 +1,34 @@
 export const SKIN_TONES = {
+  fair: { label: "Fair", color: 0xf6d9c3 },
   ivory: { label: "Ivory", color: 0xf1c6a4 },
   beige: { label: "Beige", color: 0xe0aa82 },
+  olive: { label: "Olive", color: 0xc6a17d },
   tan: { label: "Tan", color: 0xc08c62 },
   bronze: { label: "Bronze", color: 0xaa6946 },
   brown: { label: "Brown", color: 0x8a573a },
+  warmBrown: { label: "Warm brown", color: 0x754b35 },
   deep: { label: "Deep brown", color: 0x583722 },
 } as const;
 
 export const HAIR_COLORS = {
   black: { label: "Black", color: 0x252029 },
+  darkBrown: { label: "Dark brown", color: 0x382a24 },
   brown: { label: "Brown", color: 0x553628 },
+  lightBrown: { label: "Light brown", color: 0x806044 },
+  auburn: { label: "Auburn", color: 0x754332 },
   copper: { label: "Copper", color: 0x9e4d34 },
   blond: { label: "Blond", color: 0xcd9e60 },
   silver: { label: "Silver", color: 0xa6a1a8 },
+  white: { label: "White", color: 0xe2ded8 },
 } as const;
 
 export const HAIR_STYLES = {
+  bald: "Bald",
+  buzz: "Buzz cut",
+  closeShave: "Close shave",
+  crewCut: "Short crop",
+  slickedBack: "Brushed back",
+  receding: "Receding",
   short: "Short",
   curlyShort: "Short curls",
   curlyLong: "Long curls",
@@ -23,6 +36,16 @@ export const HAIR_STYLES = {
   side: "Side part",
   wavy: "Wavy",
   quiff: "Quiff",
+  longStraight: "Long straight",
+} as const;
+
+export const FACIAL_HAIR_STYLES = {
+  none: "None",
+  stubble: "Stubble",
+  mustache: "Mustache",
+  goatee: "Goatee",
+  beard: "Beard",
+  longBeard: "Long beard",
 } as const;
 
 export const OUTFIT_COLORS = {
@@ -32,6 +55,15 @@ export const OUTFIT_COLORS = {
   gold: { label: "Gold", color: 0xcb9d46 },
   plum: { label: "Plum", color: 0x8d6395 },
   cream: { label: "Cream", color: 0xe7ddc4 },
+  white: { label: "White", color: 0xf3f0e9 },
+  gray: { label: "Gray", color: 0x727779 },
+  black: { label: "Black", color: 0x26282d },
+  navy: { label: "Navy", color: 0x2b3b56 },
+  olive: { label: "Olive", color: 0x707044 },
+  burgundy: { label: "Burgundy", color: 0x803d51 },
+  forest: { label: "Forest", color: 0x365e4b },
+  rust: { label: "Rust", color: 0xac5a36 },
+  lavender: { label: "Lavender", color: 0xaaa0c8 },
 } as const;
 
 export const OUTFIT_STYLES = {
@@ -39,9 +71,18 @@ export const OUTFIT_STYLES = {
   sweater: "Sweater",
   jacket: "Studio jacket",
   classic: "Shirt & tie",
+  hoodie: "Hoodie",
+  polo: "Polo shirt",
+  buttonDown: "Button-down shirt",
+  overshirt: "Open overshirt",
+  bomber: "Bomber jacket",
+  graphicTee: "Graphic tee",
+  stripedTee: "Striped tee",
 } as const;
 
-export const BOTTOM_STYLES = { trousers: "Trousers", skirt: "Skirt" } as const;
+export const BOTTOM_STYLES = {
+  trousers: "Trousers", skirt: "Skirt", jeans: "Jeans", joggers: "Joggers", shorts: "Shorts",
+} as const;
 
 export const BOTTOM_COLORS = {
   charcoal: { label: "Charcoal", color: 0x343a42 },
@@ -56,7 +97,9 @@ export const SHOE_COLORS = {
   cream: { label: "Cream", color: 0xe2d9c5 },
 } as const;
 
-export const ACCESSORIES = { none: "None", headphones: "Headphones", beanie: "Beanie" } as const;
+export const SHOE_STYLES = { loafers: "Loafers", sneakers: "Sneakers", boots: "Boots" } as const;
+
+export const ACCESSORIES = { none: "None", headphones: "Headphones", beanie: "Beanie", cap: "Baseball cap" } as const;
 
 export type HairStyle = keyof typeof HAIR_STYLES;
 
@@ -67,12 +110,44 @@ export interface AvatarAppearance {
   outfit: keyof typeof OUTFIT_COLORS;
   glasses: boolean;
   outfitStyle: keyof typeof OUTFIT_STYLES;
+  detailColor?: keyof typeof OUTFIT_COLORS;
   bottoms: keyof typeof BOTTOM_STYLES;
   bottomColor: keyof typeof BOTTOM_COLORS;
   shoes: keyof typeof SHOE_COLORS;
+  shoeStyle?: keyof typeof SHOE_STYLES;
   accessory: keyof typeof ACCESSORIES;
+  accessoryColor?: keyof typeof OUTFIT_COLORS;
   earrings: boolean;
+  facialHair?: keyof typeof FACIAL_HAIR_STYLES;
+  /** Kept for saved looks from before facial-hair styles were introduced. */
   mustache: boolean;
+}
+
+/** Generate an editable starting look for visitors using the shared access code. */
+export function randomAppearance(): AvatarAppearance {
+  const pick = <Key extends string>(options: Record<Key, unknown>): Key => {
+    const keys = Object.keys(options) as Key[];
+    return keys[Math.floor(Math.random() * keys.length)];
+  };
+  const facialHair = Math.random() < 0.55 ? "none" : pick(FACIAL_HAIR_STYLES);
+  return {
+    skin: pick(SKIN_TONES),
+    hairColor: pick(HAIR_COLORS),
+    hairStyle: pick(HAIR_STYLES),
+    facialHair,
+    mustache: facialHair === "mustache",
+    glasses: Math.random() < 0.3,
+    earrings: Math.random() < 0.2,
+    outfit: pick(OUTFIT_COLORS),
+    outfitStyle: pick(OUTFIT_STYLES),
+    detailColor: pick(OUTFIT_COLORS),
+    bottoms: pick(BOTTOM_STYLES),
+    bottomColor: pick(BOTTOM_COLORS),
+    shoes: pick(SHOE_COLORS),
+    shoeStyle: pick(SHOE_STYLES),
+    accessory: Math.random() < 0.6 ? "none" : pick(ACCESSORIES),
+    accessoryColor: pick(OUTFIT_COLORS),
+  };
 }
 
 function isOption<Key extends string>(options: Record<Key, unknown>, value: unknown): value is Key {
@@ -89,15 +164,21 @@ export function readAppearance(value: unknown): AvatarAppearance | null {
   };
   const { skin, hairColor, hairStyle, outfit, glasses, outfitStyle, bottoms, bottomColor,
     shoes, accessory, earrings, mustache } = candidate;
+  const facialHair = candidate.facialHair ?? (mustache === true ? "mustache" : "none");
+  const accessoryColor = candidate.accessoryColor ?? outfit;
+  const detailColor = candidate.detailColor ?? "cream";
+  const shoeStyle = candidate.shoeStyle ?? "loafers";
   if (!isOption(SKIN_TONES, skin) || !isOption(HAIR_COLORS, hairColor) ||
       !isOption(HAIR_STYLES, hairStyle) || !isOption(OUTFIT_COLORS, outfit) || typeof glasses !== "boolean" ||
       !isOption(OUTFIT_STYLES, outfitStyle) || !isOption(BOTTOM_STYLES, bottoms) ||
-      !isOption(BOTTOM_COLORS, bottomColor) || !isOption(SHOE_COLORS, shoes) ||
-      !isOption(ACCESSORIES, accessory) || typeof earrings !== "boolean" || typeof mustache !== "boolean") {
+      !isOption(BOTTOM_COLORS, bottomColor) || !isOption(SHOE_COLORS, shoes) || !isOption(SHOE_STYLES, shoeStyle) ||
+      !isOption(OUTFIT_COLORS, detailColor) ||
+      !isOption(ACCESSORIES, accessory) || !isOption(OUTFIT_COLORS, accessoryColor) ||
+      !isOption(FACIAL_HAIR_STYLES, facialHair) || typeof earrings !== "boolean" || typeof mustache !== "boolean") {
     return null;
   }
   return { skin, hairColor, hairStyle, outfit, glasses, outfitStyle, bottoms, bottomColor,
-    shoes, accessory, earrings, mustache };
+    shoes, shoeStyle, detailColor, accessory, accessoryColor, earrings, facialHair, mustache: facialHair === "mustache" };
 }
 
 export function colorHex(color: number): string {

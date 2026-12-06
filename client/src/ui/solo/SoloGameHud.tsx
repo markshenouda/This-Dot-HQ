@@ -112,7 +112,7 @@ function ActivityHud({ id, touch }: { id: StationGameId; touch: boolean }) {
   if (!round) return null;
 
   const drive = (key: string, down: boolean) => bus.emit("activity", { action: "drive", key, down });
-  const reticle = id === "card-match" || id === "find-bug" || id === "patch-panel";
+  const reticle = id === "find-bug" || id === "patch-panel";
   const catchControls = id === "cup-catch" && !round.finished;
   const rcRace = id === "rc-race";
   const directions = catchControls ? CUP_DIRECTIONS : rcRace ? RC_DRIVE : DRIVE;

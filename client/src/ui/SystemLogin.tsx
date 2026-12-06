@@ -2,18 +2,24 @@ import { useState } from "react";
 import { useGame } from "../store";
 import { useBadgeSway } from "./useBadgeSway";
 
-export function SystemLogin({ onPower }: { onPower: (activationCode: string) => void }) {
+export function SystemLogin({ onPower, checking = false, activationError = null, requireActivation = true }: {
+  onPower: (activationCode: string) => void;
+  checking?: boolean;
+  activationError?: string | null;
+  requireActivation?: boolean;
+}) {
   const phase = useGame((state) => state.bootPhase);
   const progress = useGame((state) => state.bootProgress);
   const loading = phase === "loading";
   const failed = phase === "error";
   const [activationCode, setActivationCode] = useState("");
-  const sway = useBadgeSway(loading);
+  const busy = loading || checking;
+  const sway = useBadgeSway(busy);
   const percent = progress.total ? Math.floor(progress.completed / progress.total * 100) : 0;
 
   return (
     <main ref={sway.surfaceRef} className="office-entry" aria-labelledby="system-logo">
-      <div ref={sway.rigRef} className="system-badge-rig" data-loading={loading || undefined}>
+      <div ref={sway.rigRef} className="system-badge-rig" data-loading={busy || undefined}>
         <div className="system-lanyard" aria-hidden="true">
           <div className="system-strap system-strap-left"><span>THIS DOT HQ</span></div>
           <div className="system-strap system-strap-right"><span>THIS DOT HQ</span></div>
@@ -23,7 +29,7 @@ export function SystemLogin({ onPower }: { onPower: (activationCode: string) => 
         </div>
         <form ref={sway.cardRef} className="system-window" aria-label="Office startup" autoComplete="off" data-form-type="other" data-lpignore="true" {...sway.pointerHandlers} onFocusCapture={sway.onFocus} onSubmit={(event) => {
           event.preventDefault();
-          if (!loading) onPower(activationCode.trim());
+          if (!busy) onPower(activationCode.trim());
         }}>
           <div className="system-badge-grip" aria-hidden="true" />
           <div className="system-badge-slot" aria-hidden="true" />
@@ -42,7 +48,7 @@ export function SystemLogin({ onPower }: { onPower: (activationCode: string) => 
                   <span aria-hidden="true">{percent}%</span>
                 </div>
                 <progress className="system-progress" aria-label="Loading office assets" max={progress.total || 1} value={progress.completed} />
-                <p className="system-help">Getting everything ready before you create your avatar.</p>
+                <p className="system-help">Getting everything ready for your avatar.</p>
               </div>
             ) : failed ? (
               <div className="system-message" role="alert">
@@ -50,30 +56,36 @@ export function SystemLogin({ onPower }: { onPower: (activationCode: string) => 
                 <p>Some office files couldn’t load. Check your connection and try again.</p>
               </div>
             ) : null}
-            {!loading && (
+            {!loading && requireActivation && (
               <label className="system-activation">
-                <span>Activation code</span>
+                <span>Access code</span>
                 <input
                   type="text"
                   inputMode="text"
                   value={activationCode}
                   onChange={(event) => setActivationCode(event.target.value)}
-                  placeholder="Enter your activation code"
+                  placeholder="Enter your access code"
                   autoComplete="off"
                   data-form-type="other"
                   data-lpignore="true"
                   data-1p-ignore="true"
                   data-bwignore="true"
-                  autoCapitalize="none"
+                  autoCapitalize="characters"
                   autoCorrect="off"
                   spellCheck={false}
                   maxLength={128}
+                  required
+                  disabled={checking}
+                  aria-invalid={!!activationError}
+                  aria-describedby={activationError ? "activation-error" : undefined}
                 />
               </label>
             )}
-            <button className="primary-button system-power" type="submit" disabled={loading}>
-              {loading ? "Entering…" : failed ? "Retry" : "Enter office"}
-              {!loading && <span aria-hidden="true">→</span>}
+            {activationError && !loading && <p className="system-activation-error" id="activation-error" role="alert">{activationError}</p>}
+            {checking && <p className="system-checking" role="status">Checking your access code…</p>}
+            <button className="primary-button system-power" type="submit" disabled={busy}>
+              {checking ? "Checking…" : loading ? "Entering…" : failed ? "Retry" : "Enter office"}
+              {!busy && <span aria-hidden="true">→</span>}
             </button>
           </div>
           <footer className="system-window-footer">

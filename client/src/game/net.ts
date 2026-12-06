@@ -1,6 +1,7 @@
 import type {
   ComputerPayload,
   ElevatorPayload,
+  EmployeeActivationProfile,
   JoinOptions,
   MovePayload,
   OfficeView,
@@ -8,6 +9,7 @@ import type {
 import type { EmoteId } from "@shared/constants";
 import type { FoodPayload } from "@shared/food";
 import type { MaintenancePayload } from "@shared/maintenance";
+import type { CardGameAction } from "@shared/cardGames";
 import { bus } from "./bus";
 
 class NetClient {
@@ -28,6 +30,20 @@ class NetClient {
   }
   serverNow(): number {
     return Date.now() + this.clockOffset;
+  }
+
+  async activate(activationCode: string): Promise<EmployeeActivationProfile> {
+    const response = await fetch("/api/activate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ activationCode }),
+    });
+    const result = await response.json().catch(() => null);
+    if (!result)
+      throw new Error("Can’t reach the event server. Please try again.");
+    if (!response.ok)
+      throw new Error(result.error ?? "Could not check your access code.");
+    return result.employee;
   }
 
   async resume(): Promise<boolean> {
@@ -62,6 +78,8 @@ class NetClient {
       let settled = false;
       let hasSnapshot = false;
       const url = new URL("/api/play", window.location.href);
+      // Cookies are shared by tabs; a reconnect must keep this tab's identity.
+      url.searchParams.set("selfId", this.selfId);
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       const socket = new WebSocket(url);
       this.socket = socket;
@@ -107,6 +125,7 @@ class NetClient {
           this.selfId = payload.selfId;
           bus.emit("welcome", payload);
         } else if (type === "toast") bus.emit("toast", payload);
+        else if (type === "cards:state") bus.emit("cards:state", payload);
         else if (type === "emote") bus.emit("emote", payload);
         else if (type === "fx") bus.emit("fx", payload);
         else if (type === "correction") bus.emit("correction", payload);
@@ -168,6 +187,13 @@ class NetClient {
   }
   maintenance(payload: MaintenancePayload) {
     this.send("maintenance", payload);
+  }
+  cards(payload: CardGameAction) {
+    if (!this.connected) {
+      bus.emit("toast", { text: "Reconnecting. Your card table will resume shortly.", tone: "warn" });
+      return;
+    }
+    this.send("cards", payload);
   }
   writeBoard(text: string) {
     this.send("board:write", { text });

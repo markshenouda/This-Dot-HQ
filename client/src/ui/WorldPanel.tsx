@@ -18,6 +18,7 @@ function GameMenu({ onLeave }: { onLeave: () => void }) {
   const actions = [
     { name: "People", detail: "Find your coworkers.", Icon: UsersIcon, action: () => toggleRoster(true) },
     { name: "Emotes", detail: "Send a little hello.", Icon: SparklesIcon, action: () => toggleEmoteWheel(true) },
+    { name: "Card table", detail: "Take a seat on Floor 3. Play with coworkers or the computer.", Icon: SparklesIcon, action: () => net.interact("card-table") },
   ];
 
   return (
@@ -64,7 +65,7 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
     if (panel && dialog.current && !dialog.current.open) dialog.current.showModal();
   }, [panel]);
 
-  if (!panel || panel === "basketball" || isSoloGame(panel)) return null;
+  if (!panel || panel === "basketball" || panel === "card-table" || isSoloGame(panel)) return null;
   const whiteboard = panel === "whiteboard";
   const computer = panel === "computer";
   const kitchen = isKitchenStation(panel);

@@ -15,6 +15,7 @@ import type { GolfRound } from "./game/three/GolfGame";
 import type { StationRound } from "./game/three/activities/StationActivity";
 import { net } from "./game/net";
 import type { StartupProgress } from "./game/startupAssets";
+import type { CardGamesView } from "@shared/cardGames";
 
 export interface ToastItem {
   id: string;
@@ -29,6 +30,8 @@ export interface Prompt {
   icon: string;
 }
 
+export interface CardTableControl { id: string; label: string; disabled?: boolean; }
+
 type Screen = "lobby" | "game";
 type WorldPanel =
   | "whiteboard"
@@ -39,6 +42,7 @@ type WorldPanel =
   | KitchenStation
   | "server-console"
   | "rack-inspection"
+  | "card-table"
   | SoloGameId;
 
 interface GameState {
@@ -51,6 +55,9 @@ interface GameState {
   bootAttempt: number;
   selfId: string | null;
   view: OfficeView | null;
+  cards: CardGamesView | null;
+  cardTableStatus: string;
+  cardTableControls: CardTableControl[];
   toasts: ToastItem[];
   prompt: Prompt | null;
   emoteWheel: boolean;
@@ -97,6 +104,7 @@ function friendlyError(error: unknown): string {
   if (/failed to fetch|networkerror|econnrefused|fetch failed/i.test(message)) {
     return "Can't reach the event server. Please try again.";
   }
+  if (/access|activation|activate/i.test(message)) return message;
   if (/invalid|options/i.test(message)) {
     return "That join request was rejected. Double-check your name.";
   }
@@ -119,6 +127,9 @@ export const useGame = create<GameState>((set, get) => ({
 
   selfId: null,
   view: null,
+  cards: null,
+  cardTableStatus: "Choose a game on the table.",
+  cardTableControls: [],
   toasts: [],
   prompt: null,
   emoteWheel: false,
@@ -161,7 +172,7 @@ export const useGame = create<GameState>((set, get) => ({
   join: async (options) => {
     if (get().connecting) return;
     resetSnapshotBuffer();
-    set({ connecting: true, error: null });
+    set({ connecting: true, error: null, cards: null });
     try {
       await net.connect(options);
 
@@ -192,6 +203,7 @@ export const useGame = create<GameState>((set, get) => ({
 
       selfId: null,
       view: null,
+      cards: null,
       toasts: [],
       prompt: null,
       emoteWheel: false,
@@ -327,6 +339,7 @@ function scheduleSnapshot(view: OfficeView) {
 }
 
 bus.on("snapshot", scheduleSnapshot);
+bus.on("cards:state", (cards) => useGame.setState({ cards }));
 
 bus.on("welcome", (payload) => {
   useGame.setState({ selfId: payload.selfId });
@@ -346,6 +359,7 @@ bus.on("left", ({ code }) => {
   useGame.setState({
     screen: "lobby",
     view: null,
+    cards: null,
     selfId: null,
 
     prompt: null,

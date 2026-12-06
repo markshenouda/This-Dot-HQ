@@ -2,11 +2,12 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { BASEMENT_FLOOR, GROUND_FLOOR, floorCode, type FloorId } from "@shared/constants";
-import { ELEVATOR, OFFICE_LEVELS, wallSegments, type FloorDef, type PropDef, type WallRun } from "@shared/world";
+import { CARD_TABLE, ELEVATOR, OFFICE_LEVELS, wallSegments, type FloorDef, type PropDef, type WallRun } from "@shared/world";
 import { SWAG_ITEMS, type SwagItemId } from "@shared/activities";
 import { BASKETBALL } from "@shared/basketball";
 import { CUP_CATCH } from "@shared/cupCatch";
 import { COFFEE_CORNER, DESK_GOLF, SOLO_GAMES } from "@shared/soloGames";
+import { CARD_BACK_URL, cardAssetUrl } from "@shared/cardCatalog";
 import { CRT_HEIGHT, CRT_WIDTH } from "../computerView";
 import type { OfficeMaterials } from "./officeAssets";
 import { buildRcCar, RC_PLAYER_PAINT } from "./rcCar";
@@ -37,6 +38,8 @@ export interface OfficeBuild {
   kitchen: KitchenScene | null;
   /** Kept whole so the fridge close-up can hide the label, frame and posts together. */
   shuffleboardSign: THREE.Group | null;
+  /** Idle deck and felt, replaced by the interactive board while seated. */
+  cardTableDisplay: THREE.Group | null;
   maintenance: MaintenanceScene;
   /** Placard label faces, faded when they cover the local player. */
   placards: ReadonlyArray<THREE.Mesh | THREE.Sprite>;
@@ -707,15 +710,7 @@ function buildTable(
       rounded(g, 0.16, topY - 0.02, d - 0.34, 0.03, mats.woodDark, sx * (w / 2 - 0.5), (topY - 0.02) / 2, 0);
     }
     box(g, w - 2.0, 0.5, 0.055, mats.woodDark, 0, 0.36, 0);
-    buildPaperwork(g, mats, 0.92, surface, 0.24, 0.1, mats.blue);
-    buildPaperwork(g, mats, 0.6, surface, -0.29, -0.15, mats.red);
-    buildCup(g, mats, 1.09, surface, -0.2, mats.mug);
-    buildCup(g, mats, 1.46, surface, -0.2, mats.fabricTeal);
-    rounded(g, 0.21, 0.073, 0.22, 0.032, mats.darkMetal, 0, surface + 0.036, 0);
-    cyl(g, 0.065, 0.065, 0.012, mats.black, 0, surface + 0.077, 0, false, 12);
-    for (const side of [-1, 1]) {
-      box(g, 0.032, 0.007, 0.027, mats.fabricGray, side * 0.07, surface + 0.073, 0.055, false);
-    }
+    // Keep the surface clear for the real, interactive card deck.
   } else {
     // Lounge coffee table: lower shelf with a small magazine stack.
     rounded(g, w, 0.09, d, 0.03, mats.wood, 0, topY, 0);
@@ -1453,6 +1448,77 @@ function buildDeskGolf(group: THREE.Group, mats: OfficeMaterials): void {
   }
 }
 
+/** The idle deck is separate so a seated player's live board can replace it. */
+function buildCardTableDisplay(group: THREE.Group, mats: OfficeMaterials): THREE.Group {
+  const table = new THREE.Group();
+  table.name = "card-table-idle-display";
+  table.position.set(CARD_TABLE.x, CARD_TABLE.topY, CARD_TABLE.z);
+  group.add(table);
+  const felt = new THREE.MeshStandardMaterial({ color: "#214f40", roughness: 0.95 });
+  rounded(table, CARD_TABLE.width - 0.24, 0.014, CARD_TABLE.depth - 0.24, 0.04, felt, 0, 0.007, 0, false);
+  for (const side of [-1, 1]) {
+    box(table, CARD_TABLE.width - 0.38, 0.003, 0.008, mats.gold, 0, 0.016, side * (CARD_TABLE.depth / 2 - 0.19), false);
+    box(table, 0.008, 0.003, CARD_TABLE.depth - 0.38, mats.gold, side * (CARD_TABLE.width / 2 - 0.19), 0.016, 0, false);
+  }
+
+  const materials = new Map<string, { material: THREE.MeshStandardMaterial; load: () => void }>();
+  function artwork(url: string) {
+    const existing = materials.get(url);
+    if (existing) return existing;
+    const material = new THREE.MeshStandardMaterial({ color: "#e9dcb8", roughness: 0.9 });
+    let loaded = false;
+    let disposed = false;
+    material.addEventListener("dispose", () => { disposed = true; });
+    const load = () => {
+      if (loaded || disposed) return;
+      loaded = true;
+      // Wait until the floor is actually rendered; these images do not hold up office startup.
+      const image = new Image();
+      image.onload = () => {
+        if (disposed) return;
+        const canvas = document.createElement("canvas");
+        canvas.width = 256;
+        canvas.height = 384;
+        const context = canvas.getContext("2d");
+        if (!context) return;
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        material.color.set("#ffffff");
+        material.map = texture;
+        material.needsUpdate = true;
+      };
+      image.src = `${import.meta.env.BASE_URL}${url.slice(1)}`;
+    };
+    const entry = { material, load };
+    materials.set(url, entry);
+    return entry;
+  }
+
+  function card(url: string, x: number, z: number, angle: number, height = 0.027) {
+    const parcel = new THREE.Group();
+    parcel.position.set(x, height, z);
+    parcel.rotation.y = angle;
+    table.add(parcel);
+    box(parcel, 0.32, 0.009, 0.48, mats.paper, 0, 0, 0, false);
+    const { material, load } = artwork(url);
+    const face = addMesh(parcel, new THREE.PlaneGeometry(0.32, 0.48), material,
+      0, 0.005, 0, false, -Math.PI / 2);
+    face.onBeforeRender = load;
+  }
+  card(cardAssetUrl("dotsprout"), -0.48, 0.48, -0.16);
+  card(cardAssetUrl("dotember"), 0.03, 0.45, 0.1);
+  card(CARD_BACK_URL, -0.46, -0.46, Math.PI + 0.13);
+  card(CARD_BACK_URL, 0.02, -0.49, Math.PI - 0.11);
+  box(table, 0.32, 0.07, 0.48, mats.paper, 1.22, 0.053, 0.08, false);
+  card(CARD_BACK_URL, 1.22, 0.08, 0, 0.094);
+  for (let i = 0; i < 4; i++) {
+    cyl(table, 0.077, 0.077, 0.022, i % 2 ? mats.gold : mats.fabricTeal,
+      1.22, 0.027 + i * 0.024, -0.52, true, 20);
+  }
+  return table;
+}
+
 function buildActivityBench(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
   const w = prop.w ?? 1.2;
   const d = prop.d ?? 0.6;
@@ -1924,6 +1990,7 @@ export function buildOffice(mats: OfficeMaterials, floor: FloorId): OfficeBuild 
   if (basement) addBasementFixtures(furniture, mats);
   batchFurniture(furniture, new Set([...computerScreens.values()].map(({ mesh }) => mesh)));
   group.add(furniture);
+  const cardTableDisplay = floor === CARD_TABLE.floor ? buildCardTableDisplay(group, mats) : null;
   if (shuffleboardSign) group.add(shuffleboardSign);
   group.traverse((child) => {
     if (child.userData.signFace && (child instanceof THREE.Mesh || child instanceof THREE.Sprite)) {
@@ -1941,5 +2008,5 @@ export function buildOffice(mats: OfficeMaterials, floor: FloorId): OfficeBuild 
   const maintenance = new MaintenanceScene(group, floor, rackLights);
   addLights(group, basement);
 
-  return { group, occluders, computerScreens, elevatorDoor, placards, kitchen, shuffleboardSign, maintenance };
+  return { group, occluders, computerScreens, elevatorDoor, placards, kitchen, shuffleboardSign, cardTableDisplay, maintenance };
 }

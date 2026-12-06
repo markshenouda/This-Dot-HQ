@@ -2,6 +2,7 @@ import type { Direction, EmoteId, FloorId, PresetId } from "./constants";
 import type { AvatarAppearance } from "./avatar";
 import type { FoodItem, FoodPayload, KitchenState } from "./food";
 import type { MaintenancePayload, MaintenanceState, PlayerMaintenance } from "./maintenance";
+import type { CardGameAction, CardGamesView } from "./cardGames";
 
 export interface PlayerView {
   id: string;
@@ -44,9 +45,21 @@ export interface DotAward {
 }
 
 export interface JoinOptions {
+  /** Required by the join endpoint to bind this editor to its access profile. */
+  employeeId?: string;
   name: string;
   preset: PresetId;
   appearance?: AvatarAppearance;
+}
+
+/** Only the current employee or newcomer's access profile is sent to the browser. */
+export interface EmployeeActivationProfile {
+  id: string;
+  name: string;
+  firstName: string;
+  appearance: AvatarAppearance;
+  previousAppearance?: Partial<AvatarAppearance>;
+  isGuest?: boolean;
 }
 
 export interface MovePayload {
@@ -118,6 +131,7 @@ export interface ClientMessages {
   computer: ComputerPayload;
   food: FoodPayload;
   maintenance: MaintenancePayload;
+  cards: CardGameAction;
   elevator: ElevatorPayload;
 }
 
@@ -130,6 +144,7 @@ export interface ServerMessages {
   emote: EmoteEventPayload;
   correction: CorrectionPayload;
   fx: FxPayload;
+  "cards:state": CardGamesView;
 }
 
 export type ClientMessageType = keyof ClientMessages;

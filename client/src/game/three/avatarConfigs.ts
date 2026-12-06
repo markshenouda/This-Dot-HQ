@@ -9,10 +9,15 @@ export interface AvatarLook {
   pants: number;
   accent?: number;
   shoes: number;
+  outfitStyle?: AvatarAppearance["outfitStyle"];
+  detailColor?: number;
+  bottomStyle?: AvatarAppearance["bottoms"];
+  shoeStyle?: AvatarAppearance["shoeStyle"];
   glasses?: boolean | "round";
   smile?: boolean;
   crewneck?: boolean;
   mustache?: boolean;
+  facialHair?: AvatarAppearance["facialHair"];
   earrings?: boolean;
   skirt?: boolean;
   shortSleeves?: boolean;
@@ -137,23 +142,30 @@ export function lookForPlayer(preset: string, appearance: AvatarAppearance | nul
   if (!appearance) return AVATAR_LOOKS[preset] ?? AVATAR_LOOKS.manager;
   const style = appearance.outfitStyle ?? "tee";
   const color = OUTFIT_COLORS[appearance.outfit].color;
+  const detailColor = OUTFIT_COLORS[appearance.detailColor ?? "cream"].color;
+  const layered = style === "jacket" || style === "overshirt" || style === "bomber";
   return {
     ...AVATAR_LOOKS.custom,
     skin: SKIN_TONES[appearance.skin].color,
     hair: HAIR_COLORS[appearance.hairColor].color,
     hairStyle: appearance.hairStyle,
-    shirt: style === "jacket" ? 0xe7ddc4 : color,
-    jacket: style === "jacket" ? color : undefined,
-    accent: style === "classic" ? 0x364854 : undefined,
-    crewneck: style === "tee" || style === "sweater",
-    shortSleeves: style === "tee",
+    shirt: layered ? detailColor : color,
+    jacket: layered ? color : undefined,
+    outfitStyle: style,
+    detailColor,
+    bottomStyle: appearance.bottoms,
+    shoeStyle: appearance.shoeStyle ?? "loafers",
+    accent: style === "classic" ? detailColor : undefined,
+    crewneck: ["tee", "sweater", "hoodie", "bomber", "graphicTee", "stripedTee"].includes(style),
+    shortSleeves: ["tee", "polo", "graphicTee", "stripedTee"].includes(style),
     skirt: appearance.bottoms === "skirt",
     pants: BOTTOM_COLORS[appearance.bottomColor ?? "charcoal"].color,
     shoes: SHOE_COLORS[appearance.shoes ?? "espresso"].color,
     glasses: appearance.glasses ? "round" : false,
     accessory: appearance.accessory ?? "none",
-    accessoryColor: color,
+    accessoryColor: OUTFIT_COLORS[appearance.accessoryColor ?? appearance.outfit].color,
     earrings: appearance.earrings === true,
     mustache: appearance.mustache === true,
+    facialHair: appearance.facialHair ?? (appearance.mustache ? "mustache" : "none"),
   };
 }
