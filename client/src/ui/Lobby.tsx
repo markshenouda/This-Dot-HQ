@@ -102,6 +102,7 @@ export function Lobby() {
   const dismissError = useGame((state) => state.dismissError);
   const bootPhase = useGame((state) => state.bootPhase);
   const powerOn = useGame((state) => state.powerOn);
+  const powerOff = useGame((state) => state.powerOff);
 
   const [employee, setEmployee] = useState<EmployeeActivationProfile | null>(null);
   const [appearance, setAppearance] = useState<AvatarAppearance | null>(null);
@@ -197,6 +198,7 @@ export function Lobby() {
               setLocalError(null);
               setActivationError(null);
               dismissError();
+              powerOff();
             }}>
               <span aria-hidden="true">←</span> Back
             </button>

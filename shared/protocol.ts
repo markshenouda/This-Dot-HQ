@@ -41,6 +41,17 @@ export interface OfficeView {
   photoBooth: PhotoBoothView;
 }
 
+export type PlayerMotion = Pick<PlayerView, "id" | "x" | "y" | "dir" | "moving">;
+export type OfficeWorld = Omit<OfficeView, "players" | "serverTime">;
+
+export interface OfficeDelta {
+  serverTime: number;
+  players?: PlayerView[];
+  removed?: string[];
+  world?: Partial<OfficeWorld>;
+  motion?: PlayerMotion[];
+}
+
 export interface BoardNote {
   id: string;
   author: string;

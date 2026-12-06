@@ -28,9 +28,9 @@ export const CARD_FAMILIES: readonly CardFamily[] = ["plant", "fire", "water", "
 export const FAMILY_LABELS: Record<CardFamily, string> = {
   plant: "Plant", fire: "Fire", water: "Water", electric: "Electric",
 };
-export const CARD_BACK_URL = "/cards/generated-v1/card-back.png";
+export const CARD_BACK_URL = "/cards/game/512/card-back.webp";
 export function cardAssetUrl(id: CardId): string {
-  return `/cards/generated-v1/${id}.png`;
+  return `/cards/game/512/${id}.webp`;
 }
 
 export const CARD_CATALOG: readonly CardDefinition[] = [

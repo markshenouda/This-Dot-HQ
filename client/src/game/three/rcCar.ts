@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 /**
  * The office is built from procedural geometry, with one exception: its RC
@@ -7,7 +6,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
  * shell with a cabin, lamps and spoked wheels reads as a real toy at the size
  * the race and the pit display it.
  *
- * The model is fetched once during startup and normalised into a rig whose
+ * The model is fetched on demand and normalised into a rig whose
  * local space follows the game's driving convention: the nose points down -Z,
  * +X is the car's right, and the tyres rest on y = 0. Every car built from the
  * rig owns its geometry and materials, so the station and floor disposers can
@@ -59,10 +58,10 @@ interface Baked {
 let rig: Rig | null = null;
 let loading: Promise<void> | null = null;
 
-/** Resolves once the car rig is ready. Call it during startup, beside the texture load. */
+/** Shares the car rig between the pit display and the races. */
 export function loadRcCar(): Promise<void> {
-  loading ??= new GLTFLoader()
-    .loadAsync(RC_CAR_URL)
+  loading ??= import("three/addons/loaders/GLTFLoader.js")
+    .then(({ GLTFLoader }) => new GLTFLoader().loadAsync(RC_CAR_URL))
     .then(({ scene }) => {
       rig = normalise(scene);
     })

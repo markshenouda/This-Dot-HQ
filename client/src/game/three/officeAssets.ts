@@ -170,7 +170,7 @@ export function drawBoardNotes(texture: THREE.Texture, notes: BoardNote[]): void
   texture.needsUpdate = true;
 }
 
-function makeRugTexture(variant: string): THREE.CanvasTexture {
+export function makeRugTexture(variant: string): THREE.CanvasTexture {
   const palette: Record<string, [string, string, string]> = {
     reception: ["#3f6663", "#d1b270", "#2c4644"],
     office: ["#6b483e", "#c39c68", "#4b342d"],
@@ -239,8 +239,8 @@ function makePosterTexture(): THREE.CanvasTexture {
   });
 }
 
-function makeLinoTexture(): THREE.CanvasTexture {
-  return canvasTexture(512, 512, (ctx, w, h) => {
+export function makeLinoFloor(): THREE.MeshStandardMaterial {
+  const texture = canvasTexture(512, 512, (ctx, w, h) => {
     const size = 64;
     for (let y = 0; y < h; y += size) {
       for (let x = 0; x < w; x += size) {
@@ -256,9 +256,12 @@ function makeLinoTexture(): THREE.CanvasTexture {
     }
     ctx.globalAlpha = 1;
   });
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(4, 4);
+  return new THREE.MeshStandardMaterial({ map: texture, roughness: 0.55 });
 }
 
-function makeBasementFloorTexture(): THREE.CanvasTexture {
+export function makeBasementFloor(): THREE.MeshStandardMaterial {
   const texture = canvasTexture(128, 128, (ctx, w, h) => {
     ctx.fillStyle = "#646d73";
     ctx.fillRect(0, 0, w, h);
@@ -275,7 +278,7 @@ function makeBasementFloorTexture(): THREE.CanvasTexture {
   });
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(22, 17.5);
-  return texture;
+  return new THREE.MeshStandardMaterial({ map: texture, roughness: 0.92 });
 }
 
 function makeScreenTexture(): THREE.CanvasTexture {
@@ -377,10 +380,8 @@ function makeCoffeeSignTexture(): THREE.CanvasTexture {
 export interface OfficeMaterials {
   carpetFloor: THREE.MeshStandardMaterial;
   operationsFloor: THREE.MeshStandardMaterial;
-  basementFloor: THREE.MeshStandardMaterial;
   basementWall: THREE.MeshStandardMaterial;
   woodFloor: THREE.MeshStandardMaterial;
-  linoFloor: THREE.MeshStandardMaterial;
   wall: THREE.MeshStandardMaterial;
   wallWarm: THREE.MeshStandardMaterial;
   wallSage: THREE.MeshStandardMaterial;
@@ -427,8 +428,6 @@ export interface OfficeMaterials {
   screenTexture: THREE.MeshBasicMaterial;
   desktop: THREE.MeshBasicMaterial;
   desktopPrompt: THREE.MeshBasicMaterial;
-  linoTexture: THREE.Texture;
-  rugTextures: Record<string, THREE.Texture>;
   allTextures: THREE.Texture[];
   allMaterials: THREE.Material[];
 }
@@ -453,12 +452,6 @@ export async function loadOfficeMaterials(onTextureLoaded?: () => void): Promise
   }
   const [carpet, wood, wall, sky] = textures.map((texture) => (texture as PromiseFulfilledResult<THREE.Texture>).value);
 
-  const lino = makeLinoTexture();
-  lino.wrapS = THREE.RepeatWrapping;
-  lino.wrapT = THREE.RepeatWrapping;
-  lino.repeat.set(4, 4);
-  const basementFloor = makeBasementFloorTexture();
-
   const clockTexture = makeClockTexture();
   const whiteboardTexture = makeWhiteboardTexture();
   const posterTexture = makePosterTexture();
@@ -469,13 +462,6 @@ export async function loadOfficeMaterials(onTextureLoaded?: () => void): Promise
   fabric.wrapS = fabric.wrapT = THREE.RepeatWrapping;
   fabric.repeat.set(3, 2);
   const coffeeSignTexture = makeCoffeeSignTexture();
-  const rugs = {
-    reception: makeRugTexture("reception"),
-    office: makeRugTexture("office"),
-    conference: makeRugTexture("conference"),
-    mat: makeRugTexture("mat"),
-  };
-
   const standard = (
     options: THREE.MeshStandardMaterialParameters,
   ): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial(options);
@@ -483,10 +469,8 @@ export async function loadOfficeMaterials(onTextureLoaded?: () => void): Promise
   const materials: OfficeMaterials = {
     carpetFloor: standard({ map: carpet, color: 0xb6beb8, roughness: 0.96 }),
     operationsFloor: standard({ map: carpet, color: 0xa3b4c5, roughness: 0.96 }),
-    basementFloor: standard({ map: basementFloor, roughness: 0.92 }),
     basementWall: standard({ map: wall, color: 0x9da4aa, roughness: 0.98 }),
     woodFloor: standard({ map: wood, color: 0xc7a06b, roughness: 0.62 }),
-    linoFloor: standard({ map: lino, color: 0xffffff, roughness: 0.55 }),
     wall: standard({ map: wall, color: 0xe7ddc8, roughness: 0.95 }),
     wallWarm: standard({ map: wall, color: 0xf0e6d3, roughness: 0.94 }),
     wallSage: standard({ map: wall, color: 0x8d9c85, roughness: 0.94 }),
@@ -552,15 +536,11 @@ export async function loadOfficeMaterials(onTextureLoaded?: () => void): Promise
     screenTexture: new THREE.MeshBasicMaterial({ map: screenTexture, toneMapped: false }),
     desktop: new THREE.MeshBasicMaterial({ map: desktop, toneMapped: false }),
     desktopPrompt: new THREE.MeshBasicMaterial({ map: desktopPrompt, toneMapped: false }),
-    linoTexture: lino,
-    rugTextures: rugs,
     allTextures: [
       carpet,
       wood,
       wall,
       sky,
-      lino,
-      basementFloor,
       clockTexture,
       whiteboardTexture,
       posterTexture,
@@ -569,7 +549,6 @@ export async function loadOfficeMaterials(onTextureLoaded?: () => void): Promise
       desktopPrompt,
       fabric,
       coffeeSignTexture,
-      ...Object.values(rugs),
     ],
     allMaterials: [],
   };

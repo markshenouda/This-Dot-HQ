@@ -12,7 +12,7 @@ import {
 } from "@shared/world";
 import { BASKETBALL } from "@shared/basketball";
 import { PHOTO_BOOTH } from "@shared/photoBooth";
-import { DESK_GOLF, isSoloGame } from "@shared/soloGames";
+import { DESK_GOLF, SOLO_GAMES, isSoloGame, type StationGameId } from "@shared/soloGames";
 import { isKitchenStation } from "@shared/food";
 import { isMaintenanceGame, rackById } from "@shared/maintenance";
 import { RepairMarker } from "./MaintenanceScene";
@@ -23,7 +23,6 @@ import type { DanceMove } from "@shared/danceOff";
 import {
   DISCO_FLOOR,
   GROUND_FLOOR,
-  OFFICE_FLOOR_IDS,
   PLAYER_RADIUS,
   PLAYER_SPEED,
   type Direction,
@@ -34,6 +33,7 @@ import type {
   CorrectionPayload,
   EmoteEventPayload,
   FxPayload,
+  OfficeView,
 } from "@shared/protocol";
 import { useGame, type Prompt } from "../../store";
 import { bus } from "../bus";
@@ -51,7 +51,8 @@ import { CardTable3D } from "./CardTable3D";
 import { GolfGame } from "./GolfGame";
 import { ElevatorCabin } from "./ElevatorCabin";
 import { STATION_ACTIVITIES } from "./activities";
-import { StationActivity } from "./activities/StationActivity";
+import { StationActivity, type BuildActivity } from "./activities/StationActivity";
+import { buildRcCar, loadRcCar, RC_PLAYER_PAINT } from "./rcCar";
 import { lookForPlayer } from "./avatarConfigs";
 import { buildOffice, type ComputerScreen, type OfficeBuild } from "./buildOffice";
 import { drawBoardNotes, type OfficeMaterials } from "./officeAssets";
@@ -66,6 +67,13 @@ const CAMERA = {
 };
 const GAME_DISTANCE = 9.6;
 const GAME_PITCH = 0.6;
+const MAX_PIXEL_RATIO = 1.5;
+const MAX_DRAWING_BUFFER_PIXELS = 2_250_000;
+const MAX_CACHED_FLOORS = 2;
+const SHADOW_MAP_SIZE = 1024;
+const SHADOW_UPDATE_INTERVAL = 1000 / 20;
+const PREVIEW_FRAME_INTERVAL = 1000 / 15;
+const RC_PIT_LOAD_DISTANCE = 4;
 
 const WATER_GOSSIP = [
   "The Pizza Friday topping vote is open.",
@@ -164,7 +172,7 @@ export class OfficeScene {
 
   private materials!: OfficeMaterials;
   private floor: FloorId = GROUND_FLOOR;
-  private readonly offices = new Map<string, OfficeBuild>();
+  private readonly offices = new Map<FloorId, OfficeBuild>();
   private currentOffice: OfficeBuild | undefined;
   private occluders: THREE.Mesh[] = [];
   private elevatorDoor: THREE.Mesh | null = null;
@@ -195,8 +203,12 @@ export class OfficeScene {
   private lastCardControlsAt = 0;
   private golf: GolfGame | null = null;
   private stationActivity: StationActivity | null = null;
+  private rcRaceLoad: symbol | null = null;
+  private readonly requestedRcPits = new WeakSet<THREE.Group>();
   private repairMarker: RepairMarker | null = null;
   private readonly remotes = new Map<string, RemoteEntry>();
+  private syncedPlayers: OfficeView | null = null;
+  private playersUseServerClock = false;
   private readonly offs: Array<() => void> = [];
 
   private localX = 0;
@@ -239,6 +251,8 @@ export class OfficeScene {
   private disposed = false;
   private frame = 0;
   private ready = false;
+  private lastFrameAt = -Infinity;
+  private lastShadowUpdateAt = -Infinity;
   private resizeObserver: ResizeObserver | null = null;
 
   constructor(container: HTMLElement) {
@@ -263,8 +277,7 @@ export class OfficeScene {
     this.renderer.toneMappingExposure = 1.16;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-    this.renderer.domElement.style.display = "block";
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.domElement.style.touchAction = "none";
     this.container.appendChild(this.renderer.domElement);
 
@@ -289,13 +302,10 @@ export class OfficeScene {
       for (const material of this.materials.allMaterials) material.dispose();
       return;
     }
-    for (const floor of OFFICE_FLOOR_IDS) {
-      this.offices.set(String(floor), buildOffice(this.materials, floor));
-      complete("Preparing the office floors…");
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      if (this.disposed) return;
-    }
-    this.showFloor(GROUND_FLOOR);
+    const state = useGame.getState();
+    const self = state.screen === "game" ? net.latest?.players.find((player) => player.id === net.selfId) : undefined;
+    this.showFloor(self?.floor ?? GROUND_FLOOR);
+    complete("Preparing your office floor…");
     this.createDust();
     this.bindBus();
     this.updateBoard(net.latest?.board ?? []);
@@ -347,39 +357,21 @@ export class OfficeScene {
 
     if (this.dust) {
       this.dust.geometry.dispose();
-      (this.dust.material as THREE.PointsMaterial).dispose();
+      const material = this.dust.material as THREE.PointsMaterial;
+      material.map?.dispose();
+      material.dispose();
       this.dust.removeFromParent();
     }
     this.clearFloorEffects();
 
-    const materials = new Set(this.materials?.allMaterials);
-    const textures = new Set(this.materials?.allTextures);
-    for (const office of this.offices.values()) {
-      office.kitchen?.dispose();
-      office.maintenance.dispose();
-      office.disco?.dispose();
-      office.group.removeFromParent();
-      office.group.traverse((child) => {
-        if (child instanceof THREE.DirectionalLight || child instanceof THREE.PointLight) child.dispose();
-        if (child instanceof THREE.Mesh) {
-          child.geometry.dispose();
-          const meshMaterials = Array.isArray(child.material) ? child.material : [child.material];
-          for (const material of meshMaterials) materials.add(material);
-        } else if (child instanceof THREE.Sprite) {
-          materials.add(child.material);
-        }
-      });
-    }
+    for (const office of this.offices.values()) office.dispose();
     this.offices.clear();
-    for (const material of materials) {
-      for (const value of Object.values(material)) {
-        if (value instanceof THREE.Texture) textures.add(value);
-      }
-      material.dispose();
-    }
-    for (const texture of textures) texture.dispose();
+    this.currentOffice = undefined;
+    for (const material of this.materials?.allMaterials ?? []) material.dispose();
+    for (const texture of this.materials?.allTextures ?? []) texture.dispose();
 
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
     this.labelRenderer.domElement.remove();
   }
@@ -388,11 +380,15 @@ export class OfficeScene {
   private animate = (): void => {
     if (!this.running) return;
     this.frame = requestAnimationFrame(this.animate);
-    const dt = Math.min(0.05, this.clock.getDelta());
     const time = performance.now();
+    const preview = useGame.getState().screen === "lobby";
+    if (preview && time - this.lastFrameAt < PREVIEW_FRAME_INTERVAL) return;
+    this.lastFrameAt = time;
+    const dt = Math.min(preview ? 0.1 : 0.05, this.clock.getDelta());
     this.previewTime += dt;
 
     this.syncPlayers();
+    if (!this.running) return;
     this.discoAudio.update();
     const view = net.latest, state = useGame.getState();
     if (view?.maintenance) {
@@ -414,6 +410,10 @@ export class OfficeScene {
     this.updateEffects(dt);
     this.updateCamera(dt);
 
+    if (!preview && time - this.lastShadowUpdateAt >= SHADOW_UPDATE_INTERVAL) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    if (this.renderer.shadowMap.needsUpdate) this.lastShadowUpdateAt = time;
     this.renderer.render(this.scene, this.camera);
     this.labelRenderer.render(this.scene, this.camera);
   };
@@ -427,14 +427,22 @@ export class OfficeScene {
   }
 
   private showFloor(floor: FloorId): void {
-    const key = String(floor);
-    let office = this.offices.get(key);
-    if (office && office === this.currentOffice) return;
-    if (!office) {
-      office = buildOffice(this.materials, floor);
-      this.offices.set(key, office);
+    const cached = this.offices.get(floor);
+    if (cached && cached === this.currentOffice) return;
+    const office = cached ?? buildOffice(this.materials, floor);
+    const shadow = office.shadowLight.shadow;
+    if (this.currentOffice) {
+      if (this.cardTable) this.closeCardTable();
+      this.closeFirstPersonGame();
+      const previousShadow = this.currentOffice.shadowLight.shadow;
+      // All floors use the same target size. Redraw it before lighting the new floor.
+      shadow.map = previousShadow.map;
+      previousShadow.map = null;
+      this.currentOffice.group.removeFromParent();
     }
-    this.currentOffice?.group.removeFromParent();
+    shadow.mapSize.setScalar(SHADOW_MAP_SIZE);
+    shadow.camera.updateProjectionMatrix();
+    this.renderer.shadowMap.needsUpdate = true;
     this.currentOffice = office;
     this.clearFloorEffects();
 
@@ -444,10 +452,20 @@ export class OfficeScene {
     this.signs = office.placards;
     this.scene.add(office.group);
     office.group.updateMatrixWorld(true);
+    // Map insertion order keeps the active floor and the last floor we used.
+    this.offices.delete(floor);
+    this.offices.set(floor, office);
+    if (this.offices.size > MAX_CACHED_FLOORS) {
+      const oldest = this.offices.entries().next().value;
+      if (oldest) {
+        const [oldFloor, evicted] = oldest;
+        this.offices.delete(oldFloor);
+        evicted.dispose();
+      }
+    }
     this.lastPromptAt = 0;
     this.lastInteractAt = 0;
     useGame.getState().setPrompt(null);
-
   }
 
   private syncPlayers(): void {
@@ -456,21 +474,35 @@ export class OfficeScene {
     const inGame = state.screen === "game";
 
     if (!inGame || !view) {
+      this.syncedPlayers = null;
       if (this.local || this.remotes.size > 0) this.clearPlayers();
       this.showFloor(GROUND_FLOOR);
       return;
     }
+    if (this.syncedPlayers === view && !this.playersUseServerClock) return;
+    this.syncedPlayers = view;
 
     const selfId = state.selfId ?? net.selfId;
     const self = view.players.find((player) => player.id === selfId);
     const serverTime = net.serverNow();
     const dance = view.danceOff;
-    const dancers = new Set(dance?.phase === "dancing" && serverTime < dance.endsAt
+    const isDancing = dance?.phase === "dancing" && serverTime < dance.endsAt;
+    const dancers = new Set(isDancing
       ? dance.participants.filter((participant) => !participant.forfeited).map((participant) => participant.id)
       : []);
     const crownId = dance?.crown && dance.crown.expiresAt > serverTime ? dance.crown.playerId : null;
+    this.playersUseServerClock = isDancing || crownId !== null;
     const floorChanged = self && self.floor !== this.floor;
-    if (self) this.showFloor(self.floor);
+    if (floorChanged) {
+      try {
+        this.showFloor(self.floor);
+      } catch (error) {
+        console.error("[office3d] failed to load floor", self.floor, error);
+        this.running = false;
+        useGame.setState({ bootPhase: "error", gameReady: false });
+        return;
+      }
+    }
     const seen = new Set<string>();
 
     for (const player of view.players) {
@@ -880,7 +912,25 @@ export class OfficeScene {
       return;
     }
 
+    this.loadNearbyRcPit();
     state.setPrompt(this.interactionChoice());
+  }
+
+  private loadNearbyRcPit(): void {
+    const mount = this.currentOffice?.rcPitMount;
+    const station = SOLO_GAMES["rc-race"];
+    if (!mount || this.requestedRcPits.has(mount) ||
+      distance(this.localX, this.localZ, station.x, station.z) > RC_PIT_LOAD_DISTANCE) return;
+    this.requestedRcPits.add(mount);
+    void loadRcCar().then(() => {
+      if (this.offices.get(station.floor)?.rcPitMount === mount) this.showRcPitCar(mount);
+    }).catch((error: unknown) => console.warn("[office3d] RC pit model unavailable", error));
+  }
+
+  private showRcPitCar(mount: THREE.Group): void {
+    if (mount.children.length) return;
+    mount.add(buildRcCar(RC_PLAYER_PAINT).root);
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   /**
@@ -1046,13 +1096,15 @@ export class OfficeScene {
     if (stationId === BASKETBALL.id || isSoloGame(stationId)) {
       this.keys.clear();
       this.dragging = false;
-      if (stationId === BASKETBALL.id) {
+      if (stationId === "rc-race") {
+        void this.openRcRace();
+        return;
+      } else if (stationId === BASKETBALL.id) {
         this.basketball = new BasketballGame(this.scene, (basketballRound) => useGame.setState({ basketballRound }));
       } else if (stationId === "desk-golf") {
         this.golf = new GolfGame(this.scene, (golfRound) => useGame.setState({ golfRound }));
       } else {
-        this.stationActivity = new StationActivity(this.scene, stationId, STATION_ACTIVITIES[stationId],
-          (stationRound) => useGame.setState({ stationRound }));
+        this.beginStationActivity(stationId, STATION_ACTIVITIES[stationId]);
       }
       this.labelRenderer.domElement.style.visibility = "hidden";
       this.renderer.domElement.style.cursor = this.stationActivity?.capturesPointer ? "crosshair" : "default";
@@ -1104,8 +1156,39 @@ export class OfficeScene {
     }
   }
 
+  private beginStationActivity(stationId: StationGameId, build: BuildActivity): void {
+    this.stationActivity = new StationActivity(this.scene, stationId, build,
+      (stationRound) => useGame.setState({ stationRound }));
+  }
+
+  private async openRcRace(): Promise<void> {
+    const request = Symbol();
+    this.rcRaceLoad = request;
+    useGame.setState({ stationRound: { progress: "", score: "", hint: "", feedback: "Loading RC race…", busy: true } });
+    useGame.getState().setWorldPanel("rc-race");
+
+    try {
+      const [{ rcRace }] = await Promise.all([import("./activities/RcRace"), loadRcCar()]);
+      if (this.rcRaceLoad !== request) return;
+      const mount = this.currentOffice?.rcPitMount;
+      if (mount) this.showRcPitCar(mount);
+      this.beginStationActivity("rc-race", rcRace);
+      this.labelRenderer.domElement.style.visibility = "hidden";
+      this.renderer.domElement.style.cursor = "default";
+    } catch (error) {
+      if (this.rcRaceLoad !== request) return;
+      console.warn("[office3d] RC race unavailable", error);
+      const state = useGame.getState();
+      state.setWorldPanel(null);
+      state.addToast("The RC race couldn’t load. Try the pit again.", "warn");
+    } finally {
+      if (this.rcRaceLoad === request) this.rcRaceLoad = null;
+    }
+  }
+
   private closeFirstPersonGame(): void {
-    if (!this.basketball && !this.golf && !this.stationActivity) return;
+    if (!this.basketball && !this.golf && !this.stationActivity && !this.rcRaceLoad) return;
+    this.rcRaceLoad = null;
     this.basketball?.dispose();
     this.golf?.dispose();
     this.stationActivity?.dispose();
@@ -1500,6 +1583,7 @@ export class OfficeScene {
     canvas.addEventListener("pointercancel", this.onPointerUp);
     canvas.addEventListener("click", this.onCanvasClick);
     canvas.addEventListener("wheel", this.onWheel, { passive: false });
+    canvas.addEventListener("webglcontextrestored", this.refreshShadows);
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(this.container);
@@ -1522,6 +1606,7 @@ export class OfficeScene {
     canvas.removeEventListener("pointercancel", this.onPointerUp);
     canvas.removeEventListener("click", this.onCanvasClick);
     canvas.removeEventListener("wheel", this.onWheel);
+    canvas.removeEventListener("webglcontextrestored", this.refreshShadows);
     window.removeEventListener("resize", this.resize);
   }
 
@@ -1760,10 +1845,20 @@ export class OfficeScene {
     );
   };
 
+  private refreshShadows = (): void => {
+    this.renderer.shadowMap.needsUpdate = true;
+  };
+
   private resize = (): void => {
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
-    this.renderer.setSize(width, height);
+    const pixelRatio = Math.min(
+      window.devicePixelRatio || 1,
+      MAX_PIXEL_RATIO,
+      Math.sqrt(MAX_DRAWING_BUFFER_PIXELS / (width * height)),
+    );
+    this.renderer.setDrawingBufferSize(width, height, pixelRatio);
+    this.lastFrameAt = -Infinity;
     this.labelRenderer.setSize(width, height);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();

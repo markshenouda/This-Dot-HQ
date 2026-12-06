@@ -3,7 +3,7 @@ import type { PropDef } from "@shared/world";
 import type { OfficeMaterials } from "./officeAssets";
 
 /** A separate palette keeps the club lighting out of the working office. */
-export function discoMaterials(source: OfficeMaterials): OfficeMaterials {
+export function discoMaterials(source: OfficeMaterials, owned: THREE.Material[]): OfficeMaterials {
   const themed = { ...source };
   const colors = {
     carpetFloor: "#181726", woodFloor: "#181726", wall: "#282238", wallWarm: "#403354",
@@ -17,8 +17,7 @@ export function discoMaterials(source: OfficeMaterials): OfficeMaterials {
     material.map = null;
     if (name === "carpetFloor" || name === "woodFloor") { material.roughness = 0.5; material.metalness = 0.22; }
     themed[name] = material;
-    // The scene's shared disposer also owns unused palette variants.
-    source.allMaterials.push(material);
+    owned.push(material);
   }
   return themed;
 }
@@ -28,6 +27,7 @@ const PALETTE = ["#e84da6", "#45bdda", "#9869db", "#e4a15e", "#59c5b4", "#667ed9
 /** All furniture footprints come from the shared floor; everything else is overhead or flush. */
 export class DiscoScene {
   readonly group = new THREE.Group();
+  readonly shadowLight: THREE.DirectionalLight;
   private readonly ball = new THREE.Group();
   private readonly reflections = new THREE.Group();
   private facets: THREE.InstancedMesh | null = null;
@@ -46,7 +46,7 @@ export class DiscoScene {
     this.motion.addEventListener("change", this.onMotion);
     this.buildDanceFloor();
     this.buildMirrorball();
-    this.buildLights();
+    this.shadowLight = this.buildLights();
     this.buildSigns();
     for (const prop of props) {
       if (prop.id === "disco-dj-booth") this.buildBooth(prop);
@@ -141,10 +141,10 @@ export class DiscoScene {
     }
   }
 
-  private buildLights(): void {
+  private buildLights(): THREE.DirectionalLight {
     const key = new THREE.DirectionalLight("#e6e4ff", 1.45);
     key.position.set(-5, 9, 5); key.target.position.set(0, 0, -1);
-    key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+    key.castShadow = true;
     Object.assign(key.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 0.5, far: 40 });
     key.shadow.bias = -0.00035; key.shadow.normalBias = 0.025;
     this.group.add(key, key.target);
@@ -169,6 +169,7 @@ export class DiscoScene {
     this.box(21.6, 0.035, 0.025, trimPink, 0, 2.45, -8.88);
     this.box(0.025, 0.035, 16.4, trimBlue, -10.88, 2.45, -0.5);
     this.box(0.025, 0.035, 12.9, trimPink, 10.88, 2.45, -2.2);
+    return key;
   }
 
   private label(lines: readonly [string, string, number][]): THREE.MeshBasicMaterial {
@@ -252,6 +253,6 @@ export class DiscoScene {
     this.motion.removeEventListener("change", this.onMotion);
     this.facets?.dispose();
     this.facets = null;
-    // OfficeScene traverses the containing office and disposes geometry/materials/textures.
+    // The floor disposer releases the remaining geometry, materials, and textures.
   }
 }

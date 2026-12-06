@@ -6,7 +6,7 @@ import type {
   ToastTone,
 } from "@shared/protocol";
 import type { FloorId } from "@shared/constants";
-import type { KitchenStation } from "@shared/food";
+import { isKitchenStation, type KitchenStation } from "@shared/food";
 import { BASKETBALL } from "@shared/basketball";
 import { isSoloGame, SOLO_GAMES, type SoloGameId } from "@shared/soloGames";
 import { bus } from "./game/bus";
@@ -77,6 +77,7 @@ interface GameState {
   computerViewReady: boolean;
   touchMode: boolean;
   powerOn: () => void;
+  powerOff: () => void;
   join: (options: JoinOptions) => Promise<void>;
   resume: () => Promise<void>;
   leave: () => Promise<void>;
@@ -130,13 +131,17 @@ const initialPaperPlanes = {
   paperPlaneNotice: "",
 };
 
+const poweredOff = {
+  gameReady: false,
+  bootPhase: "off" as const,
+  bootProgress: { completed: 0, total: 0, label: "Starting the office system…" },
+};
+
 export const useGame = create<GameState>((set, get) => ({
   screen: "lobby",
   connecting: false,
   error: null,
-  gameReady: false,
-  bootPhase: "off",
-  bootProgress: { completed: 0, total: 0, label: "Starting the office system…" },
+  ...poweredOff,
   bootAttempt: 0,
 
   selfId: null,
@@ -163,11 +168,13 @@ export const useGame = create<GameState>((set, get) => ({
     if (get().bootPhase === "loading" || get().bootPhase === "ready") return;
     set((state) => ({
       bootPhase: "loading",
-      bootProgress: { completed: 0, total: 0, label: "Starting the office system…" },
+      bootProgress: poweredOff.bootProgress,
       bootAttempt: state.bootAttempt + 1,
       gameReady: false,
     }));
   },
+
+  powerOff: () => set(poweredOff),
 
   resume: async () => {
     if (get().connecting || get().screen === "game") return;
@@ -215,6 +222,7 @@ export const useGame = create<GameState>((set, get) => ({
     set({
       screen: "lobby",
       connecting: false,
+      ...poweredOff,
 
       selfId: null,
       view: null,
@@ -255,6 +263,7 @@ export const useGame = create<GameState>((set, get) => ({
     paperPlaneMode: active,
     paperPlaneNotice: "",
     prompt: null,
+    ...(active && net.latest && { view: net.latest }),
   }),
 
   toggleEmoteWheel: (open) =>
@@ -271,7 +280,8 @@ export const useGame = create<GameState>((set, get) => ({
     if (wasComputer !== isComputer)
       net.computer({ action: isComputer ? "open" : "close" });
     net.activity(panel);
-    set({ worldPanel: panel, computerViewReady: false, prompt: null });
+    set({ worldPanel: panel, computerViewReady: false, prompt: null,
+      ...(isKitchenStation(panel) && net.latest && { view: net.latest }) });
   },
   takeElevator: (floor) => {
     if (!get().elevatorOpen) return;
@@ -364,6 +374,10 @@ function scheduleSnapshot(view: OfficeView) {
 }
 
 bus.on("snapshot", scheduleSnapshot);
+bus.on("motion", (view) => {
+  const { paperPlaneMode, worldPanel } = useGame.getState();
+  if (pendingSnapshot || paperPlaneMode || isKitchenStation(worldPanel)) scheduleSnapshot(view);
+});
 bus.on("cards:state", (cards) => useGame.setState({ cards }));
 
 bus.on("welcome", (payload) => {
@@ -383,6 +397,7 @@ bus.on("left", ({ code }) => {
   if (useGame.getState().screen !== "game") return;
   useGame.setState({
     screen: "lobby",
+    ...poweredOff,
     view: null,
     cards: null,
     selfId: null,

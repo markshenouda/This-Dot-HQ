@@ -4,7 +4,9 @@ import type {
   EmployeeActivationProfile,
   JoinOptions,
   MovePayload,
+  OfficeDelta,
   OfficeView,
+  PlayerView,
 } from "@shared/protocol";
 import type { EmoteId } from "@shared/constants";
 import type { FoodPayload } from "@shared/food";
@@ -25,6 +27,7 @@ class NetClient {
   private lastInputAt = 0;
   private currentActivity: string | null = null;
   private clockOffset = 0;
+  private players = new Map<string, PlayerView>();
   selfId = "";
   latest: OfficeView | null = null;
 
@@ -83,6 +86,7 @@ class NetClient {
       const url = new URL("/api/play", window.location.href);
       // Cookies are shared by tabs; a reconnect must keep this tab's identity.
       url.searchParams.set("selfId", this.selfId);
+      url.searchParams.set("updates", "delta");
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       const socket = new WebSocket(url);
       this.socket = socket;
@@ -108,9 +112,10 @@ class NetClient {
         if (generation !== this.generation) return;
         const { type, payload } = JSON.parse(event.data);
         if (type === "snapshot") {
-          if (Number.isFinite(payload.serverTime)) this.clockOffset = payload.serverTime - Date.now();
+          this.updateClock(payload.serverTime);
           hasSnapshot = true;
           this.latest = payload;
+          this.players = new Map((payload as OfficeView).players.map((player) => [player.id, player]));
           bus.emit("snapshot", payload);
           if (!settled) {
             settled = true;
@@ -124,6 +129,10 @@ class NetClient {
             this.activity(this.currentActivity);
             resolve();
           }
+        } else if (type === "office:delta") {
+          if (hasSnapshot) this.applyDelta(payload);
+        } else if (type === "pong") {
+          this.updateClock(payload.serverTime);
         } else if (type === "welcome") {
           this.selfId = payload.selfId;
           bus.emit("welcome", payload);
@@ -171,6 +180,26 @@ class NetClient {
       };
     });
   }
+  private updateClock(serverTime: number): void {
+    if (Number.isFinite(serverTime)) this.clockOffset = serverTime - Date.now();
+  }
+  private applyDelta(delta: OfficeDelta): void {
+    if (!this.latest) return;
+    this.updateClock(delta.serverTime);
+    let players = this.latest.players;
+    if (delta.players || delta.removed || delta.motion) {
+      for (const id of delta.removed ?? []) this.players.delete(id);
+      for (const player of delta.players ?? []) this.players.set(player.id, player);
+      for (const motion of delta.motion ?? []) {
+        const player = this.players.get(motion.id);
+        if (player) this.players.set(player.id, { ...player, ...motion });
+      }
+      players = [...this.players.values()];
+    }
+    this.latest = { ...this.latest, ...delta.world, players, serverTime: delta.serverTime };
+    bus.emit(delta.players || delta.removed || delta.world ? "snapshot" : "motion", this.latest);
+  }
+
   private reconnect(generation: number) {
     if (generation !== this.generation || this.intentionalLeave) return;
     if (Date.now() - this.reconnectSince >= 20_000) {
@@ -247,6 +276,7 @@ class NetClient {
     this.socket?.close(1000, "Left event");
     this.socket = null;
     this.latest = null;
+    this.players.clear();
     this.selfId = "";
     this.reconnectSince = 0;
     this.currentActivity = null;

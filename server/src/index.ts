@@ -1,7 +1,9 @@
 import { EventEngine } from "./EventEngine";
 import { EMPLOYEES } from "./employees";
 import { createNewcomer } from "./newcomers";
+import { OfficeUpdates } from "./OfficeUpdates";
 import { readAppearance } from "../../shared/avatar";
+import type { FloorId } from "../../shared/constants";
 import type { EmployeeActivationProfile, JoinOptions } from "../../shared/protocol";
 
 interface Env {
@@ -34,6 +36,8 @@ interface Attachment {
   employeeId: string;
   windowAt: number;
   messages: number;
+  lastSeenAt?: number;
+  deltas?: boolean;
 }
 
 function normalizeActivationCode(value: string): string {
@@ -103,6 +107,7 @@ export default {
 
 export class EventServer implements DurableObject {
   private engine: EventEngine;
+  private readonly officeUpdates = new OfficeUpdates();
   private adminSessions = new Map<string, number>();
   private activations = new Map<string, ActivationSession>();
   private employeeSessions = new Map<string, EmployeeSession>();
@@ -122,10 +127,12 @@ export class EventServer implements DurableObject {
         : 100;
     this.engine = new EventEngine(capacity, {
       send: (id, type, payload) => {
-        for (const socket of this.sockets(id)) this.send(socket, type, payload);
+        const message = JSON.stringify({ type, payload });
+        for (const socket of this.sockets(id)) this.send(socket, message);
       },
       broadcast: (type, payload) => {
-        for (const socket of this.sockets()) this.send(socket, type, payload);
+        const message = JSON.stringify({ type, payload });
+        for (const socket of this.sockets()) this.send(socket, message);
       },
     });
     this.ctx.blockConcurrencyWhile(async () => {
@@ -149,23 +156,27 @@ export class EventServer implements DurableObject {
         this.newcomers = saved.newcomers ?? new Map();
       }
       // Sessions created before employee activation was introduced cannot resume.
+      const active = new Map<string, number>();
       for (const socket of this.sockets()) {
         const attachment = socket.deserializeAttachment() as Attachment;
         attachment.employeeId = this.canonicalEmployeeId(attachment.employeeId);
         socket.serializeAttachment(attachment);
-        if (!this.validEmployeeSocket(attachment)) {
+        if (this.validEmployeeSocket(attachment)) {
+          active.set(attachment.id, attachment.lastSeenAt ?? attachment.windowAt);
+        } else {
           this.engine.disconnect(attachment.id, true);
           socket.close(4008, "Enter your access code to join");
         }
       }
-      this.engine.reconcileConnections(
-        new Set(
-          this.sockets().map(
-            (s) => (s.deserializeAttachment() as Attachment).id,
-          ),
-        ),
-      );
+      this.engine.reconcileConnections(active);
       this.engine.tick();
+      const snapshot = this.engine.view();
+      this.officeUpdates.collect(snapshot);
+      if (active.size) {
+        // Sockets can outlive this instance. Rebuild their baseline after waking.
+        const message = JSON.stringify({ type: "snapshot", payload: snapshot });
+        for (const socket of this.sockets()) this.send(socket, message);
+      }
       // Persist legacy identity/name migration and discard expired sessions.
       await this.checkpoint();
     });
@@ -175,9 +186,9 @@ export class EventServer implements DurableObject {
       .getWebSockets(id)
       .filter((s) => s.readyState === WebSocket.OPEN);
   }
-  private send(socket: WebSocket, type: string, payload: unknown) {
+  private send(socket: WebSocket, message: string) {
     try {
-      socket.send(JSON.stringify({ type, payload }));
+      socket.send(message);
     } catch {
       /* Close handler updates presence. */
     }
@@ -259,14 +270,44 @@ export class EventServer implements DurableObject {
     });
     await this.scheduleAlarm();
   }
-  private changed(immediate = false) {
+  private scheduleFlush() {
     if (this.flushTimer === undefined)
       this.flushTimer = setTimeout(() => {
         this.flushTimer = undefined;
-        const snapshot = this.engine.view();
-        for (const socket of this.sockets())
-          this.send(socket, "snapshot", snapshot);
+        this.flushOfficeUpdates();
       }, 66);
+  }
+  private flushOfficeUpdates() {
+    const sockets = this.sockets();
+    if (!sockets.length) return;
+    const snapshot = this.engine.view();
+    const { delta, motionByFloor } = this.officeUpdates.collect(snapshot);
+    const shared = delta.players || delta.removed || delta.world;
+    if (!shared && !motionByFloor.size) return;
+
+    let legacy: string | undefined;
+    const messages = new Map<FloorId | undefined, string>();
+    for (const socket of sockets) {
+      const { id, deltas } = socket.deserializeAttachment() as Attachment;
+      const floor = this.engine.state.players.get(id)?.floor;
+      if (floor === undefined) continue;
+      if (!deltas) {
+        legacy ??= JSON.stringify({ type: "snapshot", payload: snapshot });
+        this.send(socket, legacy);
+        continue;
+      }
+      const motion = motionByFloor.get(floor);
+      if (!shared && !motion) continue;
+      const key = motion ? floor : undefined;
+      let message = messages.get(key);
+      if (message === undefined) {
+        message = JSON.stringify({ type: "office:delta", payload: { ...delta, motion } });
+        messages.set(key, message);
+      }
+      this.send(socket, message);
+    }
+  }
+  private scheduleCheckpoint(immediate = false) {
     if (immediate) this.ctx.waitUntil(this.checkpoint());
     else if (this.saveTimer === undefined)
       this.saveTimer = setTimeout(() => {
@@ -274,10 +315,15 @@ export class EventServer implements DurableObject {
         this.ctx.waitUntil(this.checkpoint());
       }, 1000);
   }
+  private changed(immediate = false) {
+    this.scheduleFlush();
+    this.scheduleCheckpoint(immediate);
+  }
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
     this.engine.tick();
+    this.scheduleFlush();
     try {
       if (pathname === "/api/activate" && request.method === "POST") {
         const key = `activate:${request.headers.get("CF-Connecting-IP") ?? "local"}`;
@@ -437,11 +483,14 @@ export class EventServer implements DurableObject {
         const { id, employeeId } = session;
         const [client, server] = Object.values(new WebSocketPair());
         const oldSockets = this.sockets(id);
+        const now = Date.now();
         server.serializeAttachment({
           id,
           employeeId,
-          windowAt: Date.now(),
+          windowAt: now,
           messages: 0,
+          lastSeenAt: now,
+          deltas: url.searchParams.get("updates") === "delta",
         } satisfies Attachment);
         this.ctx.acceptWebSocket(server, [id]);
         for (const old of oldSockets) old.close(4009, "Opened in another tab");
@@ -484,7 +533,6 @@ export class EventServer implements DurableObject {
       socket.close(4008, "Too many messages");
       return;
     }
-    socket.serializeAttachment(attachment);
     let packet: { type: string; payload: unknown };
     try {
       packet = JSON.parse(message);
@@ -493,6 +541,8 @@ export class EventServer implements DurableObject {
       return;
     }
     if (!packet || typeof packet.type !== "string") return;
+    attachment.lastSeenAt = now;
+    socket.serializeAttachment(attachment);
     if (packet.type === "leave") {
       this.engine.disconnect(attachment.id, true);
       socket.close(1000, "Left event");
@@ -500,13 +550,14 @@ export class EventServer implements DurableObject {
       await this.checkpoint();
       return;
     }
+    if (packet.type === "ping" || packet.type === "activity") {
+      this.engine.handle(attachment.id, packet.type, packet.payload);
+      if (packet.type === "activity") this.scheduleCheckpoint();
+      return;
+    }
     this.engine.tick();
     this.engine.handle(attachment.id, packet.type, packet.payload);
-    this.changed(
-      packet.type !== "move" &&
-        packet.type !== "ping" &&
-        packet.type !== "activity",
-    );
+    this.changed(packet.type !== "move");
   }
   async webSocketClose(socket: WebSocket, code: number, reason: string) {
     try {

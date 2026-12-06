@@ -681,7 +681,8 @@ kbd {
 
 .scene-layer canvas {
   display: block;
-  filter: saturate(1.03) contrast(1.025);
+  width: 100%;
+  height: 100%;
 }
 
 .scene-vignette {

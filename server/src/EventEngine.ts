@@ -230,10 +230,15 @@ export class EventEngine {
     if (leave) this.removePlayer(id);
     else this.cards.publish();
   }
-  reconcileConnections(ids: Set<string>) {
+  reconcileConnections(active: ReadonlyMap<string, number>) {
     for (const [id, player] of this.state.players) {
-      if (ids.has(id)) player.connected = true;
-      else if (player.connected) this.disconnect(id);
+      const lastSeenAt = active.get(id);
+      if (lastSeenAt !== undefined) {
+        const presence = this.presence.get(id)!;
+        player.connected = true;
+        presence.lastSeenAt = Math.max(presence.lastSeenAt, lastSeenAt);
+        presence.disconnectAt = 0;
+      } else if (player.connected) this.disconnect(id);
     }
   }
   private removePlayer(id: string) {
@@ -262,7 +267,7 @@ export class EventEngine {
     presence.lastSeenAt = Date.now();
     const client = this.client(id);
     if (type === "ping") {
-      client.send("pong", {});
+      client.send("pong", { serverTime: presence.lastSeenAt });
       return;
     }
     if (type === "activity") {

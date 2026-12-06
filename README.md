@@ -40,11 +40,14 @@ capitalization and surrounding whitespace. The server validates the code before
 returning that employee's prepared avatar. Newcomers use the shared code `dot18`
 to receive a random starting avatar and enter their first name. Each newcomer
 gets a separate participant identity. The input displays codes in bold uppercase
-without changing case-insensitive validation. After access is accepted, the client loads the office
-textures, 3D model, artwork and activity interfaces, prepares all office floors,
-and opens avatar customization. Loading failures offer **Retry**. There are
+without changing case-insensitive validation. After access is accepted, the client loads the shared office
+textures and portraits, prepares reception, and opens avatar customization. Other floors and their
+floor textures are prepared when you visit. The client keeps the current floor and the most recently
+visited other floor in memory. The RC car downloads when you approach the pit, card artwork loads
+when you reach the table, and solo game interfaces load when you open an activity.
+Loading failures offer **Retry**. There are
 currently no audio assets. Refreshing an active session resumes the participant
-and prepares the office automatically.
+and prepares their current floor automatically.
 Employee records live only in `server/src/employees.ts`; the client receives only
 the matching employee's first name and avatar. The roster uses first names only;
 full birthdays and reference photos are not shipped with the game. Join and

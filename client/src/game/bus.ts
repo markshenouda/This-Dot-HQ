@@ -15,6 +15,7 @@ import type { GroupPhoto } from "@shared/photoBooth";
 export interface GameBusEvents {
   welcome: WelcomePayload;
   snapshot: OfficeView;
+  motion: OfficeView;
   "cards:state": CardGamesView;
   "photo-booth:photo": GroupPhoto;
   "cards:control": string;

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { loadCardArtwork } from "./cardArtwork";
 import {
   CARD_BACK_URL, CARD_BY_ID, CARD_CATALOG, CARD_FAMILIES, FAMILY_LABELS, getFamilyCard,
   type CardFamily, type CardId,
@@ -337,17 +338,18 @@ export class CardTable3D {
     const cached = this.art.get(cardId); if (cached) return cached;
     const material = new THREE.MeshBasicMaterial({ color: C.cream, toneMapped: false, side: THREE.DoubleSide });
     this.art.set(cardId, material);
-    const image = new Image();
-    image.onload = () => {
-      if (this.disposed) return;
-      const canvas = document.createElement("canvas"); canvas.width = 512; canvas.height = 768;
-      const context = canvas.getContext("2d"); if (!context) return;
-      context.drawImage(image, 0, 0, 512, 768);
-      const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 8;
-      this.artTextures.add(texture); material.map = texture; material.color.set("#ffffff"); material.needsUpdate = true;
-    };
     const path = cardId === "back" ? CARD_BACK_URL : CARD_BY_ID[cardId].image;
-    image.src = `${import.meta.env.BASE_URL}${path.replace(/^\//, "")}`;
+    loadCardArtwork(path, (texture) => {
+      if (this.disposed) {
+        texture.dispose();
+        return;
+      }
+      texture.anisotropy = 8;
+      this.artTextures.add(texture);
+      material.map = texture;
+      material.color.set("#ffffff");
+      material.needsUpdate = true;
+    });
     return material;
   }
   private card(cardId: CardId | "back", x: number, z: number, w: number, actionId?: string, run?: () => void, angle = 0, y = 0.045): THREE.Group {
