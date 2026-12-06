@@ -60,6 +60,10 @@ interface GameState {
   cardTableControls: CardTableControl[];
   toasts: ToastItem[];
   prompt: Prompt | null;
+  paperPlaneMode: boolean;
+  paperPlaneReadyAt: number;
+  paperPlaneHitAt: number;
+  paperPlaneNotice: string;
   emoteWheel: boolean;
   rosterOpen: boolean;
   elevatorOpen: boolean;
@@ -78,6 +82,7 @@ interface GameState {
   interact: () => void;
   standUp: () => void;
   setPrompt: (prompt: Prompt | null) => void;
+  setPaperPlaneMode: (active: boolean) => void;
   toggleEmoteWheel: (open?: boolean) => void;
   toggleRoster: (open?: boolean) => void;
   setElevatorOpen: (open: boolean) => void;
@@ -116,6 +121,13 @@ const initialTouch =
   (window.matchMedia?.("(pointer: coarse)").matches ||
     navigator.maxTouchPoints > 0);
 
+const initialPaperPlanes = {
+  paperPlaneMode: false,
+  paperPlaneReadyAt: 0,
+  paperPlaneHitAt: 0,
+  paperPlaneNotice: "",
+};
+
 export const useGame = create<GameState>((set, get) => ({
   screen: "lobby",
   connecting: false,
@@ -132,6 +144,7 @@ export const useGame = create<GameState>((set, get) => ({
   cardTableControls: [],
   toasts: [],
   prompt: null,
+  ...initialPaperPlanes,
   emoteWheel: false,
 
   rosterOpen: false,
@@ -160,7 +173,7 @@ export const useGame = create<GameState>((set, get) => ({
     try {
       if (await net.resume()) {
         get().powerOn();
-        set({ screen: "game", selfId: net.selfId, error: null });
+        set({ screen: "game", selfId: net.selfId, error: null, ...initialPaperPlanes });
       }
     } catch {
       /* A fresh join remains available when a saved session expired. */
@@ -172,7 +185,7 @@ export const useGame = create<GameState>((set, get) => ({
   join: async (options) => {
     if (get().connecting) return;
     resetSnapshotBuffer();
-    set({ connecting: true, error: null, cards: null });
+    set({ connecting: true, error: null, cards: null, ...initialPaperPlanes });
     try {
       await net.connect(options);
 
@@ -206,6 +219,7 @@ export const useGame = create<GameState>((set, get) => ({
       cards: null,
       toasts: [],
       prompt: null,
+      ...initialPaperPlanes,
       emoteWheel: false,
 
       rosterOpen: false,
@@ -234,6 +248,12 @@ export const useGame = create<GameState>((set, get) => ({
     }
     set({ prompt });
   },
+
+  setPaperPlaneMode: (active) => set({
+    paperPlaneMode: active,
+    paperPlaneNotice: "",
+    prompt: null,
+  }),
 
   toggleEmoteWheel: (open) =>
     set((state) => ({ emoteWheel: open ?? !state.emoteWheel })),
@@ -363,6 +383,7 @@ bus.on("left", ({ code }) => {
     selfId: null,
 
     prompt: null,
+    ...initialPaperPlanes,
     emoteWheel: false,
 
     rosterOpen: false,

@@ -8,6 +8,7 @@ import type {
 } from "@shared/protocol";
 import type { EmoteId } from "@shared/constants";
 import type { CardGamesView } from "@shared/cardGames";
+import type { PaperPlaneView, PaperPlaneImpact } from "@shared/paperPlanes";
 
 export interface GameBusEvents {
   welcome: WelcomePayload;
@@ -18,6 +19,9 @@ export interface GameBusEvents {
   emote: EmoteEventPayload;
   fx: FxPayload;
   correction: CorrectionPayload;
+  "plane:launched": PaperPlaneView;
+  "plane:impact": PaperPlaneImpact;
+  "plane:control": { action: "exit" } | { action: "throw"; targetId: string };
   left: { code?: number };
   ready: undefined;
   interact: undefined;

@@ -192,6 +192,16 @@ and **Space**. Results combine item accuracy and a speed bonus.
 
 ## Office and controls
 
+The **office camel and unicorn** start together near the Floor 3 elevator lobby.
+Walk up to either creature and press **E**, click **Hop on the office camel / unicorn**,
+or use the mobile action button. Ride with the usual movement controls and choose
+**Hop off** to park it. Each creature has one rider, so two coworkers can ride
+together. Everyone on that floor sees both creatures and their seated riders:
+the camel has a goofy pacing walk, and the unicorn has a springy trot, a golden
+horn and a pastel mane. Both can take the elevator with their rider. Hop off before
+using other activities, and put away any food before mounting. Each creature stays
+where it is parked and returns to its own Floor 3 spot when its rider disconnects.
+
 Four floors offer project desks, reception, QA, the Swag Store, conference
 space, a lounge and a basement server room. Use the elevator to travel.
 **Game menu → People** shows which floor everyone is on. **Q** opens the radial
@@ -208,6 +218,14 @@ backdrop and open center stay clear, so the office remains visible.
 | Interact | E / click prompt | Action button |
 | Emotes | Q | Game menu → Emotes |
 | Close a panel | Esc | Close button |
+
+There is a hidden **P** shortcut for paper airplanes while standing with empty
+hands. It keeps the normal office camera: click a coworker's avatar to throw
+toward them, or use **Choose coworker** in the paper-plane controls. Everyone on
+the floor sees the flight. A hit gives the coworker a quick flinch and an
+“Ouch!” reaction, a short cartoon boing/pop, and brief red feedback on their
+screen. Only the player who gets hit hears the sound. Planes collide with the
+office and coworkers during flight. Press **P** or **Esc** to put the plane away.
 
 The client predicts local movement and interpolates remote players. The server
 validates movement against shared collision geometry and a speed ceiling.

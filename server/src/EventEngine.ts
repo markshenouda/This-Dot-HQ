@@ -52,6 +52,8 @@ import { Kitchen } from "./Kitchen";
 import { createMaintenance, createPlayerMaintenance } from "../../shared/maintenance";
 import { Maintenance } from "./Maintenance";
 import { CardGames } from "./CardGames";
+import { CREATURE_IDS, CREATURES, createCreature, ridingCreature, type CreatureId } from "../../shared/creatures";
+import { PaperPlanes } from "./PaperPlanes";
 
 export interface Client {
   sessionId: string;
@@ -113,6 +115,12 @@ export class EventEngine {
     () => this.state.players,
     (id, view) => this.transport.send(id, "cards:state", view),
     (id, text) => this.toast(this.client(id), text, "warn"),
+  );
+  private paperPlanes = new PaperPlanes(
+    this.state,
+    (plane) => this.broadcast("plane:launched", plane),
+    (impact) => this.broadcast("plane:impact", impact),
+    (id, text) => this.toast(this.client(id), text),
   );
   private sessions = new Map<string, string>();
   private presence = new Map<string, Presence>();
@@ -198,6 +206,8 @@ export class EventEngine {
     player.connected = false;
     player.moving = false;
     player.drinking = false;
+    this.paperPlanes.release(id);
+    this.releaseCreature(id);
     this.maintenance.release(id);
     // Keep card seats and private games during the existing reconnect grace period.
     if (leave || player.floor !== CARD_TABLE.floor || !isCardTableSeat(player.seatId)) {
@@ -214,6 +224,8 @@ export class EventEngine {
     }
   }
   private removePlayer(id: string) {
+    this.paperPlanes.release(id, true);
+    this.releaseCreature(id);
     this.maintenance.release(id);
     this.kitchen.release(id);
     this.cards.remove(id);
@@ -240,7 +252,8 @@ export class EventEngine {
     }
     if (type === "activity") {
       const activity = payload?.activity;
-      presence.activity = isSoloGame(activity)
+      const riding = ridingCreature(this.state, id);
+      presence.activity = riding ? `Riding the ${riding}` : isSoloGame(activity)
         ? SOLO_GAMES[activity].title
         : activity === "basketball"
           ? "Basketball"
@@ -256,7 +269,16 @@ export class EventEngine {
     }
     if (type !== "move" || payload?.moving === true)
       presence.lastActiveAt = Date.now();
+    const riding = ridingCreature(this.state, id);
+    if (riding &&
+      ["food", "maintenance", "cards", "computer", "board:write"].includes(type)) {
+      this.toast(client, `Hop off the ${riding} before starting another activity.`);
+      return;
+    }
     switch (type) {
+      case "plane:throw":
+        this.paperPlanes.throw(id, payload);
+        break;
       case "move":
         this.handleMove(client, payload);
         break;
@@ -301,6 +323,7 @@ export class EventEngine {
         this.removePlayer(id);
     }
     this.cards.tick(now);
+    this.paperPlanes.tick(now);
     for (const [id, until] of this.waterUntil)
       if (now >= until) {
         const player = this.state.players.get(id);
@@ -313,6 +336,7 @@ export class EventEngine {
   }
   get nextDeadline(): number | null {
     const deadlines = [
+      this.paperPlanes.deadline ?? 0,
       ...this.kitchen.deadlines,
       ...this.maintenance.deadlines,
       ...this.cards.deadlines,
@@ -333,6 +357,9 @@ export class EventEngine {
       dots: this.state.dots,
       kitchen: this.state.kitchen,
       maintenance: this.state.maintenance,
+      camel: this.state.camel,
+      unicorn: this.state.unicorn,
+      paperPlanes: this.paperPlanes.view,
     };
   }
   stats(): EventStats {
@@ -372,6 +399,9 @@ export class EventEngine {
       dots: this.state.dots,
       kitchen: this.state.kitchen,
       maintenance: this.state.maintenance,
+      camel: this.state.camel,
+      unicorn: this.state.unicorn,
+      paperPlanes: this.paperPlanes.serialize(),
       sessions: this.sessions,
       cards: this.cards.serialize(),
       presence: this.presence,
@@ -420,6 +450,28 @@ export class EventEngine {
     this.lastWaterAt = saved.lastWaterAt;
     this.lastEmoteAt = saved.lastEmoteAt;
     this.lastBoardAt = saved.lastBoardAt;
+    const restoredRiders = new Set<string>();
+    for (const id of CREATURE_IDS) {
+      const creature = this.state[id] = saved[id] ?? createCreature(id);
+      const rider = this.state.players.get(creature.riderId);
+      const radius = CREATURES[id].radius;
+      if (!isFloorId(creature.floor) || !Number.isFinite(creature.x) || !Number.isFinite(creature.y) ||
+        !isDirection(creature.dir) || typeof creature.riderId !== "string" ||
+        !isWalkable(creature.x, creature.y, radius, creature.floor) ||
+        (creature.riderId && (restoredRiders.has(creature.riderId) || !rider?.connected || rider.seatId ||
+          rider.usingComputer || rider.drinking || rider.eatingUntil || rider.food ||
+          !isFloorId(rider.floor) || !isWalkable(rider.x, rider.y, radius, rider.floor)))) {
+        this.state[id] = createCreature(id);
+      } else if (rider) {
+        // Rider and mount remain one position after hibernation; one rider may own only one mount.
+        restoredRiders.add(creature.riderId);
+        creature.floor = rider.floor;
+        creature.x = rider.x;
+        creature.y = rider.y;
+        creature.dir = rider.dir;
+      }
+    }
+    this.paperPlanes.restore(saved.paperPlanes);
   }
   private handleMove(client: Client, payload: MovePayload) {
     const player = this.state.players.get(client.sessionId);
@@ -444,10 +496,25 @@ export class EventEngine {
     const dtSeconds = Math.max(0.01, (now - prev.at) / 1000);
     const moved = distance(prev.x, prev.y, payload.x, payload.y);
     const allowed = MAX_NET_SPEED * Math.min(dtSeconds, 0.5) + 0.75;
+    const riding = ridingCreature(this.state, client.sessionId);
+    const radius = riding ? CREATURES[riding].radius : PLAYER_RADIUS;
+    // Mounts are wider than a coworker; validate the full short movement segment
+    // so a delayed packet cannot jump it through a desk or partition.
+    const steps = riding ? Math.max(1, Math.ceil(moved / (radius * 0.6))) : 1;
+    let clearPath = true;
+    if (moved <= allowed) {
+      for (let step = 1; step <= steps; step++) {
+        const t = step / steps;
+        if (!isWalkable(prev.x + (payload.x - prev.x) * t, prev.y + (payload.y - prev.y) * t, radius, payload.floor)) {
+          clearPath = false;
+          break;
+        }
+      }
+    }
 
     if (
       moved > allowed ||
-      !isWalkable(payload.x, payload.y, PLAYER_RADIUS, payload.floor)
+      !clearPath
     ) {
       client.send("correction", {
         floor: payload.floor,
@@ -466,6 +533,7 @@ export class EventEngine {
     player.y = payload.y;
     player.dir = payload.dir;
     player.moving = payload.moving === true;
+    this.syncCreatureToRider(client.sessionId, player);
     this.lastMove.set(client.sessionId, {
       x: payload.x,
       y: payload.y,
@@ -484,6 +552,106 @@ export class EventEngine {
     this.broadcast("emote", { id: client.sessionId, emote: payload.emote });
   }
 
+  private syncCreatureToRider(riderId: string, player: PlayerState) {
+    const id = ridingCreature(this.state, riderId);
+    if (!id) return;
+    const creature = this.state[id];
+    creature.floor = player.floor;
+    creature.x = player.x;
+    creature.y = player.y;
+    creature.dir = player.dir;
+  }
+
+  private mountCreature(client: Client, player: PlayerState, id: CreatureId) {
+    const creature = this.state[id];
+    const config = CREATURES[id];
+    const riding = ridingCreature(this.state, client.sessionId);
+    if (riding === id) return;
+    if (riding) {
+      this.toast(client, `Hop off the ${riding} before hopping on the ${id}.`);
+      return;
+    }
+    if (creature.riderId) {
+      this.toast(client, `A coworker is riding the ${id}. Wait until they hop off.`);
+      return;
+    }
+    if (player.floor !== creature.floor || distance(player.x, player.y, creature.x, creature.y) > config.interactRadius) {
+      this.toast(client, `Walk closer to the ${id} to hop on.`);
+      return;
+    }
+    if (player.seatId || player.usingComputer || player.drinking || player.eatingUntil || player.food) {
+      this.toast(client, "Stand up and finish or put down your food before hopping on.");
+      return;
+    }
+    if (!isWalkable(creature.x, creature.y, config.radius, creature.floor)) return;
+    const approachSteps = Math.max(1, Math.ceil(distance(player.x, player.y, creature.x, creature.y) / 0.2));
+    for (let step = 1; step <= approachSteps; step++) {
+      const t = step / approachSteps;
+      if (!isWalkable(player.x + (creature.x - player.x) * t, player.y + (creature.y - player.y) * t, PLAYER_RADIUS, player.floor)) {
+        this.toast(client, `Walk around to the ${id}'s side to hop on.`);
+        return;
+      }
+    }
+    this.maintenance.release(client.sessionId);
+    creature.riderId = client.sessionId;
+    player.x = creature.x;
+    player.y = creature.y;
+    player.dir = creature.dir;
+    player.moving = false;
+    this.lastMove.set(client.sessionId, { x: player.x, y: player.y, at: Date.now() });
+    const presence = this.presence.get(client.sessionId);
+    if (presence) presence.activity = `Riding the ${id}`;
+    client.send("correction", { floor: player.floor, x: player.x, y: player.y });
+    this.toast(client, "All aboard! Ride with your usual movement controls. Hop off when you're ready.", "success");
+  }
+
+  private dismountCreature(client: Client, player: PlayerState, id: CreatureId) {
+    const creature = this.state[id];
+    if (creature.riderId !== client.sessionId) return;
+    const heading = creature.dir === "up" ? Math.PI : creature.dir === "left" ? -Math.PI / 2 : creature.dir === "right" ? Math.PI / 2 : 0;
+    let landing: { x: number; y: number } | undefined;
+    for (const offset of [1.05, 0.9, 1.3]) {
+      for (let step = 0; step < 16; step++) {
+        const angle = heading + Math.PI / 2 + step * Math.PI / 8;
+        const x = creature.x + Math.sin(angle) * offset;
+        const y = creature.y + Math.cos(angle) * offset;
+        // The landing and approach must both be clear; never hop through a wall.
+        const clearOfOtherMounts = CREATURE_IDS.every((otherId) => otherId === id ||
+          this.state[otherId].floor !== creature.floor ||
+          distance(x, y, this.state[otherId].x, this.state[otherId].y) >= CREATURES[otherId].radius + PLAYER_RADIUS);
+        if (clearOfOtherMounts && [0.25, 0.5, 0.75, 1].every((t) =>
+          isWalkable(creature.x + (x - creature.x) * t, creature.y + (y - creature.y) * t, PLAYER_RADIUS, creature.floor))) {
+          landing = { x, y };
+          break;
+        }
+      }
+      if (landing) break;
+    }
+    if (!landing) {
+      this.toast(client, "Ride into a little more open space to hop off safely.");
+      return;
+    }
+    creature.riderId = "";
+    player.x = landing.x;
+    player.y = landing.y;
+    player.moving = false;
+    this.lastMove.set(client.sessionId, { ...landing, at: Date.now() });
+    const presence = this.presence.get(client.sessionId);
+    if (presence) presence.activity = "Exploring";
+    client.send("correction", { floor: player.floor, ...landing });
+  }
+
+  /** Return only this rider's mount; the other creature stays with its owner. */
+  private releaseCreature(riderId: string) {
+    const id = ridingCreature(this.state, riderId);
+    if (!id) return;
+    this.state[id] = createCreature(id);
+    const player = this.state.players.get(riderId);
+    if (player) player.moving = false;
+    const presence = this.presence.get(riderId);
+    if (presence) presence.activity = "Exploring";
+  }
+
   private handleInteract(client: Client, payload: InteractPayload) {
     const player = this.state.players.get(client.sessionId);
     if (
@@ -493,6 +661,21 @@ export class EventEngine {
     )
       return;
     if (player.drinking || player.eatingUntil) return;
+    for (const id of CREATURE_IDS) {
+      if (payload.stationId === `${id}:mount`) {
+        this.mountCreature(client, player, id);
+        return;
+      }
+      if (payload.stationId === `${id}:dismount`) {
+        this.dismountCreature(client, player, id);
+        return;
+      }
+    }
+    const riding = ridingCreature(this.state, client.sessionId);
+    if (riding) {
+      this.toast(client, `Hop off the ${riding} before starting another activity.`);
+      return;
+    }
     if (payload.stationId === "card-table") {
       this.sitAtCardTable(client, player);
       return;
@@ -567,6 +750,7 @@ export class EventEngine {
     if (!approach) return;
     if (player.seatId) this.standUp(client.sessionId, player);
     this.chairApproaches.set(client.sessionId, approach);
+    if (player.floor !== CARD_TABLE.floor) this.paperPlanes.release(client.sessionId);
     player.floor = CARD_TABLE.floor;
     player.seatId = seat.id;
     player.x = seat.x;
@@ -656,14 +840,18 @@ export class EventEngine {
       this.toast(client, "Step closer to the elevator.", "warn");
       return;
     }
-    if (!isWalkable(ELEVATOR.landingX, ELEVATOR.z, PLAYER_RADIUS, payload.to))
+    const riding = ridingCreature(this.state, client.sessionId);
+    const radius = riding ? CREATURES[riding].radius : PLAYER_RADIUS;
+    if (!isWalkable(ELEVATOR.landingX, ELEVATOR.z, radius, payload.to))
       return;
 
+    this.paperPlanes.release(client.sessionId);
     player.floor = payload.to;
     player.x = ELEVATOR.landingX;
     player.y = ELEVATOR.z;
     player.dir = "left";
     player.moving = false;
+    this.syncCreatureToRider(client.sessionId, player);
     this.lastMove.set(client.sessionId, {
       x: player.x,
       y: player.y,

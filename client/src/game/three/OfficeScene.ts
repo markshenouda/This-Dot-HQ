@@ -16,6 +16,7 @@ import { isKitchenStation } from "@shared/food";
 import { isMaintenanceGame, rackById } from "@shared/maintenance";
 import { RepairMarker } from "./MaintenanceScene";
 import { unlockKitchenAudio } from "../kitchenAudio";
+import { PaperPlaneAudio } from "../paperPlaneAudio";
 import {
   GROUND_FLOOR,
   OFFICE_FLOOR_IDS,
@@ -36,6 +37,11 @@ import { canAlignMonitor, CRT_WIDTH, monitorWidthInPixels } from "../computerVie
 import { inputState } from "../input";
 import { net } from "../net";
 import { Avatar3D } from "./Avatar3D";
+import { Camel3D } from "./Camel3D";
+import { Unicorn3D } from "./Unicorn3D";
+import { CREATURE_IDS, CREATURES, ridingCreature, type CreatureId } from "@shared/creatures";
+import { PAPER_PLANE } from "@shared/paperPlanes";
+import { PaperPlanes3D } from "./PaperPlanes3D";
 import { BasketballGame } from "./BasketballGame";
 import { CardTable3D } from "./CardTable3D";
 import { GolfGame } from "./GolfGame";
@@ -163,6 +169,10 @@ export class OfficeScene {
   private readonly signNdc = new THREE.Vector3();
   private readonly playerNdc = new THREE.Vector3();
   private local: Avatar3D | null = null;
+  private readonly creatures = new Map<CreatureId, { model: Camel3D | Unicorn3D; label: CSS2DObject }>();
+  private localRiding: CreatureId | null = null;
+  private paperPlanes: PaperPlanes3D | null = null;
+  private readonly paperPlaneAudio = new PaperPlaneAudio();
   private basketball: BasketballGame | null = null;
   private cardTable: CardTable3D | null = null;
   private cardControlsSignature = "";
@@ -307,9 +317,14 @@ export class OfficeScene {
     this.repairMarker?.dispose(); this.repairMarker = null;
     this.elevatorCabin?.dispose();
     this.elevatorCabin = null;
+    this.paperPlanes?.destroy();
+    this.paperPlanes = null;
+    this.paperPlaneAudio.dispose();
 
     this.local?.destroy();
     this.local = null;
+    for (const { model } of this.creatures.values()) model.destroy();
+    this.creatures.clear();
     for (const entry of this.remotes.values()) entry.avatar.destroy();
     this.remotes.clear();
 
@@ -368,8 +383,11 @@ export class OfficeScene {
     this.repairMarker?.update(view, view?.players.find((player) => player.id === net.selfId), state.screen === "game" && !state.worldPanel && !state.elevatorOpen, time);
     const kitchen = net.latest?.kitchen;
     if (kitchen) this.currentOffice?.kitchen?.update(kitchen, dt, time, Math.hypot(this.localX - 8.3, this.localZ + 6.8) < 5, net.serverNow());
+    this.updateCreatures(dt, time);
     this.updateLocal(dt, time);
     this.updateRemotes(dt, time);
+    this.positionCreatures();
+    this.updatePaperPlanes(dt, time);
     this.updatePrompt(time);
     this.updateSigns(dt);
     this.updateDust(time);
@@ -476,6 +494,7 @@ export class OfficeScene {
       entry.avatar.setDrinking(player.drinking);
       entry.avatar.setUsingComputer(player.usingComputer);
       entry.avatar.setFood(player.food, player.eatingUntil);
+      entry.avatar.setRiding(Boolean(ridingCreature(view, player.id)));
     }
 
     for (const [id, entry] of this.remotes) {
@@ -494,6 +513,7 @@ export class OfficeScene {
     }
 
     const fresh = !this.local;
+    if (floorChanged && state.paperPlaneMode) state.setPaperPlaneMode(false);
     if (!this.local) {
       this.local = new Avatar3D({
         look: lookForPlayer(self.preset, self.appearance),
@@ -506,7 +526,8 @@ export class OfficeScene {
       this.cameraDistance = GAME_DISTANCE;
     }
     const eating = Boolean(self.eatingUntil);
-    const poseChanged = self.seatId !== this.localSeatId || self.drinking !== this.localDrinking || eating !== this.localEating;
+    const riding = ridingCreature(view, selfId);
+    const poseChanged = self.seatId !== this.localSeatId || self.drinking !== this.localDrinking || eating !== this.localEating || riding !== this.localRiding;
     if (fresh || floorChanged || poseChanged) {
       this.localX = this.lastSentX = self.x;
       this.localZ = this.lastSentZ = self.y;
@@ -529,6 +550,8 @@ export class OfficeScene {
     this.localSeatId = self.seatId;
     this.localDrinking = self.drinking;
     this.localEating = eating;
+    this.localRiding = riding;
+    this.local.setRiding(Boolean(riding));
     this.local.setUsingComputer(self.usingComputer);
     this.local.setFood(self.food, self.eatingUntil);
     if (isCardTableSeat(self.seatId) && (fresh || floorChanged || poseChanged)) {
@@ -547,6 +570,9 @@ export class OfficeScene {
     this.selectComputerScreen(undefined);
     this.localDrinking = false;
     this.localEating = false;
+    this.localRiding = null;
+    if (useGame.getState().paperPlaneMode) useGame.getState().setPaperPlaneMode(false);
+    for (const { model } of this.creatures.values()) model.root.visible = false;
     this.updateBoard([]);
     for (const entry of this.remotes.values()) entry.avatar.destroy();
     this.remotes.clear();
@@ -558,6 +584,124 @@ export class OfficeScene {
     if (this.localComputerScreen) this.localComputerScreen.mesh.material = this.materials.desktop;
     this.renderer.domElement.style.cursor = "";
     this.localComputerScreen = screen;
+  }
+
+  private updateCreatures(dt: number, time: number): void {
+    for (const id of CREATURE_IDS) {
+      const creature = net.latest?.[id];
+      let entry = this.creatures.get(id);
+      if (!creature || useGame.getState().screen !== "game" || creature.floor !== this.floor) {
+        if (entry) entry.model.root.visible = false;
+        continue;
+      }
+      if (!entry) {
+        const model = id === "camel" ? new Camel3D() : new Unicorn3D();
+        const element = document.createElement("div");
+        element.className = "scene-name";
+        element.textContent = CREATURES[id].label;
+        const label = new CSS2DObject(element);
+        label.position.set(0, 2.65, 0);
+        model.root.add(label);
+        this.scene.add(model.root);
+        entry = { model, label };
+        this.creatures.set(id, entry);
+      }
+      entry.model.root.visible = true;
+      entry.label.visible = !creature.riderId;
+      const moving = creature.riderId === net.selfId ? this.localMoving :
+        Boolean(this.remotes.get(creature.riderId)?.moving);
+      entry.model.tick(dt, time, moving);
+      this.avatarForSession(creature.riderId)?.setRideMotion(entry.model.riderBob, entry.model.riderRoll);
+    }
+  }
+
+  private positionCreatures(): void {
+    for (const [id, { model }] of this.creatures) {
+      const creature = net.latest?.[id];
+      if (!model.root.visible || !creature) continue;
+      const rider = this.avatarForSession(creature.riderId);
+      model.setPosition(rider?.x ?? creature.x, rider?.z ?? creature.y);
+      model.setAngle(rider?.facingAngle ?? angleForDirection(creature.dir));
+      // Activity cameras hide passing coworkers in their play area. Keep the
+      // mount and rider together instead of showing a mysteriously empty saddle.
+      if (rider) model.root.visible = rider.root.visible;
+    }
+  }
+
+  private updatePaperPlanes(dt: number, time: number): void {
+    const state = useGame.getState();
+    const self = net.latest?.players.find((player) => player.id === net.selfId);
+    if (state.paperPlaneMode && (!net.connected || !self?.connected || this.localSeatId || this.localRiding ||
+      this.localDrinking || this.localEating || self.food || state.worldPanel || state.elevatorOpen || state.emoteWheel || state.rosterOpen)) {
+      state.setPaperPlaneMode(false);
+    }
+    const armed = useGame.getState().paperPlaneMode;
+    this.local?.setPaperPlaneReady(armed && time >= state.paperPlaneReadyAt);
+    const planes = state.screen === "game" ? net.latest?.paperPlanes ?? [] : [];
+    if (planes.length && !this.paperPlanes) this.paperPlanes = new PaperPlanes3D(this.scene);
+    this.paperPlanes?.update(planes, this.floor, net.serverNow(), dt);
+  }
+
+  private togglePaperPlanes(): void {
+    const state = useGame.getState();
+    if (state.paperPlaneMode) { state.setPaperPlaneMode(false); return; }
+    if (state.screen !== "game" || !this.local || !net.connected || state.worldPanel ||
+      state.elevatorOpen || state.emoteWheel || state.rosterOpen) return;
+    const self = net.latest?.players.find((player) => player.id === net.selfId);
+    if (!self?.connected || this.localSeatId || this.localRiding || this.localDrinking || this.localEating || self.food) {
+      state.addToast("Stand up with empty hands to fold a paper airplane.");
+      return;
+    }
+    state.setPaperPlaneMode(true);
+  }
+
+  private throwPaperPlaneAt(targetId: string): void {
+    const state = useGame.getState();
+    if (!state.paperPlaneMode || !net.connected || performance.now() < state.paperPlaneReadyAt ||
+      state.worldPanel || state.elevatorOpen || state.emoteWheel || state.rosterOpen) return;
+    const view = net.latest;
+    const self = view?.players.find((player) => player.id === net.selfId);
+    const target = view?.players.find((player) => player.id === targetId);
+    if (!self?.connected || !target?.connected || targetId === net.selfId || target.floor !== this.floor) return;
+    if (this.localSeatId || this.localRiding || this.localDrinking || this.localEating || self.food) return;
+    const dx = target.x - self.x;
+    const dz = target.y - self.y;
+    const range = Math.hypot(dx, dz);
+    if (range < 0.35) {
+      useGame.setState({ paperPlaneNotice: "Take a step back to throw." });
+      return;
+    }
+    const seat = seatById(target.seatId, target.floor);
+    const targetHeight = 1.3 - (seat ? seat.drop ?? 0.26 : 0) + (ridingCreature(view, targetId) ? 0.70 : 0);
+    const height = targetHeight - PAPER_PLANE.eyeHeight;
+    const speedSquared = PAPER_PLANE.speed ** 2;
+    const discriminant = speedSquared ** 2 - PAPER_PLANE.gravity * (PAPER_PLANE.gravity * range ** 2 + 2 * height * speedSquared);
+    if (discriminant < 0 || range > PAPER_PLANE.speed * PAPER_PLANE.lifetimeMs / 1000 * 0.94) {
+      useGame.setState({ paperPlaneNotice: "Move a little closer to your coworker." });
+      return;
+    }
+    // The low ballistic arc meets the clicked coworker's chest; walls and
+    // moving coworkers still take part in the server's actual flight collision.
+    const slope = (speedSquared - Math.sqrt(discriminant)) / (PAPER_PLANE.gravity * range);
+    const horizontal = 1 / Math.sqrt(1 + slope * slope);
+    this.localAngle = Math.atan2(dx, dz);
+    this.localDir = directionForAngle(this.localAngle);
+    this.local?.setTargetAngle(this.localAngle);
+    this.sendMove(performance.now());
+    net.throwPlane({ direction: { x: dx / range * horizontal, y: slope * horizontal, z: dz / range * horizontal } });
+    useGame.setState({ paperPlaneReadyAt: performance.now() + PAPER_PLANE.cooldownMs, paperPlaneNotice: `Sent toward ${target.name}!` });
+  }
+
+  private paperPlaneTarget(event: MouseEvent): string | null {
+    this.raycaster.setFromCamera(this.pointerNdc(event), this.camera);
+    this.raycaster.far = Infinity;
+    let nearest: { id: string; distance: number } | null = null;
+    for (const [id, entry] of this.remotes) {
+      if (!entry.connected || !entry.avatar.root.visible) continue;
+      const hit = this.raycaster.intersectObject(entry.avatar.body, true)[0];
+      if (hit && (!nearest || hit.distance < nearest.distance)) nearest = { id, distance: hit.distance };
+    }
+    return nearest?.id ?? null;
   }
 
   private updateLocal(dt: number, time: number): void {
@@ -600,9 +744,9 @@ export class OfficeScene {
         const next = slideMove(
           this.localX,
           this.localZ,
-          this.localX + nx * PLAYER_SPEED * dt,
-          this.localZ + nz * PLAYER_SPEED * dt,
-          PLAYER_RADIUS,
+          this.localX + nx * (this.localRiding ? CREATURES[this.localRiding].speed : PLAYER_SPEED) * dt,
+          this.localZ + nz * (this.localRiding ? CREATURES[this.localRiding].speed : PLAYER_SPEED) * dt,
+          this.localRiding ? CREATURES[this.localRiding].radius : PLAYER_RADIUS,
           this.floor,
         );
         this.localX = next.x;
@@ -687,6 +831,7 @@ export class OfficeScene {
       state.rosterOpen ||
       state.elevatorOpen ||
       state.worldPanel ||
+      state.paperPlaneMode ||
       this.localDrinking || this.localEating
     ) {
       state.setPrompt(null);
@@ -727,6 +872,13 @@ export class OfficeScene {
   }
 
   private interactionChoice(): InteractionChoice | null {
+    if (this.localRiding) {
+      const station = nearestStation(this.localX, this.localZ, this.floor);
+      if (station?.station.id === "elevator") {
+        return { id: "elevator", kind: "station", label: `Take the elevator with your ${this.localRiding}`, icon: "elevator", network: false };
+      }
+      return { id: `${this.localRiding}:dismount`, kind: "station", label: `Hop off the ${this.localRiding}`, icon: this.localRiding, network: true };
+    }
     if (this.localSeatId) {
       if (isCardTableSeat(this.localSeatId)) {
         return { id: "card-table", kind: "station", label: "Play cards at the table", icon: "game", network: false };
@@ -756,6 +908,24 @@ export class OfficeScene {
       if (rack && task.inspectedRackId === rack.id) stationChoice.label = `Repair rack ${rack.label}`;
     }
     if (stationChoice?.id === "elevator") return stationChoice;
+    let nearestCreature: { id: CreatureId; distance: number; occupied: boolean } | null = null;
+    for (const id of CREATURE_IDS) {
+      const creature = view?.[id];
+      if (!creature || creature.floor !== this.floor) continue;
+      const gap = distance(this.localX, this.localZ, creature.x, creature.y);
+      const occupied = Boolean(creature.riderId);
+      if (gap <= CREATURES[id].interactRadius && (!nearestCreature ||
+        (nearestCreature.occupied && !occupied) ||
+        (nearestCreature.occupied === occupied && gap < nearestCreature.distance))) {
+        nearestCreature = { id, distance: gap, occupied };
+      }
+    }
+    if (nearestCreature && nearestCreature.distance <= Math.min(station?.distance ?? Infinity, seat?.distance ?? Infinity)) {
+      const id = nearestCreature.id;
+      const riderId = view?.[id]?.riderId;
+      const rider = view?.players.find((player) => player.id === riderId);
+      return { id: `${id}:mount`, kind: "station", label: rider ? `${rider.name} is riding the ${id}` : `Hop on the office ${id}`, icon: id, network: true };
+    }
     const target = stationChoice;
     const atCubicleEntrance = seat?.seat.computer && seat.distance <= 0.94 &&
       Math.abs(this.localX - seat.seat.x) <= 0.65 && this.localZ < seat.seat.z;
@@ -783,6 +953,7 @@ export class OfficeScene {
       state.rosterOpen ||
       state.elevatorOpen ||
       state.worldPanel ||
+      state.paperPlaneMode ||
       this.localDrinking || this.localEating
     ) {
       return;
@@ -992,7 +1163,7 @@ export class OfficeScene {
     const target = new THREE.Vector3();
 
     if (inGame) {
-      target.set(this.localX, this.localSeatId ? 1.03 : 1.22, this.localZ);
+      target.set(this.localX, this.localRiding ? 1.85 : this.localSeatId ? 1.03 : 1.22, this.localZ);
     } else {
       const t = this.previewTime;
       target.set(0.25, 1.18, 2.35 + Math.sin(t * 0.07) * 0.25);
@@ -1155,6 +1326,31 @@ export class OfficeScene {
   }
 
   private bindBus(): void {
+    this.offs.push(bus.on("plane:control", (event) => {
+      if (event.action === "exit") useGame.getState().setPaperPlaneMode(false);
+      else this.throwPaperPlaneAt(event.targetId);
+    }));
+    this.offs.push(bus.on("plane:launched", (plane) => {
+      if (plane.floor === this.floor) this.avatarForSession(plane.ownerId)?.showPlaneThrow();
+    }));
+    this.offs.push(bus.on("plane:impact", (impact) => {
+      if (impact.floor !== this.floor || useGame.getState().screen !== "game") return;
+      this.paperPlanes ??= new PaperPlanes3D(this.scene);
+      this.paperPlanes.impact(impact);
+      if (impact.targetId) {
+        const avatar = this.avatarForSession(impact.targetId);
+        avatar?.showPlaneHit(impact.direction.x, impact.direction.z);
+        avatar?.showBubble("Ouch!", 1100);
+        if (impact.targetId === net.selfId) {
+          this.paperPlaneAudio.hit(0.85);
+          useGame.setState({ paperPlaneHitAt: performance.now() });
+        }
+        if (impact.ownerId === net.selfId) {
+          const name = net.latest?.players.find((player) => player.id === impact.targetId)?.name ?? "your coworker";
+          useGame.setState({ paperPlaneNotice: `Paper plane hit ${name}!` });
+        }
+      }
+    }));
     this.offs.push(bus.on("cards:control", (id) => this.cardTable?.activate(id)));
     this.offs.push(bus.on("snapshot", (view) => this.updateBoard(view.board)));
     this.offs.push(bus.on("interact", () => this.tryInteract()));
@@ -1176,6 +1372,11 @@ export class OfficeScene {
       }
     }));
     this.offs.push(useGame.subscribe((state, previous) => {
+      if (previous.paperPlaneMode && !state.paperPlaneMode) {
+        this.local?.setPaperPlaneReady(false);
+        this.renderer.domElement.style.cursor = "";
+        this.lastPromptAt = 0;
+      }
       if (previous.worldPanel === "card-table" && state.worldPanel !== "card-table") {
         this.closeCardTable();
         if (state.screen === "game" && isCardTableSeat(this.localSeatId)) net.interact("stand");
@@ -1201,7 +1402,7 @@ export class OfficeScene {
     this.offs.push(
       bus.on("correction", (payload: CorrectionPayload) => {
         if (!this.local || this.localSeatId || this.localDrinking || this.floor !== payload.floor) return;
-        if (distance(this.localX, this.localZ, payload.x, payload.y) > 0.7) {
+        if (distance(this.localX, this.localZ, payload.x, payload.y) > (this.localRiding ? 0.025 : 0.7)) {
           this.localX = payload.x;
           this.localZ = payload.y;
           this.local.setPosition(payload.x, payload.y);
@@ -1211,6 +1412,8 @@ export class OfficeScene {
   }
 
   private bindInput(): void {
+    window.addEventListener("pointerdown", this.paperPlaneAudio.unlock, true);
+    window.addEventListener("keydown", this.paperPlaneAudio.unlock, true);
     window.addEventListener("keydown", this.onCardKeyDown, true);
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
@@ -1229,6 +1432,8 @@ export class OfficeScene {
   }
 
   private unbindInput(): void {
+    window.removeEventListener("pointerdown", this.paperPlaneAudio.unlock, true);
+    window.removeEventListener("keydown", this.paperPlaneAudio.unlock, true);
     window.removeEventListener("keydown", this.onCardKeyDown, true);
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
@@ -1258,6 +1463,19 @@ export class OfficeScene {
 
   private onKeyDown = (event: KeyboardEvent): void => {
     const key = event.key.toLowerCase();
+    if (key === "escape" && useGame.getState().paperPlaneMode) {
+      event.preventDefault();
+      useGame.getState().setPaperPlaneMode(false);
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (target && (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (key === "p" && !event.repeat) {
+      event.preventDefault();
+      this.togglePaperPlanes();
+      return;
+    }
     if (key === "f" && !event.repeat) {
       const state = useGame.getState();
       if (state.screen === "game" && !state.worldPanel && !state.elevatorOpen && !state.emoteWheel && !state.rosterOpen &&
@@ -1343,6 +1561,9 @@ export class OfficeScene {
   };
 
   private onPointerMove = (event: PointerEvent): void => {
+    if (useGame.getState().paperPlaneMode && !this.dragging) {
+      this.renderer.domElement.style.cursor = this.paperPlaneTarget(event) ? "crosshair" : "";
+    }
     if (this.cardTable) {
       const point = this.pointerNdc(event);
       this.renderer.domElement.style.cursor = this.cardTable.pointer(this.camera, point.x, point.y, false) ? "pointer" : "";
@@ -1422,6 +1643,11 @@ export class OfficeScene {
 
   private onCanvasClick = (event: MouseEvent): void => {
     if (event.button !== 0 || this.dragTravel > 5) return;
+    if (useGame.getState().paperPlaneMode) {
+      const targetId = this.paperPlaneTarget(event);
+      if (targetId) this.throwPaperPlaneAt(targetId);
+      return;
+    }
     if (this.cardTable) {
       const point = this.pointerNdc(event);
       this.cardTable.pointer(this.camera, point.x, point.y, true);

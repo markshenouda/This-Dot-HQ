@@ -3,6 +3,8 @@ import type { AvatarAppearance } from "./avatar";
 import type { FoodItem, FoodPayload, KitchenState } from "./food";
 import type { MaintenancePayload, MaintenanceState, PlayerMaintenance } from "./maintenance";
 import type { CardGameAction, CardGamesView } from "./cardGames";
+import type { CreatureState } from "./creatures";
+import type { PaperPlaneImpact, PaperPlaneThrowPayload, PaperPlaneView } from "./paperPlanes";
 
 export interface PlayerView {
   id: string;
@@ -30,6 +32,9 @@ export interface OfficeView {
   dots: DotAward[];
   kitchen: KitchenState;
   maintenance: MaintenanceState;
+  camel: CreatureState;
+  unicorn: CreatureState;
+  paperPlanes: PaperPlaneView[];
 }
 
 export interface BoardNote {
@@ -133,6 +138,7 @@ export interface ClientMessages {
   maintenance: MaintenancePayload;
   cards: CardGameAction;
   elevator: ElevatorPayload;
+  "plane:throw": PaperPlaneThrowPayload;
 }
 
 /**
@@ -145,6 +151,8 @@ export interface ServerMessages {
   correction: CorrectionPayload;
   fx: FxPayload;
   "cards:state": CardGamesView;
+  "plane:launched": PaperPlaneView;
+  "plane:impact": PaperPlaneImpact;
 }
 
 export type ClientMessageType = keyof ClientMessages;

@@ -8,6 +8,7 @@ import {
 import type { BoardNote, DotAward, PlayerView } from "../../shared/protocol";
 import { createKitchen, type FoodItem } from "../../shared/food";
 import { createMaintenance, createPlayerMaintenance } from "../../shared/maintenance";
+import { createCreature } from "../../shared/creatures";
 
 export class PlayerState implements Omit<PlayerView, "id"> {
   name = "Coworker";
@@ -33,4 +34,6 @@ export class OfficeState {
   dots: DotAward[] = [];
   kitchen = createKitchen();
   maintenance = createMaintenance();
+  camel = createCreature("camel");
+  unicorn = createCreature("unicorn");
 }

@@ -10,6 +10,7 @@ import type { EmoteId } from "@shared/constants";
 import type { FoodPayload } from "@shared/food";
 import type { MaintenancePayload } from "@shared/maintenance";
 import type { CardGameAction } from "@shared/cardGames";
+import type { PaperPlaneThrowPayload } from "@shared/paperPlanes";
 import { bus } from "./bus";
 
 class NetClient {
@@ -129,6 +130,14 @@ class NetClient {
         else if (type === "emote") bus.emit("emote", payload);
         else if (type === "fx") bus.emit("fx", payload);
         else if (type === "correction") bus.emit("correction", payload);
+        else if (type === "plane:launched") {
+          // Show even a short throw immediately, before the next office snapshot.
+          if (this.latest) this.latest = { ...this.latest, paperPlanes: [...(this.latest.paperPlanes ?? []).filter((plane) => plane.id !== payload.id), payload] };
+          bus.emit("plane:launched", payload);
+        } else if (type === "plane:impact") {
+          if (this.latest) this.latest = { ...this.latest, paperPlanes: (this.latest.paperPlanes ?? []).filter((plane) => plane.id !== payload.id) };
+          bus.emit("plane:impact", payload);
+        }
       };
       socket.onerror = () => {
         /* onclose handles retries and initial failure. */
@@ -181,6 +190,9 @@ class NetClient {
   }
   interact(stationId: string) {
     this.send("interact", { stationId });
+  }
+  throwPlane(payload: PaperPlaneThrowPayload) {
+    this.send("plane:throw", payload);
   }
   food(payload: FoodPayload) {
     this.send("food", payload);

@@ -6,6 +6,7 @@ import { EMOTE_EMOJI } from "../emotes";
 import type { AvatarLook } from "./avatarConfigs";
 import { FOOD, type FoodItem } from "@shared/food";
 import { FoodProp } from "./foodProps";
+import { createPaperPlaneModel } from "./PaperPlanes3D";
 
 const DOWN = 0;
 const UP = Math.PI;
@@ -94,6 +95,10 @@ export class Avatar3D {
   private targetAngle = DOWN;
   private currentAngle = DOWN;
   private moving = false;
+  private riding = false;
+  private rideAmount = 0;
+  private rideBob = 0;
+  private rideRoll = 0;
   private seatAngle: number | null = null;
   private drinking = false;
   private seatAmount = 0;
@@ -109,6 +114,10 @@ export class Avatar3D {
   private emoteTimer: number | undefined;
   private emote: { id: EmoteId; startedAt: number } | null = null;
   private emoteObject: CSS2DObject | null = null;
+  private paperPlaneReady = false;
+  private paperPlaneModel: ReturnType<typeof createPaperPlaneModel> | null = null;
+  private planeThrowAt: number | null = null;
+  private planeHit: { at: number; dx: number; dz: number } | null = null;
 
   constructor(options: AvatarOptions) {
     this.look = options.look;
@@ -208,6 +217,41 @@ export class Avatar3D {
     this.moving = moving;
   }
 
+  setPaperPlaneReady(ready: boolean): void {
+    this.paperPlaneReady = ready;
+    if (ready && !this.paperPlaneModel) {
+      this.paperPlaneModel = createPaperPlaneModel();
+      this.paperPlaneModel.root.scale.setScalar(0.68);
+      this.paperPlaneModel.root.position.set(0.015, -0.30, 0.12);
+      this.limbs.armR.joint.add(this.paperPlaneModel.root);
+    }
+    if (this.paperPlaneModel) this.paperPlaneModel.root.visible = ready;
+  }
+
+  showPlaneThrow(): void {
+    this.planeThrowAt = performance.now();
+  }
+
+  showPlaneHit(directionX: number, directionZ: number): void {
+    const length = Math.hypot(directionX, directionZ) || 1;
+    this.planeHit = { at: performance.now(), dx: directionX / length, dz: directionZ / length };
+  }
+
+  /** Mount and rider use the same smoothed heading, including diagonal movement. */
+  get facingAngle(): number {
+    return this.currentAngle;
+  }
+
+  setRiding(riding: boolean): void {
+    this.riding = riding;
+    if (!riding) this.rideBob = this.rideRoll = 0;
+  }
+
+  setRideMotion(bob: number, roll: number): void {
+    this.rideBob = bob;
+    this.rideRoll = roll;
+  }
+
   setSeated(angle: number | null, drop = 0.26): void {
     this.seatAngle = angle;
     if (angle !== null) this.seatDrop = drop;
@@ -288,14 +332,16 @@ export class Avatar3D {
     this.spoon.visible = eating && Boolean(this.food && FOOD[this.food.food.id].kind === "lunch") && !this.drinking && !this.usingComputer;
     const expressionWeight = this.reducedMotion.matches || this.away || this.drinking || this.usingComputer || eating ? 0 :
       THREE.MathUtils.smoothstep(emoteTime, 0, 0.18) * (1 - THREE.MathUtils.smoothstep(emoteTime, 2.05, 2.5));
-    const walking = this.moving && !sitting && !this.drinking;
+    const walking = this.moving && !sitting && !this.drinking && !this.riding;
     if (walking) this.walkPhase += dt * 8.6;
     const stride = walking ? Math.sin(this.walkPhase) : 0;
     this.seatAmount = THREE.MathUtils.damp(this.seatAmount, sitting ? 1 : 0, 15, dt);
+    this.rideAmount = THREE.MathUtils.damp(this.rideAmount, this.riding ? 1 : 0, 15, dt);
     this.drinkAmount = THREE.MathUtils.damp(this.drinkAmount, this.drinking ? 1 : 0, 12, dt);
     this.computerAmount = THREE.MathUtils.damp(this.computerAmount, sitting && this.usingComputer ? 1 : 0, 14, dt);
     const expression = expressionWeight * (1 - this.drinkAmount) * (1 - this.computerAmount);
     const seat = this.seatAmount;
+    const ride = this.rideAmount;
     const drink = Math.max(this.drinkAmount, this.emote?.id === "coffee" ? expression : 0);
     const computer = this.computerAmount;
     const kneeAngle = (1.31 - (0.26 - this.seatDrop) * 2.5) * seat;
@@ -303,6 +349,15 @@ export class Avatar3D {
     legL.pivot.rotation.x = THREE.MathUtils.damp(legL.pivot.rotation.x, legSwing - kneeAngle, 17, dt);
     legR.pivot.rotation.x = THREE.MathUtils.damp(legR.pivot.rotation.x, -legSwing - kneeAngle, 17, dt);
     legL.joint.rotation.x = legR.joint.rotation.x = kneeAngle;
+    // Knees spread around the saddle; lower legs hang beside the blanket.
+    legL.pivot.rotation.z = -0.85 * ride;
+    legR.pivot.rotation.z = 0.85 * ride;
+    legL.joint.rotation.z = 0.50 * ride;
+    legR.joint.rotation.z = -0.50 * ride;
+    legL.pivot.rotation.x = THREE.MathUtils.lerp(legL.pivot.rotation.x, -0.62, ride);
+    legR.pivot.rotation.x = THREE.MathUtils.lerp(legR.pivot.rotation.x, -0.62, ride);
+    legL.joint.rotation.x = THREE.MathUtils.lerp(legL.joint.rotation.x, 0.78, ride);
+    legR.joint.rotation.x = THREE.MathUtils.lerp(legR.joint.rotation.x, 0.78, ride);
     if (skirt) skirt.rotation.x = -kneeAngle;
 
     const typing = Math.sin(time * 0.018 + this.phaseOffset);
@@ -317,6 +372,12 @@ export class Avatar3D {
     armR.pivot.rotation.z = THREE.MathUtils.lerp(0.105 - seat * 0.06, -0.24, drink);
     armR.joint.rotation.x = THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.36 * seat, -0.91 + typing * 0.08, computer), -2.02, drink);
     armR.joint.rotation.z = -0.64 * drink;
+    if (ride > 0.001 && drink < 0.06) {
+      armL.pivot.rotation.x = THREE.MathUtils.lerp(armL.pivot.rotation.x, -0.55, ride);
+      armR.pivot.rotation.x = THREE.MathUtils.lerp(armR.pivot.rotation.x, -0.55, ride);
+      armL.joint.rotation.x = THREE.MathUtils.lerp(armL.joint.rotation.x, -0.95, ride);
+      armR.joint.rotation.x = THREE.MathUtils.lerp(armR.joint.rotation.x, -0.95, ride);
+    }
     if (cup) {
       cup.visible = drink > 0.06;
       cup.rotation.x = -armR.pivot.rotation.x - armR.joint.rotation.x - drink * 0.37;
@@ -324,9 +385,12 @@ export class Avatar3D {
     }
 
     this.body.position.y = Math.abs(stride) * 0.025 * (1 - seat) - seat * this.seatDrop;
+    // Hip height is 0.852; both creatures have a 1.55 m saddle.
+    const rideLift = (0.70 + this.rideBob) * ride;
+    this.body.position.y += rideLift;
     this.body.position.z = Math.cos(this.currentAngle) * computer * 0.1;
     this.body.position.x = Math.sin(this.currentAngle) * computer * 0.1;
-    this.body.rotation.z = stride * 0.025;
+    this.body.rotation.z = stride * 0.025 + this.rideRoll * ride;
     this.body.rotation.x = 0;
     const breathe = walking || this.reducedMotion.matches ? 1 : 1 + Math.sin(time * 0.0016 + this.phaseOffset) * 0.004;
     this.body.scale.set(1, breathe, 1);
@@ -335,7 +399,7 @@ export class Avatar3D {
     const blink = this.reducedMotion.matches ? 1 : 1 - 0.94 * Math.max(0, 1 - Math.abs(blinkPhase - 0.12) / 0.1);
     for (const eye of this.eyes) eye.scale.y = blink;
     if (this.emote && expression > 0 && this.emote.id !== "coffee") {
-      this.applyExpression(this.emote.id, emoteTime, expression, sitting, walking);
+      this.applyExpression(this.emote.id, emoteTime, expression, sitting || this.riding, walking);
     }
     if (this.food) {
       const holding = drink < 0.06 && computer < 0.06;
@@ -358,9 +422,65 @@ export class Avatar3D {
         this.food.tick(time);
       }
     }
-    this.nameObject.position.y = 1.98 - seat * this.seatDrop;
-    this.bubbleObject.position.y = 2.15 - seat * this.seatDrop;
-    if (this.emoteObject) this.emoteObject.position.y = 2.32 - seat * this.seatDrop;
+    this.applyPaperPlanePose(time);
+    this.nameObject.position.y = 1.98 - seat * this.seatDrop + rideLift;
+    this.bubbleObject.position.y = 2.15 - seat * this.seatDrop + rideLift;
+    if (this.emoteObject) this.emoteObject.position.y = 2.32 - seat * this.seatDrop + rideLift;
+  }
+
+  private applyPaperPlanePose(time: number): void {
+    const { armL, armR } = this.limbs;
+    const available = this.seatAngle === null && !this.riding && !this.drinking && !this.usingComputer && !this.food && !this.away;
+    const ready = this.paperPlaneReady && available;
+    const throwAge = this.planeThrowAt === null ? Infinity : (time - this.planeThrowAt) / 1000;
+    const throwing = available && throwAge >= 0 && throwAge < 0.48;
+    if (throwAge >= 0.48) this.planeThrowAt = null;
+
+    if (ready) {
+      armR.pivot.rotation.x = THREE.MathUtils.lerp(armR.pivot.rotation.x, -0.67, 0.9);
+      armR.pivot.rotation.z = 0.14;
+      armR.joint.rotation.x = -0.94;
+      armR.joint.rotation.z = 0;
+    }
+    if (throwing && !this.reducedMotion.matches) {
+      const release = THREE.MathUtils.smoothstep(throwAge, 0.045, 0.18);
+      const recover = 1 - THREE.MathUtils.smoothstep(throwAge, 0.22, 0.48);
+      armR.pivot.rotation.x = THREE.MathUtils.lerp(armR.pivot.rotation.x, -1.98 + release * 0.88, recover);
+      armR.pivot.rotation.z = THREE.MathUtils.lerp(armR.pivot.rotation.z, 0.25 * (1 - release), recover);
+      armR.joint.rotation.x = THREE.MathUtils.lerp(armR.joint.rotation.x, -1.05 * (1 - release) - 0.12, recover);
+      this.body.rotation.x += 0.045 * release * recover;
+    }
+    if (this.paperPlaneModel) {
+      this.paperPlaneModel.root.visible = ready && !throwing;
+      // Keep the dart level as the elbow changes pose; it is held at its fold.
+      this.paperPlaneModel.root.rotation.set(
+        -armR.pivot.rotation.x - armR.joint.rotation.x,
+        0,
+        -armR.pivot.rotation.z - armR.joint.rotation.z,
+      );
+    }
+
+    if (!this.planeHit) return;
+    const age = (time - this.planeHit.at) / 1000;
+    if (age >= 0.62) { this.planeHit = null; return; }
+    if (age < 0 || this.reducedMotion.matches) return;
+    const recoil = THREE.MathUtils.smoothstep(age, 0, 0.055) *
+      (1 - THREE.MathUtils.smoothstep(age, 0.12, 0.62));
+    const side = Math.cos(this.currentAngle) * this.planeHit.dx - Math.sin(this.currentAngle) * this.planeHit.dz;
+    const forward = Math.sin(this.currentAngle) * this.planeHit.dx + Math.cos(this.currentAngle) * this.planeHit.dz;
+    // Add recoil to this frame's normal pose, without moving the network position.
+    this.body.rotation.z -= side * 0.16 * recoil;
+    this.body.rotation.x += forward * 0.13 * recoil;
+    this.head.rotation.z -= side * 0.12 * recoil;
+    this.head.rotation.x += forward * 0.12 * recoil;
+    this.body.position.x += this.planeHit.dx * 0.04 * recoil;
+    this.body.position.z += this.planeHit.dz * 0.04 * recoil;
+    if (!this.drinking && !this.usingComputer && !this.food) {
+      const arm = side > 0 ? armR : armL;
+      arm.pivot.rotation.x = THREE.MathUtils.lerp(arm.pivot.rotation.x, -0.7, recoil);
+      arm.joint.rotation.x = THREE.MathUtils.lerp(arm.joint.rotation.x, -1.45, recoil);
+    }
+    for (const eye of this.eyes) eye.scale.y *= 1 - recoil * 0.6;
   }
 
   /** Blend gestures over locomotion; gameplay poses (typing/drinking) take priority. */
@@ -415,6 +535,7 @@ export class Avatar3D {
 
   destroy(): void {
     this.food?.dispose(); this.food = null;
+    this.paperPlaneModel?.dispose(); this.paperPlaneModel = null;
     window.clearTimeout(this.bubbleTimer);
     window.clearTimeout(this.emoteTimer);
     this.emoteObject?.removeFromParent();

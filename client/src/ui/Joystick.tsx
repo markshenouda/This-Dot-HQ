@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { inputState } from "../game/input";
 import { useGame } from "../store";
+import { net } from "../game/net";
+import { ridingCreature } from "@shared/creatures";
 
 const MAX_OFFSET = 42;
 
@@ -92,15 +94,17 @@ export function TouchControls() {
   const touch = useGame((state) => state.touchMode);
   const prompt = useGame((state) => state.prompt);
   const blocked = useGame((state) => Boolean(
-    state.elevatorOpen || state.worldPanel || state.emoteWheel || state.rosterOpen));
+    state.elevatorOpen || state.worldPanel || state.emoteWheel || state.rosterOpen || state.paperPlaneMode));
   const interact = useGame((state) => state.interact);
   const standUp = useGame((state) => state.standUp);
+  const mount = useGame((state) => ridingCreature(state.view, state.selfId));
 
   if (!touch || blocked || !prompt) return null;
 
   return (
     <div className="touch-controls">
       {prompt.id === "computer" && <button type="button" className="touch-prompt" onClick={standUp}>Stand up</button>}
+      {mount && prompt.id !== `${mount}:dismount` && <button type="button" className="touch-prompt" onClick={() => net.interact(`${mount}:dismount`)}>Hop off the {mount}</button>}
       <button type="button" className="touch-prompt touch-action" onClick={interact}>{prompt.label}</button>
     </div>
   );

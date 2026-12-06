@@ -15,6 +15,9 @@ import { CarriedFood } from "./KitchenPanel";
 import { MaintenanceObjective } from "./ServerPanel";
 import { DoorIcon, MenuIcon } from "./icons";
 import { PresetPortrait } from "./Portrait";
+import { net } from "../game/net";
+import { ridingCreature } from "@shared/creatures";
+import { PaperPlaneHud, PaperPlaneHitFeedback } from "./PaperPlaneHud";
 
 const SoloGameHud = lazy(() =>
   import("./solo/SoloGameHud").then((module) => ({
@@ -28,6 +31,7 @@ export function Hud() {
   const selfId = useGame((state) => state.selfId);
   const prompt = useGame((state) => state.prompt);
   const touch = useGame((state) => state.touchMode);
+  const paperPlaneMode = useGame((state) => state.paperPlaneMode);
   const emoteWheel = useGame((state) => state.emoteWheel);
   const rosterOpen = useGame((state) => state.rosterOpen);
   const elevatorOpen = useGame((state) => state.elevatorOpen);
@@ -42,13 +46,14 @@ export function Hud() {
   const [leaveOpen, setLeaveOpen] = useState(false);
 
   const self = view?.players.find((player) => player.id === selfId);
+  const mount = ridingCreature(view, selfId);
   const floor = self?.floor ?? GROUND_FLOOR;
   const location = `${floorLabel(floor)} · ${OFFICE_LEVELS[floor].name}`;
   const locationName = floor === GROUND_FLOOR ? "Reception" : OFFICE_LEVELS[floor].name;
   const modalOpen = Boolean(
     emoteWheel || rosterOpen || elevatorOpen || worldPanel || leaveOpen,
   );
-  const promptVisible = prompt && !modalOpen && !touch;
+  const promptVisible = prompt && !modalOpen && !touch && !paperPlaneMode;
   const showHud = worldPanel !== "computer" && !elevatorOpen;
 
   useEffect(() => {
@@ -79,7 +84,7 @@ export function Hud() {
         return;
       }
 
-      if (event.key.toLowerCase() === "q" && !modalOpen && !event.repeat) {
+      if (event.key.toLowerCase() === "q" && !modalOpen && !paperPlaneMode && !event.repeat) {
         event.preventDefault();
         toggleEmoteWheel();
       }
@@ -95,21 +100,28 @@ export function Hud() {
     worldPanel,
     setWorldPanel,
     modalOpen,
+    paperPlaneMode,
     toggleEmoteWheel,
     toggleRoster,
   ]);
 
-  if (worldPanel === "basketball") return <BasketballHud touch={touch} />;
+  if (worldPanel === "basketball") return <><BasketballHud touch={touch} /><PaperPlaneHitFeedback /></>;
   if (worldPanel === "card-table") return (
-    <Suspense fallback={null}>
-      <CardTable />
-    </Suspense>
+    <>
+      <Suspense fallback={null}>
+        <CardTable />
+      </Suspense>
+      <PaperPlaneHitFeedback />
+    </>
   );
   if (isSoloGame(worldPanel)) {
     return (
-      <Suspense fallback={null}>
-        <SoloGameHud id={worldPanel} touch={touch} />
-      </Suspense>
+      <>
+        <Suspense fallback={null}>
+          <SoloGameHud id={worldPanel} touch={touch} />
+        </Suspense>
+        <PaperPlaneHitFeedback />
+      </>
     );
   }
 
@@ -155,11 +167,18 @@ export function Hud() {
               Stand up
             </button>
           )}
+          {mount && prompt.id !== `${mount}:dismount` && (
+            <button type="button" className="prompt-pill" onClick={() => net.interact(`${mount}:dismount`)}>
+              Hop off the {mount}
+            </button>
+          )}
         </div>
       )}
 
       <Toasts />
-      {showHud && !modalOpen && <CarriedFood />}
+      <PaperPlaneHitFeedback />
+      {showHud && !modalOpen && <PaperPlaneHud />}
+      {showHud && !modalOpen && !paperPlaneMode && <CarriedFood />}
       {showHud && !modalOpen && <MaintenanceObjective />}
       <Joystick />
       <TouchControls />
