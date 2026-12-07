@@ -20,7 +20,7 @@ function Leaderboard({ participants, selfId, winnerId }: {
     {sorted.map((player, index) => <li key={player.id} className={player.id === selfId ? "is-you" : undefined}>
       <span className="dance-place" aria-hidden="true">{player.id === winnerId ? "♛" : index + 1}</span>
       <span className="dance-player">{player.name}{player.id === selfId && <small> you</small>}</span>
-      <span className="dance-player-score">{player.forfeited ? "Left round" : `${player.score} pts`}</span>
+      <span className="dance-player-score">{player.forfeited ? "Left round" : `${player.score} pts${player.coins ? ` · +${player.coins} coins` : ""}`}</span>
     </li>)}
   </ol>;
 }
@@ -143,7 +143,7 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
   </section>;
 
   if (round.phase === "joining") return <section className="dance-lobby" aria-label="Join the dance-off">
-    <header className="dance-heading"><div><span className="dance-eyebrow">HUMP DAY DANCE-OFF</span><h2>The floor is yours</h2></div>
+    <header className="dance-heading"><div><span className="dance-eyebrow">{round.scored ? "SCORED DANCE-OFF" : "PRACTICE DANCE-OFF"}</span><h2>The floor is yours</h2></div>
       <span className="dance-countdown" aria-label={`Starts in ${seconds(round.startsAt - now)} seconds`}>{seconds(round.startsAt - now)}<small>seconds</small></span>
     </header>
     <p>Each arrow performs a different dance move. Match the beat to win a crown for 2 minutes.</p>
@@ -158,7 +158,7 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
   if (round.phase === "results") {
     const winner = round.participants.find((player) => player.id === round.winnerId);
     return <section className="dance-lobby dance-results" aria-label="Dance-off results">
-      <header className="dance-heading"><div><span className="dance-eyebrow">DANCE-OFF RESULTS</span>
+      <header className="dance-heading"><div><span className="dance-eyebrow">{round.scored ? "SCORED ROUND RESULTS" : "DANCE-OFF RESULTS"}</span>
         <h2 role="status">{winner ? `♛ ${winner.name} takes the crown!` : "One more groove?"}</h2></div></header>
       <p>{winner ? "The disco crown is theirs for 2 minutes. Everyone can see it!" : "No scored steps this round. The crown is waiting for its next dancer."}</p>
       <Leaderboard participants={round.participants} selfId={selfId} winnerId={round.winnerId} />

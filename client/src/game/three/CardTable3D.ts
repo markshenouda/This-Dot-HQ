@@ -109,7 +109,8 @@ export class CardTable3D {
     this.selfId = selfId;
     if (!this.initialized && view) {
       this.initialized = true;
-      this.selected = this.occupiedGame();
+      this.selected = view.mode === "event" ? "dot-bluff" : this.occupiedGame();
+      if (view.mode === "event") this.folioPage = 1;
     }
     const table = this.selected && view ? this.selected === "dot-clash" ? view.clash : view.bluff : null;
     if (table && table.roundKey !== this.roundKey) {
@@ -414,9 +415,13 @@ export class CardTable3D {
     this.report();
   }
   private header(): void {
-    this.button("home", { title: "GAMES" }, -1.83, -0.98, 0.55, 0.19, () => { this.selected = null; this.rebuild(); });
-    this.button("game-clash", { title: "DOT CLASH" }, -0.91, -0.98, 1.12, 0.19, () => { this.selected = "dot-clash"; this.rebuild(); }, false, this.selected === "dot-clash");
-    this.button("game-bluff", { title: "DOT BLUFF" }, 0.3, -0.98, 1.12, 0.19, () => { this.selected = "dot-bluff"; this.rebuild(); }, false, this.selected === "dot-bluff");
+    if (this.view?.mode === "event") {
+      this.label({ title: "THIS.CARDS · DOT BLUFF" }, -0.78, -0.98, 2.55, 0.19);
+    } else if (this.view) {
+      this.button("home", { title: "GAMES" }, -1.83, -0.98, 0.55, 0.19, () => { this.selected = null; this.rebuild(); });
+      this.button("game-clash", { title: "DOT CLASH" }, -0.91, -0.98, 1.12, 0.19, () => { this.selected = "dot-clash"; this.rebuild(); }, false, this.selected === "dot-clash");
+      this.button("game-bluff", { title: "DOT BLUFF" }, 0.3, -0.98, 1.12, 0.19, () => { this.selected = "dot-bluff"; this.rebuild(); }, false, this.selected === "dot-bluff");
+    }
     this.button("deck", { title: "CARDS" }, 1.25, -0.98, 0.56, 0.19, () => { this.folio = { kind: "deck" }; this.readingPage = 0; this.rebuild(); });
     this.button("rules", { title: "RULES" }, 1.88, -0.98, 0.56, 0.19, () => { this.folio = { kind: "rules" }; this.readingPage = 0; this.rebuild(); });
   }
@@ -434,6 +439,7 @@ export class CardTable3D {
     this.button("stand", { title: "STAND UP" }, 1.72, 0.99, 0.78, 0.17, this.options.exit);
   }
   private lobbyFooter(game: CardGameId, table: ClashView | BluffView): void {
+    if (this.view?.mode === "event") return;
     const self = table.players.find((player) => player.id === this.selfId);
     const occupied = this.occupiedGame();
     const solo = this.view?.mode === "solo";
@@ -532,8 +538,9 @@ export class CardTable3D {
     const speaker = table.speakerId === this.selfId;
     const actual = table.reveal?.cardId ?? table.privateCardId;
     const phase = table.phase;
-    this.label({ title: phase === "finished" ? this.winnerTitle(table.winners, table.players) : `DOT BLUFF · TURN ${table.round} / ${table.totalRounds}`,
-      subtitle: `${nameOf(table.players, table.speakerId)} ${speaker ? "· YOU ARE SPEAKING" : "is speaking"}` }, -0.3, -0.65, 3.45, 0.26);
+    const event = this.view?.mode === "event";
+    this.label({ title: phase === "finished" ? event ? "TABLE COMPLETE" : this.winnerTitle(table.winners, table.players) : `DOT BLUFF · TURN ${table.round} / ${table.totalRounds}`,
+      subtitle: phase === "finished" && event ? "Waiting for the office-wide results" : `${nameOf(table.players, table.speakerId)} ${speaker ? "· YOU ARE SPEAKING" : "is speaking"}` }, -0.3, -0.65, 3.45, 0.26);
     this.timerPlaque(table.deadline, phase === "claiming" ? "CLAIM IN" : phase === "voting" ? "VOTE IN" : "NEXT TURN");
     const scoreText = table.players.map((player) => `${player.name.replace(" · Computer", " CPU")}: ${player.score}`).join("   /   ");
     this.label({ title: scoreText }, 0, -0.44, 3.95, 0.12);
@@ -579,7 +586,8 @@ export class CardTable3D {
       }
     }
     this.lobbyFooter("dot-bluff", table);
-    if (phase === "finished") this.status = `${this.winnerTitle(table.winners, table.players)} Choose Play Again for a rematch.`;
+    if (phase === "finished") this.status = event ? "Your table is done. The results will appear when all tables finish." :
+      `${this.winnerTitle(table.winners, table.players)} Choose Play Again for a rematch.`;
   }
   private winnerTitle(winners: string[], players: CardPlayerView[]): string {
     const names = winners.map((id) => nameOf(players, id));
@@ -704,7 +712,7 @@ export class CardTable3D {
         { heading: "1 · CLAIM", text: "The speaker draws a private card and claims a creature name. Tell the truth, or choose another creature and bluff." },
         { heading: "2 · VOTE", text: "Everyone else secretly chooses Believe or Bluff. The real card and all votes are then revealed." },
         { heading: "3 · SCORE", text: "Each correct voter earns 1 point. The speaker earns 1 point for each incorrect vote. A missed vote gives nobody points." },
-        { heading: "4 · WIN", text: "Everyone speaks twice. The highest score wins; tied players share the victory." },
+        { heading: "4 · WIN", text: `Everyone speaks ${this.view?.mode === "event" ? "once" : "twice"}. The highest score wins; tied players share the victory.` },
         { heading: "AT THE TABLE", text: "If the speaker runs out of time, their real card is claimed automatically. Computers cannot see your hidden card or votes." },
       ];
       this.readingPaper(clash ? "Dot Clash" : "Dot Bluff", clash ? "2–4 players · or you + one computer" : "3–8 players · or you + two computers", sections, 0, pageZ, w - 0.26, pageDepth);

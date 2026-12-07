@@ -1,0 +1,108 @@
+.app-root .world-panel.rc-results-panel {
+  width: min(620px, calc(100vw - 32px));
+  background: #18221e;
+}
+
+.rc-results-content {
+  padding: 20px clamp(14px, 4vw, 28px) 24px;
+}
+.card-event-result h3 { margin: 0 0 9px; font-size: 0.9rem; }
+
+.rc-results-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.rc-results-summary p {
+  margin: 3px 0 0;
+  font-size: clamp(17px, 4vw, 23px);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.rc-results-summary small,
+.rc-result-table small {
+  display: block;
+  color: var(--ink-dim);
+  font-size: 11px;
+}
+
+.rc-coin-balance {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 12px;
+  border: 1px solid #d4ad6455;
+  border-radius: 12px;
+  background: #d4ad6414;
+  color: var(--gold);
+}
+
+.rc-coin-balance strong {
+  display: block;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-result-table-wrap {
+  overflow-x: auto;
+}
+
+.rc-result-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.golf-result-table { min-width: 480px; }
+.golf-result-table sup { color: var(--gold); }
+
+.rc-result-table :is(th, td) {
+  border-bottom: 1px solid var(--line);
+  padding: 9px clamp(4px, 1.5vw, 12px);
+  overflow-wrap: anywhere;
+}
+
+.rc-result-table thead {
+  color: var(--ink-dim);
+  font-size: 11px;
+}
+
+.rc-result-table th {
+  font-weight: 600;
+}
+
+.rc-result-table td:first-child,
+.rc-result-table td:last-child {
+  white-space: nowrap;
+}
+
+.rc-result-table .is-winner {
+  background: #d4ad641a;
+}
+
+.rc-result-table .is-winner :is(th, td:first-child, td:last-child) {
+  color: var(--gold);
+}
+
+.rc-reward-rules {
+  margin-top: 16px;
+  color: var(--ink-dim);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.rc-reward-rules summary {
+  cursor: pointer;
+}
+
+.rc-reward-rules p {
+  margin: 8px 0 0;
+}
+.rc-race-eligibility { color: var(--ink-dim); font-size: 12px; }
+.rc-event-link { margin-top: 14px; }

@@ -3,23 +3,58 @@ import { BOARD_NOTE_LIMIT } from "@shared/activities";
 import { isSoloGame } from "@shared/soloGames";
 import { isKitchenStation } from "@shared/food";
 import { PHOTO_BOOTH } from "@shared/photoBooth";
+import { SHOOTOUT_ID } from "@shared/basketball";
+import { GROUP_RC_PANEL } from "@shared/rcRace";
+import { GROUP_SWAG_PANEL } from "@shared/swagSprint";
 import { canAlignMonitor, CRT_HEIGHT, CRT_WIDTH, monitorLayoutWidth, subscribeMonitorViewport } from "../game/computerView";
 import { net } from "../game/net";
+import { CARD_EVENT_PANEL } from "@shared/cardGames";
+import { GROUP_GOLF_PANEL } from "@shared/deskGolf";
 import { useGame } from "../store";
 import { ComputerDesktop } from "./ComputerDesktop";
 import { KitchenPanel } from "./KitchenPanel";
 import { ServerPanel } from "./ServerPanel";
-import { CloseIcon, LogoutIcon, SparklesIcon, UsersIcon } from "./icons";
+import { CloseIcon, CoinIcon, LogoutIcon, SparklesIcon, UsersIcon } from "./icons";
 
 function GameMenu({ onLeave }: { onLeave: () => void }) {
   const close = useGame((state) => state.setWorldPanel);
   const touch = useGame((state) => state.touchMode);
   const toggleRoster = useGame((state) => state.toggleRoster);
   const toggleEmoteWheel = useGame((state) => state.toggleEmoteWheel);
+  const setScoreboard = useGame((state) => state.setScoreboard);
+  const shootoutResults = useGame((state) => state.view?.shootoutResults);
+  const swagResults = useGame((state) => state.view?.swagResults);
+  const huntResults = useGame((state) => state.view?.huntResults);
+  const cardEventResults = useGame((state) => state.view?.cardEventResults);
+  const golfResults = useGame((state) => state.view?.golfResults);
+  const hunting = useGame((state) => Boolean(state.view?.hunt?.players.some((hunter) => hunter.id === state.selfId)));
   const actions = [
     { name: "People", detail: "Find your coworkers.", Icon: UsersIcon, action: () => toggleRoster(true) },
-    { name: "Emotes", detail: "Send a little hello.", Icon: SparklesIcon, action: () => toggleEmoteWheel(true) },
-    { name: "Card table", detail: "Take a seat on Floor 3. Play with coworkers or the computer.", Icon: SparklesIcon, action: () => net.interact("card-table") },
+    ...(!hunting ? [
+      { name: "Emotes", detail: "Send a little hello.", Icon: SparklesIcon, action: () => toggleEmoteWheel(true) },
+      { name: "Card table", detail: "Take a seat on Floor 3. Play with coworkers or the computer.", Icon: SparklesIcon, action: () => net.interact("card-table") },
+    ] : []),
+    { name: "RC leaderboard", detail: "See the latest race results.", Icon: CoinIcon, action: () => setScoreboard("race") },
+    ...(shootoutResults ? [{
+      name: "Shootout results", detail: "See the latest basketball standings.", Icon: CoinIcon,
+      action: () => setScoreboard("shootout"),
+    }] : []),
+    ...(swagResults ? [{
+      name: "Swag Sprint results", detail: "See the latest packing standings.", Icon: CoinIcon,
+      action: () => setScoreboard("swag"),
+    }] : []),
+    ...(huntResults ? [{
+      name: "Scavenger Hunt results", detail: "See the latest hunt standings.", Icon: CoinIcon,
+      action: () => setScoreboard("hunt"),
+    }] : []),
+    ...(cardEventResults ? [{
+      name: "Dot Bluff results", detail: "See the latest This.Cards table standings.", Icon: CoinIcon,
+      action: () => setScoreboard("card-event"),
+    }] : []),
+    ...(golfResults ? [{
+      name: "Desk Golf results", detail: "See the latest tournament scorecards.", Icon: CoinIcon,
+      action: () => setScoreboard("golf"),
+    }] : []),
   ];
 
   return (
@@ -66,7 +101,8 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
     if (panel && dialog.current && !dialog.current.open) dialog.current.showModal();
   }, [panel]);
 
-  if (!panel || panel === "basketball" || panel === "card-table" || panel === PHOTO_BOOTH.id || isSoloGame(panel)) return null;
+  if (!panel || panel === "basketball" || panel === SHOOTOUT_ID || panel === GROUP_RC_PANEL || panel === GROUP_SWAG_PANEL || panel === "card-table" || panel === CARD_EVENT_PANEL ||
+    panel === GROUP_GOLF_PANEL || panel === PHOTO_BOOTH.id || isSoloGame(panel)) return null;
   const whiteboard = panel === "whiteboard";
   const computer = panel === "computer";
   const kitchen = isKitchenStation(panel);

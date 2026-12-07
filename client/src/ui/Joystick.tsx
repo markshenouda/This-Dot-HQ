@@ -10,8 +10,9 @@ export function Joystick() {
   const worldPanel = useGame((state) => state.worldPanel);
   const emoteWheel = useGame((state) => state.emoteWheel);
   const rosterOpen = useGame((state) => state.rosterOpen);
+  const scoreboard = useGame((state) => state.scoreboard);
   const blocked = Boolean(
-    elevatorOpen || worldPanel || emoteWheel || rosterOpen,
+    elevatorOpen || worldPanel || emoteWheel || rosterOpen || scoreboard,
   );
 
   useEffect(() => {
@@ -118,7 +119,7 @@ export function TouchControls() {
   const touch = useGame((state) => state.touchMode);
   const prompt = useGame((state) => state.prompt);
   const blocked = useGame((state) => Boolean(
-    state.elevatorOpen || state.worldPanel || state.emoteWheel || state.rosterOpen || state.paperPlaneMode));
+    state.elevatorOpen || state.worldPanel || state.emoteWheel || state.rosterOpen || state.paperPlaneMode || state.scoreboard));
   const interact = useGame((state) => state.interact);
   const standUp = useGame((state) => state.standUp);
   const mount = useGame((state) => ridingCreature(state.view, state.selfId));

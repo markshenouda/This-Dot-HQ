@@ -3,6 +3,11 @@ import { BASEMENT_FLOOR, GROUND_FLOOR, floorCode, floorLabel } from "@shared/con
 import { OFFICE_LEVELS } from "@shared/world";
 import { isSoloGame } from "@shared/soloGames";
 import { PHOTO_BOOTH } from "@shared/photoBooth";
+import { GROUP_RC_PANEL } from "@shared/rcRace";
+import { SHOOTOUT_ID } from "@shared/basketball";
+import { GROUP_SWAG_PANEL } from "@shared/swagSprint";
+import { CARD_EVENT_PANEL } from "@shared/cardGames";
+import { GOLF_ID, GROUP_GOLF_PANEL } from "@shared/deskGolf";
 import { useGame } from "../store";
 import { BasketballHud } from "./BasketballHud";
 import { Elevator } from "./Elevator";
@@ -20,6 +25,8 @@ import { net } from "../game/net";
 import { ridingCreature } from "@shared/creatures";
 import { PaperPlaneHud, PaperPlaneHitFeedback } from "./PaperPlaneHud";
 import { DanceOffHud } from "./DanceOffHud";
+import { EventCoinBadge } from "./EventLeaderboard";
+import { ScavengerHuntHud } from "./ScavengerHuntHud";
 
 const SoloGameHud = lazy(() =>
   import("./solo/SoloGameHud").then((module) => ({
@@ -40,6 +47,7 @@ export function Hud() {
   const elevatorOpen = useGame((state) => state.elevatorOpen);
   const setElevatorOpen = useGame((state) => state.setElevatorOpen);
   const worldPanel = useGame((state) => state.worldPanel);
+  const scoreboard = useGame((state) => state.scoreboard);
   const setWorldPanel = useGame((state) => state.setWorldPanel);
   const toggleEmoteWheel = useGame((state) => state.toggleEmoteWheel);
   const toggleRoster = useGame((state) => state.toggleRoster);
@@ -49,25 +57,28 @@ export function Hud() {
   const [leaveOpen, setLeaveOpen] = useState(false);
 
   const self = view?.players.find((player) => player.id === selfId);
+  const hunt = view?.hunt;
+  const hunter = hunt?.players.find((player) => player.id === selfId);
   const mount = ridingCreature(view, selfId);
   const dancePlaying = view?.danceOff?.phase === "dancing" && Boolean(view.danceOff.participants.some((player) => player.id === selfId && !player.forfeited));
   const floor = self?.floor ?? GROUND_FLOOR;
   const location = `${floorLabel(floor)} · ${OFFICE_LEVELS[floor].name}`;
   const locationName = floor === GROUND_FLOOR ? "Reception" : OFFICE_LEVELS[floor].name;
   const modalOpen = Boolean(
-    emoteWheel || rosterOpen || elevatorOpen || worldPanel || leaveOpen,
+    emoteWheel || rosterOpen || elevatorOpen || worldPanel || leaveOpen || scoreboard,
   );
   const promptVisible = prompt && !modalOpen && !touch && !paperPlaneMode && !dancePlaying;
   const showHud = worldPanel !== "computer" && !elevatorOpen;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || scoreboard) return;
       const target = event.target as HTMLElement | null;
       if (
         target &&
         ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) &&
-        !(event.key === "Escape" && isSoloGame(worldPanel))
+        !(event.key === "Escape" && (isSoloGame(worldPanel) || worldPanel === GROUP_RC_PANEL ||
+          worldPanel === SHOOTOUT_ID || worldPanel === GROUP_SWAG_PANEL || worldPanel === GROUP_GOLF_PANEL))
       )
         return;
 
@@ -102,6 +113,7 @@ export function Hud() {
     elevatorOpen,
     setElevatorOpen,
     worldPanel,
+    scoreboard,
     setWorldPanel,
     modalOpen,
     paperPlaneMode,
@@ -110,7 +122,8 @@ export function Hud() {
   ]);
 
   if (worldPanel === "basketball") return <><BasketballHud touch={touch} /><PaperPlaneHitFeedback /></>;
-  if (worldPanel === "card-table") return (
+  if (worldPanel === SHOOTOUT_ID) return <><BasketballHud touch={touch} group /><Toasts /><PaperPlaneHitFeedback /></>;
+  if (worldPanel === "card-table" || worldPanel === CARD_EVENT_PANEL) return (
     <>
       <Suspense fallback={null}>
         <CardTable />
@@ -118,12 +131,15 @@ export function Hud() {
       <PaperPlaneHitFeedback />
     </>
   );
-  if (isSoloGame(worldPanel)) {
+  if (isSoloGame(worldPanel) || worldPanel === GROUP_RC_PANEL || worldPanel === GROUP_SWAG_PANEL || worldPanel === GROUP_GOLF_PANEL) {
     return (
       <>
         <Suspense fallback={null}>
-          <SoloGameHud id={worldPanel} touch={touch} />
+          <SoloGameHud id={worldPanel === GROUP_RC_PANEL ? "rc-race" : worldPanel === GROUP_SWAG_PANEL ? "swag-sprint" :
+            worldPanel === GROUP_GOLF_PANEL ? GOLF_ID : worldPanel}
+            touch={touch} group={worldPanel === GROUP_RC_PANEL || worldPanel === GROUP_SWAG_PANEL || worldPanel === GROUP_GOLF_PANEL} />
         </Suspense>
+        {(worldPanel === GROUP_RC_PANEL || worldPanel === GROUP_SWAG_PANEL || worldPanel === GROUP_GOLF_PANEL) && <Toasts />}
         <PaperPlaneHitFeedback />
       </>
     );
@@ -146,6 +162,7 @@ export function Hud() {
 
           <div className="hud-top" role="toolbar" aria-label="Office controls">
             <div className="hud-right">
+              <EventCoinBadge />
               <button
                 type="button"
                 className="icon-button hud-menu"
@@ -181,10 +198,11 @@ export function Hud() {
 
       <Toasts />
       <PaperPlaneHitFeedback />
-      <DanceOffHud blocked={modalOpen} />
-      {showHud && !modalOpen && !dancePlaying && <PaperPlaneHud />}
+      {hunt && hunter && !modalOpen && <ScavengerHuntHud hunt={hunt} player={hunter} />}
+      <DanceOffHud blocked={modalOpen || Boolean(hunter)} />
+      {showHud && !modalOpen && !dancePlaying && !hunter && <PaperPlaneHud />}
       {showHud && !modalOpen && !paperPlaneMode && !dancePlaying && <CarriedFood />}
-      {showHud && !modalOpen && <MaintenanceObjective />}
+      {showHud && !modalOpen && !hunter && <MaintenanceObjective />}
       {!dancePlaying && <Joystick />}
       {!dancePlaying && <TouchControls />}
       <RosterPanel />

@@ -1,7 +1,11 @@
 import { CARD_CATALOG, CARD_BY_ID, type CardFamily, type CardId } from "../../shared/cardCatalog";
+import type { FloorId } from "../../shared/constants";
+import { CARD_TABLE } from "../../shared/world";
+import type { GamePerformance, RecordGame } from "./EventStandings";
 import {
-  BLUFF_RULES, CARD_GAMES, CLASH_RULES, clashStats, isCardGame,
-  type BluffReveal, type BluffView, type CardGameId, type CardGamesView,
+  BLUFF_RULES, CARD_EVENT_COUNTDOWN_MS, CARD_EVENT_DURATION_MS, CARD_GAMES, CLASH_RULES, EVENT_BLUFF_RULES,
+  clashStats, isCardGame,
+  type BluffReveal, type BluffView, type CardEventResults, type CardEventView, type CardGameId, type CardGamesView,
   type ClashChoice, type ClashReveal, type ClashView,
 } from "../../shared/cardGames";
 
@@ -43,9 +47,31 @@ interface ComputerAction {
   phase: "choosing" | "claiming" | "voting";
   at: number;
 }
-interface CardRoomSaved { clash: ClashState; bluff: BluffState; computerActions?: ComputerAction[]; }
+interface CardCompetition {
+  id: string;
+  scored?: boolean;
+  played: string[];
+  withdrawn: Array<Seat & { name: string }>;
+}
+interface CardRoomSaved {
+  clash: ClashState;
+  bluff: BluffState;
+  computerActions?: ComputerAction[];
+  competitions?: Partial<Record<CardGameId, CardCompetition>>;
+}
+interface CardEventSeat {
+  id: string;
+  name: string;
+  profileId?: string;
+  returnFloor: FloorId;
+  left: boolean;
+}
+interface EventTable { seats: CardEventSeat[]; room: CardRoom; }
+interface ActiveCardEvent<T> { id: string; scored?: boolean; startsAt: number; endsAt: number; tables: T[] | null; }
 export interface CardGamesSaved extends CardRoomSaved {
   solo?: Array<{ ownerId: string; game: CardGameId; state: CardRoomSaved }>;
+  event?: ActiveCardEvent<{ seats: CardEventSeat[]; state: CardRoomSaved }> | null;
+  eventResults?: CardEventResults | null;
 }
 
 const FAMILIES: readonly CardFamily[] = ["plant", "fire", "water", "electric"];
@@ -83,13 +109,35 @@ class CardRoom {
   private clash = emptyClash();
   private bluff = emptyBluff();
   private computerActions: ComputerAction[] = [];
+  private competitions: Partial<Record<CardGameId, CardCompetition>> = {};
 
   constructor(
     private officePlayers: () => ReadonlyMap<string, OfficePlayer>,
     private send: (id: string, view: CardGamesView) => void,
     private warn: (id: string, message: string) => void,
-    private computerRoom = false,
+    private mode: CardGamesView["mode"] = "office",
+    private recordGame?: RecordGame,
+    private scoreClash?: () => boolean,
   ) {}
+
+  private get bluffRules() { return this.mode === "event" ? EVENT_BLUFF_RULES : BLUFF_RULES; }
+
+  startEventTable(ids: string[], now: number): void {
+    this.bluff = { ...emptyBluff(), players: ids.map((id) => ({ id, score: 0 })) };
+    this.competitions["dot-bluff"] = { id: crypto.randomUUID(), played: [], withdrawn: [] };
+    this.startBluff(now);
+    this.publish();
+  }
+
+  get eventBluffFinished(): boolean { return this.bluff.phase === "finished"; }
+
+  eventBluffOutcome() {
+    return {
+      finished: this.eventBluffFinished || (this.bluff.phase === "reveal" && this.bluff.order.length === 1),
+      scores: new Map(this.bluff.players.map(({ id, score }) => [id, score])),
+      played: new Set(this.competitions["dot-bluff"]?.played),
+    };
+  }
 
   get deadlines(): number[] {
     return [this.clash.deadline, this.bluff.deadline, ...this.computerActions.map((action) => action.at)]
@@ -108,7 +156,7 @@ class CardRoom {
     const bluff = this.bluff;
     return {
       serverTime: now,
-      mode: this.computerRoom ? "solo" : "office",
+      mode: this.mode,
       clash: {
         phase: clash.phase, hostId: clash.hostId, round: clash.round, roundKey: clash.roundKey,
         deadline: clash.deadline, winners: [...clash.winners],
@@ -179,6 +227,8 @@ class CardRoom {
         this.warn(id, "Wait for everyone to reconnect before starting.");
         return;
       }
+      if (this.recordGame) this.competitions[game] = { id: crypto.randomUUID(),
+        scored: game === "dot-clash" && this.scoreClash?.() === true, played: [], withdrawn: [] };
       if (game === "dot-clash") this.startClash(now);
       else this.startBluff(now);
       this.publish();
@@ -218,7 +268,7 @@ class CardRoom {
     if (payload.action === "family" && (table.phase === "lobby" || table.phase === "finished")) {
       if (!FAMILIES.includes(payload.family as CardFamily)) return;
       const owner = table.players.find((entry) => entry.id !== id && entry.family === payload.family);
-      if (owner && this.computerRoom && this.officePlayers().get(owner.id)?.isComputer) {
+      if (owner && this.mode === "solo" && this.officePlayers().get(owner.id)?.isComputer) {
         owner.family = player.family;
       } else if (owner) {
         this.warn(id, "That family is already taken. Choose another one.");
@@ -245,6 +295,7 @@ class CardRoom {
       targetId = payload.targetId;
     }
     table.choices[id] = { move, ...(targetId ? { targetId } : {}) };
+    this.markPlayed("dot-clash", id);
     if (table.players.every((entry) => Object.hasOwn(table.choices, entry.id))) this.resolveClash(now);
     this.publish();
   }
@@ -335,7 +386,10 @@ class CardRoom {
     table.reveal = { round: table.round, actions, events, knockouts };
     table.phase = "reveal";
     table.deadline = now + CLASH_RULES.revealMs;
-    if (table.players.some((player) => player.score >= CLASH_RULES.winScore) || table.round >= CLASH_RULES.maxRounds) table.winners = leaders(table.players);
+    if (table.players.some((player) => player.score >= CLASH_RULES.winScore) || table.round >= CLASH_RULES.maxRounds) {
+      table.winners = leaders(table.players);
+      this.recordCompetition("dot-clash", now);
+    }
   }
 
   private handleBluff(id: string, payload: Record<string, unknown>, now: number) {
@@ -343,11 +397,13 @@ class CardRoom {
     if (payload.roundKey !== table.roundKey) return;
     if (payload.action === "claim" && table.phase === "claiming" && table.speakerId === id && cardId(payload.cardId)) {
       table.claimId = payload.cardId;
+      this.markPlayed("dot-bluff", id);
       table.phase = "voting";
-      table.deadline = now + BLUFF_RULES.voteMs;
+      table.deadline = now + this.bluffRules.voteMs;
       this.publish();
     } else if (payload.action === "vote" && table.phase === "voting" && table.speakerId !== id && typeof payload.believe === "boolean" && !Object.hasOwn(table.votes, id)) {
       table.votes[id] = payload.believe;
+      this.markPlayed("dot-bluff", id);
       if (table.players.filter((player) => player.id !== table.speakerId).every((player) => Object.hasOwn(table.votes, player.id))) this.resolveBluff(now);
       this.publish();
     }
@@ -356,7 +412,7 @@ class CardRoom {
     const table = this.bluff;
     for (const player of table.players) player.score = 0;
     table.round = 1;
-    table.order = Array.from({ length: BLUFF_RULES.turnsEach }, () => table.players.map((player) => player.id)).flat();
+    table.order = Array.from({ length: this.bluffRules.turnsEach }, () => table.players.map((player) => player.id)).flat();
     table.totalRounds = table.order.length;
     table.deck = shuffle(CARD_CATALOG.map((card) => card.id));
     table.winners = [];
@@ -368,6 +424,7 @@ class CardRoom {
       table.phase = "finished";
       table.deadline = 0;
       table.winners = leaders(table.players);
+      this.recordCompetition("dot-bluff", now);
       return;
     }
     if (!table.deck.length) table.deck = shuffle(CARD_CATALOG.map((card) => card.id));
@@ -378,7 +435,7 @@ class CardRoom {
     table.reveal = null;
     table.phase = "claiming";
     table.roundKey = crypto.randomUUID();
-    table.deadline = now + BLUFF_RULES.claimMs;
+    table.deadline = now + this.bluffRules.claimMs;
   }
   private resolveBluff(now: number) {
     const table = this.bluff;
@@ -396,7 +453,36 @@ class CardRoom {
     }
     table.reveal = { speakerId: table.speakerId, cardId: table.cardId, claimId: table.claimId, truthful, votes };
     table.phase = "reveal";
-    table.deadline = now + BLUFF_RULES.revealMs;
+    table.deadline = now + this.bluffRules.revealMs;
+    if (table.order.length === 1) this.recordCompetition("dot-bluff", now);
+  }
+
+  private markPlayed(game: CardGameId, id: string): void {
+    const match = this.competitions[game];
+    if (match && !match.played.includes(id)) match.played.push(id);
+  }
+
+  private recordCompetition(game: CardGameId, now: number, abandoned = false): void {
+    const match = this.competitions[game];
+    if (!match || !this.recordGame) return;
+    delete this.competitions[game];
+    if (match.played.length < CARD_GAMES[game].minPlayers) return;
+    const table = game === "dot-clash" ? this.clash : this.bluff;
+    const eligible = table.players.filter(({ id }) => match.played.includes(id));
+    const sorted = [...table.players].sort((a, b) => b.score - a.score);
+    const ranked = !abandoned && eligible.length >= CARD_GAMES[game].minPlayers && (sorted[0]?.score ?? 0) > 0;
+    let place = 0;
+    this.recordGame(game, match.id, now, match.scored === true, [
+      ...sorted.flatMap((player, index) => {
+        if (!index || player.score !== sorted[index - 1].score) place = index + 1;
+        if (!match.played.includes(player.id)) return [];
+        return [{ id: player.id, name: this.playerName(player.id), place: ranked ? place : null, score: player.score,
+          detail: abandoned ? "Match abandoned" : "Finished",
+          performance: game === "dot-clash" ? player.score / CLASH_RULES.winScore : 0 }];
+      }),
+      ...match.withdrawn.filter(({ id }) => match.played.includes(id)).map((player) =>
+        ({ ...player, place: null, detail: "Withdrew" })),
+    ]);
   }
 
   private computerActionIsCurrent(action: ComputerAction): boolean {
@@ -487,7 +573,7 @@ class CardRoom {
       if (bluff.phase === "claiming") {
         bluff.claimId = bluff.cardId;
         bluff.phase = "voting";
-        bluff.deadline = now + BLUFF_RULES.voteMs;
+        bluff.deadline = now + this.bluffRules.voteMs;
       } else if (bluff.phase === "voting") this.resolveBluff(now);
       else if (bluff.phase === "reveal") {
         bluff.order.shift();
@@ -507,12 +593,15 @@ class CardRoom {
   }
   private removeFrom(id: string, game: CardGameId, now: number): boolean {
     const table = game === "dot-clash" ? this.clash : this.bluff;
-    if (!table.players.some((player) => player.id === id)) return false;
+    const leaving = table.players.find((player) => player.id === id);
+    if (!leaving) return false;
+    this.competitions[game]?.withdrawn.push({ id, name: this.playerName(id), score: leaving.score });
     const wasSpeaker = game === "dot-bluff" && this.bluff.speakerId === id;
     if (game === "dot-clash") this.clash.players = this.clash.players.filter((player) => player.id !== id);
     else this.bluff.players = this.bluff.players.filter((player) => player.id !== id);
     if (table.hostId === id) table.hostId = table.players.find((player) => this.officePlayers().get(player.id)?.connected)?.id ?? table.players[0]?.id ?? null;
     if (!table.players.length) {
+      this.recordCompetition(game, now, true);
       if (game === "dot-clash") this.clash = emptyClash();
       else this.bluff = emptyBluff();
       return true;
@@ -531,6 +620,7 @@ class CardRoom {
     }
     const running = table.phase !== "lobby" && table.phase !== "finished";
     if (running && table.players.length < CARD_GAMES[game].minPlayers) {
+      this.recordCompetition(game, now, true);
       for (const player of table.players) this.warn(player.id, "A player left. The table is back in the lobby until more coworkers join.");
       if (game === "dot-clash") {
         this.clash = { ...emptyClash(), players: this.clash.players, hostId: table.hostId };
@@ -557,11 +647,14 @@ class CardRoom {
     return true;
   }
 
-  serialize(): CardRoomSaved { return { clash: this.clash, bluff: this.bluff, computerActions: this.computerActions }; }
+  serialize(): CardRoomSaved {
+    return { clash: this.clash, bluff: this.bluff, computerActions: this.computerActions, competitions: this.competitions };
+  }
   restore(saved: CardRoomSaved | undefined) {
     this.clash = saved?.clash ?? emptyClash();
     this.bluff = saved?.bluff ?? emptyBluff();
     this.computerActions = saved?.computerActions ?? [];
+    this.competitions = saved?.competitions ?? {};
     const missing = new Set([...this.clash.players, ...this.bluff.players].filter((player) => !this.officePlayers().has(player.id)).map((player) => player.id));
     for (const id of missing) this.remove(id);
     this.scheduleComputers(Date.now());
@@ -572,28 +665,138 @@ class CardRoom {
 export class CardGames {
   private readonly office: CardRoom;
   private readonly solo = new Map<string, { game: CardGameId; room: CardRoom }>();
+  private event: ActiveCardEvent<EventTable> | null = null;
+  private lastEventResults: CardEventResults | null = null;
 
   constructor(
-    private officePlayers: () => ReadonlyMap<string, OfficePlayer>,
+    private officePlayers: () => ReadonlyMap<string, OfficePlayer & { floor: FloorId }>,
     private send: (id: string, view: CardGamesView) => void,
     private warn: (id: string, message: string) => void,
+    private recordGame: RecordGame,
+    private place: (id: string, floor: FloorId) => void,
+    private profileFor: (id: string) => string | undefined,
+    scoreClash: () => boolean,
   ) {
     this.office = new CardRoom(officePlayers, (id, view) => {
-      if (!this.solo.has(id)) this.send(id, view);
-    }, warn);
+      if (!this.solo.has(id) && !this.eventTableFor(id)) this.send(id, view);
+    }, warn, "office", recordGame, scoreClash);
   }
 
   get deadlines(): number[] {
-    return [...this.office.deadlines, ...[...this.solo.values()].flatMap(({ room }) => room.deadlines)];
+    const event = this.event;
+    return [...this.office.deadlines, ...[...this.solo.values()].flatMap(({ room }) => room.deadlines),
+      ...(event?.tables ? [event.endsAt, ...event.tables.flatMap(({ room }) => room.deadlines)] : event ? [event.startsAt] : [])];
   }
 
   viewFor(id: string, now = Date.now()): CardGamesView {
-    return (this.solo.get(id)?.room ?? this.office).viewFor(id, now);
+    return (this.eventTableFor(id)?.room ?? this.solo.get(id)?.room ?? this.office).viewFor(id, now);
   }
 
   publish() {
     this.office.publish();
     for (const { room } of this.solo.values()) room.publish();
+    for (const { room } of this.event?.tables ?? []) room.publish();
+  }
+
+  private eventTableFor(id: string): EventTable | undefined {
+    return this.event?.tables?.find(({ seats }) => seats.some((seat) => !seat.left && seat.id === id));
+  }
+
+  inEvent(id: string): boolean { return Boolean(this.eventTableFor(id)); }
+  get eventRunning(): boolean { return this.event !== null; }
+  get eventResults(): CardEventResults | null { return this.lastEventResults; }
+
+  get eventView(): CardEventView | null {
+    const event = this.event;
+    if (!event) return null;
+    const tables = event.tables ?? [];
+    return { id: event.id, phase: event.tables ? "playing" : "countdown", startsAt: event.startsAt, endsAt: event.endsAt,
+      seats: tables.flatMap(({ seats }, table) => seats.flatMap(({ id, left }, index) => left ? [] : [{ id, table: table + 1, index }])),
+      tableCount: tables.length, finishedTables: tables.filter(({ room }) => room.eventBluffFinished).length };
+  }
+
+  startEvent(scored: boolean, now = Date.now()): boolean {
+    if (this.event || [...this.officePlayers().values()].filter((player) => player.connected).length < CARD_GAMES["dot-bluff"].minPlayers)
+      return false;
+    const startsAt = now + CARD_EVENT_COUNTDOWN_MS;
+    this.event = { id: crypto.randomUUID(), scored, startsAt, endsAt: startsAt + CARD_EVENT_DURATION_MS, tables: null };
+    return true;
+  }
+
+  endEvent(id: string, now = Date.now()): boolean {
+    if (this.event?.id !== id) return false;
+    this.finishEvent("host-ended", now);
+    return true;
+  }
+
+  private makeEventTable(seats: CardEventSeat[]): CardRoom {
+    return new CardRoom(() => new Map(seats.map(({ id, name, left }) =>
+      [id, { name, connected: !left && this.officePlayers().get(id)?.connected === true }])), this.send, this.warn, "event");
+  }
+
+  private seatEvent(event: ActiveCardEvent<EventTable>, now: number): void {
+    const online = shuffle([...this.officePlayers()].filter(([, player]) => player.connected));
+    if (online.length < CARD_GAMES["dot-bluff"].minPlayers) {
+      this.finishEvent("not-enough-players", now);
+      return;
+    }
+    const tableCount = Math.ceil(online.length / CARD_GAMES["dot-bluff"].maxPlayers);
+    const seating = Array.from({ length: tableCount }, (): CardEventSeat[] => []);
+    online.forEach(([id, { name, floor }], index) => {
+      seating[index % tableCount].push({ id, name, returnFloor: floor, profileId: this.profileFor(id), left: false });
+    });
+    event.tables = seating.map((seats) => ({ seats, room: this.makeEventTable(seats) }));
+    for (const { seats, room } of event.tables) {
+      for (const { id } of seats) this.place(id, CARD_TABLE.floor);
+      room.startEventTable(seats.map(({ id }) => id), now);
+    }
+  }
+
+  leaveEvent(id: string, returnToOffice: boolean, now = Date.now()): void {
+    const table = this.eventTableFor(id);
+    const seat = table?.seats.find((seat) => seat.id === id);
+    if (!table || !seat) return;
+    seat.left = true;
+    if (returnToOffice) this.place(id, seat.returnFloor);
+    if (this.officePlayers().get(id)?.connected) this.send(id, this.viewFor(id, now));
+    table.room.publish();
+  }
+
+  private finishEvent(reason: CardEventResults["reason"], now: number): void {
+    const event = this.event;
+    if (!event) return;
+    const performances: GamePerformance[] = [];
+    const tables = (event.tables ?? []).map(({ seats, room }, index) => {
+      const { finished, scores, played } = room.eventBluffOutcome();
+      const ranked = seats.filter(({ id, left }) => !left && played.has(id))
+        .sort((a, b) => scores.get(b.id)! - scores.get(a.id)! || a.name.localeCompare(b.name));
+      const best = ranked.length ? scores.get(ranked[0].id) ?? 0 : 0;
+      const competitive = finished && ranked.length >= CARD_GAMES["dot-bluff"].minPlayers && best > 0;
+      const places = new Map<string, number>();
+      if (competitive) {
+        let place = 0;
+        ranked.forEach(({ id }, index) => {
+          if (!index || scores.get(id) !== scores.get(ranked[index - 1].id)) place = index + 1;
+          places.set(id, place);
+        });
+      }
+      const standings = seats.map(({ id, name, profileId, left }) => {
+        const place = places.get(id) ?? null;
+        const score = scores.get(id) ?? 0;
+        if (played.has(id)) performances.push({ id, name, profileId, place, score, performance: best ? score / best : 0,
+          detail: `This.Cards · Table ${index + 1} · ${left ? "Withdrew" : finished ? "Finished" : "Table ended early"}` });
+        return { id, name, left, place, score };
+      }).sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity) || b.score - a.score || a.name.localeCompare(b.name));
+      return { number: index + 1, finished, standings };
+    });
+    this.event = null;
+    const awards = this.recordGame("dot-bluff", event.id, Math.min(now, event.endsAt), event.scored === true, performances);
+    this.lastEventResults = { id: event.id, reason, scored: awards.scored, tables: tables.map((table) => ({ ...table,
+      standings: table.standings.map((row) => ({ ...row, coins: awards.coins.get(row.id) ?? 0 })) })) };
+    for (const { seats } of event.tables ?? []) {
+      for (const { id, left, returnFloor } of seats) if (!left) this.place(id, returnFloor);
+    }
+    this.publish();
   }
 
   private makeSoloRoom(ownerId: string, game: CardGameId): CardRoom {
@@ -609,13 +812,20 @@ export class CardGames {
       if (id === ownerId) this.send(ownerId, view);
     }, (id, message) => {
       if (id === ownerId) this.warn(ownerId, message);
-    }, true);
+    }, "solo");
   }
 
   handle(id: string, payload: unknown, now = Date.now()) {
     // Only real office connections can send commands; synthetic IDs are server-only.
     if (!this.officePlayers().get(id)?.connected || !object(payload) || !isCardGame(payload.game)) return;
     const game = payload.game;
+    const table = this.eventTableFor(id);
+    if (table) {
+      if (game !== "dot-bluff") return;
+      if (payload.action === "leave") this.leaveEvent(id, true, now);
+      else if (payload.action === "claim" || payload.action === "vote") table.room.handle(id, payload, now);
+      return;
+    }
     if (payload.action === "solo") {
       if (this.office.hasPlayer(id)) {
         this.warn(id, "Leave your multiplayer game before starting computer practice.");
@@ -639,6 +849,14 @@ export class CardGames {
   tick(now = Date.now()) {
     this.office.tick(now);
     for (const { room } of this.solo.values()) room.tick(now);
+    const event = this.event;
+    if (!event || now < event.startsAt) return;
+    if (now >= event.endsAt) { this.finishEvent("time-limit", now); return; }
+    if (!event.tables) this.seatEvent(event, now);
+    if (!event.tables) return;
+    for (const { room } of event.tables) room.tick(now);
+    if (event.tables.every(({ room, seats }) => room.eventBluffFinished || seats.every(({ left }) => left)))
+      this.finishEvent("complete", now);
   }
 
   remove(id: string, now = Date.now()) {
@@ -649,10 +867,18 @@ export class CardGames {
 
   serialize(): CardGamesSaved {
     return { ...this.office.serialize(), solo: [...this.solo].map(([ownerId, { game, room }]) =>
-      ({ ownerId, game, state: room.serialize() })) };
+      ({ ownerId, game, state: room.serialize() })), eventResults: this.lastEventResults,
+      event: this.event && { ...this.event, tables: this.event.tables?.map(({ seats, room }) => ({ seats, state: room.serialize() })) ?? null } };
   }
 
   restore(saved: CardGamesSaved | undefined) {
+    this.lastEventResults = saved?.eventResults ?? null;
+    this.event = saved?.event ? { ...saved.event, tables: saved.event.tables?.map(({ seats, state }) => {
+      for (const seat of seats) if (!this.officePlayers().has(seat.id)) seat.left = true;
+      const room = this.makeEventTable(seats);
+      room.restore(state);
+      return { seats, room };
+    }) ?? null } : null;
     this.solo.clear();
     this.office.restore(saved);
     for (const entry of saved?.solo ?? []) {

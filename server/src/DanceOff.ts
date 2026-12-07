@@ -5,9 +5,11 @@ import {
   type DanceOffAction, type DanceOffParticipant, type DanceOffView,
 } from "../../shared/danceOff";
 import type { OfficeState } from "./state";
+import type { RecordGame } from "./EventStandings";
 
 interface Dancer extends DanceOffParticipant {
   attempted: number[];
+  played?: boolean;
   timingError: number;
   joinedOrder: number;
 }
@@ -29,6 +31,8 @@ export class DanceOff {
   constructor(
     private readonly state: OfficeState,
     private readonly toast: (id: string, text: string) => void,
+    private readonly recordGame: RecordGame,
+    private readonly scoreRound: () => boolean,
   ) {}
 
   get view(): DanceOffView {
@@ -37,7 +41,7 @@ export class DanceOff {
       participants: [...this.dancers.values()]
         .sort((a, b) => Number(a.forfeited) - Number(b.forfeited) || b.score - a.score || b.hits - a.hits ||
           b.bestCombo - a.bestCombo || a.timingError - b.timingError || a.joinedOrder - b.joinedOrder)
-        .map(({ attempted: _attempted, timingError: _timing, joinedOrder: _order, ...participant }) => participant),
+        .map(({ attempted: _attempted, played: _played, timingError: _timing, joinedOrder: _order, ...participant }) => participant),
     };
   }
 
@@ -66,6 +70,7 @@ export class DanceOff {
       const roundId = crypto.randomUUID();
       this.round = {
         ...idleRound(), crown: this.round.crown, phase: "joining", roundId, startsAt,
+        scored: this.scoreRound(),
         notes: createDanceNotes(startsAt, roundId),
         endsAt: startsAt + DANCE_OFF.noteCount * DANCE_OFF.noteSpacingMs +
           DANCE_OFF.hitWindowMs + DANCE_OFF.latencyAllowanceMs,
@@ -115,6 +120,7 @@ export class DanceOff {
     if (error > DANCE_OFF.hitWindowMs || now < note.at - DANCE_OFF.hitWindowMs ||
       now > note.at + DANCE_OFF.hitWindowMs + DANCE_OFF.latencyAllowanceMs) return;
     dancer.attempted.push(action.noteIndex);
+    dancer.played = true;
     const grade = action.direction !== note.direction ? "miss" : error <= DANCE_OFF.perfectWindowMs ? "perfect" : "good";
     const points = grade === "perfect" ? 100 : grade === "good" ? 60 : 0;
     dancer.score += points;
@@ -170,9 +176,23 @@ export class DanceOff {
   private finish(now: number): void {
     this.round.phase = "results";
     // Use the same complete ordering as the public leaderboard for ties.
-    const winner = this.view.participants.find((p) => !p.forfeited && p.score > 0);
+    const participants = this.view.participants;
+    const winner = participants.find((p) => !p.forfeited && p.score > 0);
     this.round.winnerId = winner?.id ?? null;
     this.round.resultsUntil = now + DANCE_OFF.resultMs;
+    const played = participants.filter((dancer) => this.dancers.get(dancer.id)?.played);
+    if (played.length >= 2) {
+      let place = 0;
+      const awards = this.recordGame("dance-off", this.round.roundId, now, this.round.scored === true, played.map((dancer) => {
+        const ranked = !dancer.forfeited && dancer.score > 0;
+        const position = ranked ? ++place : null;
+        return { id: dancer.id, name: dancer.name, score: dancer.score, place: position,
+          detail: `${dancer.forfeited ? "Withdrew · " : ""}${dancer.hits}/${DANCE_OFF.noteCount} hits · ${dancer.bestCombo} best combo`,
+          performance: dancer.hits / DANCE_OFF.noteCount };
+      }));
+      this.round.scored = awards.scored;
+      for (const dancer of this.dancers.values()) dancer.coins = awards.coins.get(dancer.id) ?? 0;
+    } else this.round.scored = false;
     if (winner) {
       this.round.crown = { playerId: winner.id, expiresAt: now + DANCE_OFF.crownMs };
       for (const [id, player] of this.state.players) {

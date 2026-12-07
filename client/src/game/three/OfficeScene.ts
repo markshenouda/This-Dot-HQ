@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import {
+  CARD_TABLE,
   ELEVATOR,
   OFFICE_LEVELS,
   seatById,
@@ -10,8 +11,14 @@ import {
   slideMove,
   isCardTableSeat,
 } from "@shared/world";
-import { BASKETBALL } from "@shared/basketball";
+import { CARD_EVENT_PANEL } from "@shared/cardGames";
+import { BASKETBALL, SHOOTOUT_ID } from "@shared/basketball";
 import { PHOTO_BOOTH } from "@shared/photoBooth";
+import { GROUP_RC_PANEL, RC_FLOOR } from "@shared/rcRace";
+import { GROUP_SWAG_PANEL } from "@shared/swagSprint";
+import { HUNT_CLUES, HUNT_COLLECT_RADIUS, HUNT_ID } from "@shared/scavengerHunt";
+import { GOLF_ID, GROUP_GOLF_PANEL } from "@shared/deskGolf";
+import { ScavengerMarker } from "./ScavengerMarker";
 import { DESK_GOLF, SOLO_GAMES, isSoloGame, type StationGameId } from "@shared/soloGames";
 import { isKitchenStation } from "@shared/food";
 import { isMaintenanceGame, rackById } from "@shared/maintenance";
@@ -54,6 +61,7 @@ import { GolfGame } from "./GolfGame";
 import { ElevatorCabin } from "./ElevatorCabin";
 import { STATION_ACTIVITIES } from "./activities";
 import { StationActivity, type BuildActivity } from "./activities/StationActivity";
+import { groupSwagSprint } from "./activities/SwagSprint";
 import { buildRcCar, loadRcCar, RC_PLAYER_PAINT } from "./rcCar";
 import { lookForPlayer } from "./avatarConfigs";
 import { buildOffice, type ComputerScreen, type OfficeBuild } from "./buildOffice";
@@ -207,9 +215,13 @@ export class OfficeScene {
   private lastCardControlsAt = 0;
   private golf: GolfGame | null = null;
   private stationActivity: StationActivity | null = null;
+  private rcRaceSession: string | null = null;
+  private swagSprintSession: string | null = null;
+  private relocationId = 0;
   private rcRaceLoad: symbol | null = null;
   private readonly requestedRcPits = new WeakSet<THREE.Group>();
   private repairMarker: RepairMarker | null = null;
+  private huntMarker: ScavengerMarker | null = null;
   private readonly remotes = new Map<string, RemoteEntry>();
   private syncedPlayers: OfficeView | null = null;
   private playersUseServerClock = false;
@@ -345,6 +357,7 @@ export class OfficeScene {
     this.closeFirstPersonGame();
     this.closeCardTable();
     this.repairMarker?.dispose(); this.repairMarker = null;
+    this.huntMarker?.dispose(); this.huntMarker = null;
     this.elevatorCabin?.dispose();
     this.elevatorCabin = null;
     this.paperPlanes?.destroy();
@@ -395,6 +408,35 @@ export class OfficeScene {
     if (!this.running) return;
     this.discoAudio.update();
     const view = net.latest, state = useGame.getState();
+    const race = view?.rcRace;
+    if (state.worldPanel === GROUP_RC_PANEL && this.floor === RC_FLOOR && race &&
+      this.rcRaceSession !== race.id && race.racers.some((car) => car.id === net.selfId && !car.retired)) {
+      this.closeFirstPersonGame();
+      void this.openRcRace(race.id);
+    }
+    const shootout = view?.shootout;
+    if (state.worldPanel === SHOOTOUT_ID && this.floor === BASKETBALL.floor && shootout &&
+      this.basketball?.shootoutId !== shootout.id && shootout.players.some((player) => player.id === net.selfId)) {
+      this.closeFirstPersonGame();
+      this.basketball = new BasketballGame(this.scene, (basketballRound) => useGame.setState({ basketballRound }), shootout.id);
+      this.labelRenderer.domElement.style.visibility = "hidden";
+      this.renderer.domElement.style.cursor = "default";
+    }
+    const sprint = view?.swagSprint;
+    if (state.worldPanel === GROUP_SWAG_PANEL && this.floor === SOLO_GAMES["swag-sprint"].floor && sprint &&
+      this.swagSprintSession !== sprint.id && sprint.players.some((player) => player.id === net.selfId)) {
+      this.closeFirstPersonGame();
+      this.swagSprintSession = sprint.id;
+      this.beginStationActivity("swag-sprint", groupSwagSprint(sprint));
+      this.labelRenderer.domElement.style.visibility = "hidden";
+      this.renderer.domElement.style.cursor = "default";
+    }
+    const golf = view?.groupGolf;
+    if (state.worldPanel === GROUP_GOLF_PANEL && this.floor === SOLO_GAMES[GOLF_ID].floor && golf &&
+      this.golf?.tournamentId !== golf.id && golf.players.some((player) => player.id === net.selfId)) {
+      this.closeFirstPersonGame();
+      this.openGolf(golf.id);
+    }
     if (view?.maintenance) {
       this.currentOffice?.maintenance.update(view, time, state.worldPanel === "find-bug");
       this.repairMarker ??= new RepairMarker(this.scene);
@@ -408,6 +450,7 @@ export class OfficeScene {
     this.updateRemotes(dt, time);
     this.positionCreatures();
     this.updatePaperPlanes(dt, time);
+    this.updateHuntMarker(time);
     this.updatePrompt(time);
     this.updateSigns(dt);
     this.updateDust(time);
@@ -508,9 +551,13 @@ export class OfficeScene {
       }
     }
     const seen = new Set<string>();
+    const playing = new Set(view.groupGolf?.players.map((player) => player.id) ??
+      view.cardEvent?.seats.map((seat) => seat.id) ?? view.swagSprint?.players.map((player) => player.id) ??
+      view.shootout?.players.map((player) => player.id) ??
+      view.rcRace?.racers.filter((car) => !car.retired).map((car) => car.id));
 
     for (const player of view.players) {
-      if (player.id === selfId || player.floor !== this.floor) continue;
+      if (player.id === selfId || player.floor !== this.floor || playing.has(player.id)) continue;
       seen.add(player.id);
       let entry = this.remotes.get(player.id);
       const appearanceSignature = JSON.stringify([player.name, player.preset, player.appearance]);
@@ -580,6 +627,12 @@ export class OfficeScene {
     }
 
     const fresh = !this.local;
+    const relocated = this.relocationId !== (self.relocationId ?? 0);
+    this.relocationId = self.relocationId ?? 0;
+    if (relocated) {
+      this.keys.clear();
+      this.dragging = false;
+    }
     if (floorChanged && state.paperPlaneMode) state.setPaperPlaneMode(false);
     if (!this.local) {
       this.local = new Avatar3D({
@@ -596,7 +649,7 @@ export class OfficeScene {
     const riding = ridingCreature(view, selfId);
     const dancing = self.connected && self.floor === DISCO_FLOOR && dancers.has(selfId);
     const poseChanged = self.seatId !== this.localSeatId || self.drinking !== this.localDrinking || eating !== this.localEating || riding !== this.localRiding || dancing !== this.localDancing;
-    if (fresh || floorChanged || poseChanged) {
+    if (fresh || floorChanged || poseChanged || relocated) {
       this.localX = this.lastSentX = self.x;
       this.localZ = this.lastSentZ = self.y;
       this.localDir = this.lastSentDir = self.dir;
@@ -721,7 +774,7 @@ export class OfficeScene {
   private togglePaperPlanes(): void {
     const state = useGame.getState();
     if (state.paperPlaneMode) { state.setPaperPlaneMode(false); return; }
-    if (state.screen !== "game" || !this.local || !net.connected || this.localDancing || state.worldPanel ||
+    if (state.screen !== "game" || !this.local || !net.connected || this.activeHunt() || this.localDancing || state.worldPanel ||
       state.elevatorOpen || state.emoteWheel || state.rosterOpen) return;
     const self = net.latest?.players.find((player) => player.id === net.selfId);
     if (!self?.connected || this.localSeatId || this.localRiding || this.localDrinking || this.localEating || self.food) {
@@ -785,9 +838,11 @@ export class OfficeScene {
     const state = useGame.getState();
     if (state.screen !== "game") return;
 
+    const hunt = this.activeHunt();
     const blocked =
       this.localSeatId !== "" || this.localDrinking || this.localEating || this.localDancing ||
-      Boolean(state.emoteWheel || state.rosterOpen || state.elevatorOpen || state.worldPanel);
+      Boolean(hunt && net.serverNow() < hunt.startsAt) ||
+      Boolean(state.emoteWheel || state.rosterOpen || state.elevatorOpen || state.worldPanel || state.scoreboard);
 
     let forwardInput = 0;
     let rightInput = 0;
@@ -845,14 +900,14 @@ export class OfficeScene {
     this.sendMove(time);
   }
 
-  private sendMove(time: number): void {
+  private sendMove(time: number, immediately = false): void {
     if (!this.local || this.localSeatId || this.localDrinking || this.localEating || this.localDancing) return;
     const moved = Math.hypot(this.localX - this.lastSentX, this.localZ - this.lastSentZ);
     const changed =
       moved > 0.025 ||
       this.localDir !== this.lastSentDir ||
       this.localMoving !== this.lastSentMoving;
-    if (!changed || time - this.lastSendAt < 50) return;
+    if (!changed || (!immediately && time - this.lastSendAt < 50)) return;
 
     net.sendMove({
       floor: this.floor,
@@ -920,6 +975,26 @@ export class OfficeScene {
     state.setPrompt(this.interactionChoice());
   }
 
+  private activeHunt() {
+    const hunt = net.latest?.hunt;
+    const hunter = hunt?.players.find((player) => player.id === net.selfId);
+    return hunt && hunter ? { id: hunt.id, startsAt: hunt.startsAt, endsAt: hunt.endsAt, clue: HUNT_CLUES[hunter.solved] } : null;
+  }
+
+  private updateHuntMarker(time: number): void {
+    const hunt = this.activeHunt();
+    const state = useGame.getState();
+    const clue = hunt?.clue;
+    if (!hunt || !clue || net.serverNow() < hunt.startsAt || clue.floor !== this.floor ||
+      state.screen !== "game" || state.elevatorOpen || state.worldPanel ||
+      distance(this.localX, this.localZ, clue.x, clue.z) > 4.75) {
+      this.huntMarker?.hide();
+      return;
+    }
+    this.huntMarker ??= new ScavengerMarker(this.scene);
+    this.huntMarker.show(clue.x, clue.z, time);
+  }
+
   private loadNearbyRcPit(): void {
     const mount = this.currentOffice?.rcPitMount;
     const station = SOLO_GAMES["rc-race"];
@@ -968,6 +1043,17 @@ export class OfficeScene {
   }
 
   private interactionChoice(): InteractionChoice | null {
+    const hunt = this.activeHunt();
+    if (hunt) {
+      const now = net.serverNow();
+      if (now < hunt.startsAt || now >= hunt.endsAt) return null;
+      const clue = hunt.clue;
+      if (clue?.floor === this.floor && distance(this.localX, this.localZ, clue.x, clue.z) <= HUNT_COLLECT_RADIUS) {
+        return { id: HUNT_ID, kind: "station", label: "Collect clue token", icon: "dot", network: false };
+      }
+      const elevator = nearestStation(this.localX, this.localZ, this.floor, (station) => station.id === "elevator");
+      return elevator ? { id: "elevator", kind: "station", label: elevator.station.label, icon: "elevator", network: false } : null;
+    }
     if (this.localRiding) {
       const station = nearestStation(this.localX, this.localZ, this.floor);
       if (station?.station.id === "elevator") {
@@ -1048,7 +1134,7 @@ export class OfficeScene {
       state.emoteWheel ||
       state.rosterOpen ||
       state.elevatorOpen ||
-      state.worldPanel ||
+      state.worldPanel || state.scoreboard ||
       state.paperPlaneMode ||
       this.localDancing ||
       this.localDrinking || this.localEating
@@ -1067,6 +1153,14 @@ export class OfficeScene {
 
   private localInteraction(stationId: string): void {
     if (!this.local) return;
+    if (stationId === HUNT_ID) {
+      const hunt = this.activeHunt();
+      if (hunt?.clue) {
+        this.sendMove(performance.now(), true);
+        net.scavengerHunt({ action: "collect", huntId: hunt.id, clueId: hunt.clue.id });
+      }
+      return;
+    }
     if (stationId === "card-table") {
       this.keys.clear();
       this.dragging = false;
@@ -1105,8 +1199,8 @@ export class OfficeScene {
         return;
       } else if (stationId === BASKETBALL.id) {
         this.basketball = new BasketballGame(this.scene, (basketballRound) => useGame.setState({ basketballRound }));
-      } else if (stationId === "desk-golf") {
-        this.golf = new GolfGame(this.scene, (golfRound) => useGame.setState({ golfRound }));
+      } else if (stationId === GOLF_ID) {
+        this.openGolf();
       } else {
         this.beginStationActivity(stationId, STATION_ACTIVITIES[stationId]);
       }
@@ -1165,18 +1259,26 @@ export class OfficeScene {
       (stationRound) => useGame.setState({ stationRound }));
   }
 
-  private async openRcRace(): Promise<void> {
+  private async openRcRace(raceId?: string): Promise<void> {
     const request = Symbol();
     this.rcRaceLoad = request;
+    this.rcRaceSession = raceId ?? null;
     useGame.setState({ stationRound: { progress: "", score: "", hint: "", feedback: "Loading RC race…", busy: true } });
-    useGame.getState().setWorldPanel("rc-race");
+    if (!raceId) useGame.getState().setWorldPanel("rc-race");
 
     try {
-      const [{ rcRace }] = await Promise.all([import("./activities/RcRace"), loadRcCar()]);
+      const [{ rcRace, groupRcRace }] = await Promise.all([import("./activities/RcRace"), loadRcCar()]);
       if (this.rcRaceLoad !== request) return;
       const mount = this.currentOffice?.rcPitMount;
-      if (mount) this.showRcPitCar(mount);
-      this.beginStationActivity("rc-race", rcRace);
+      if (mount) {
+        if (raceId) {
+          mount.visible = false;
+          this.renderer.shadowMap.needsUpdate = true;
+        } else {
+          this.showRcPitCar(mount);
+        }
+      }
+      this.beginStationActivity("rc-race", raceId ? groupRcRace(raceId) : rcRace);
       this.labelRenderer.domElement.style.visibility = "hidden";
       this.renderer.domElement.style.cursor = "default";
     } catch (error) {
@@ -1184,13 +1286,28 @@ export class OfficeScene {
       console.warn("[office3d] RC race unavailable", error);
       const state = useGame.getState();
       state.setWorldPanel(null);
-      state.addToast("The RC race couldn’t load. Try the pit again.", "warn");
+      state.addToast(raceId ? "The group RC race couldn’t load." : "The RC race couldn’t load. Try the pit again.", "warn");
     } finally {
       if (this.rcRaceLoad === request) this.rcRaceLoad = null;
     }
   }
 
+  private openGolf(tournamentId?: string): void {
+    this.keys.clear();
+    this.dragging = false;
+    this.golf = new GolfGame(this.scene, (golfRound) => useGame.setState({ golfRound }), tournamentId);
+    this.labelRenderer.domElement.style.visibility = "hidden";
+    this.renderer.domElement.style.cursor = "default";
+  }
+
   private closeFirstPersonGame(): void {
+    const mount = this.currentOffice?.rcPitMount;
+    if (this.rcRaceSession && mount) {
+      mount.visible = true;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    this.rcRaceSession = null;
+    this.swagSprintSession = null;
     if (!this.basketball && !this.golf && !this.stationActivity && !this.rcRaceLoad) return;
     this.rcRaceLoad = null;
     this.basketball?.dispose();
@@ -1237,10 +1354,14 @@ export class OfficeScene {
         this.camera.setViewOffset(width, height, 0, dockHeight / 2, width, height);
     } else if (this.camera.view?.enabled) this.camera.clearViewOffset();
     const fov = isKitchenStation(state.worldPanel) && this.container.clientHeight > this.container.clientWidth ? 65 : 42;
-    if (state.worldPanel !== "card-table" && this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+    const atCardEvent = state.worldPanel === CARD_EVENT_PANEL;
+    const atCardTable = state.worldPanel === "card-table";
+    if (!atCardTable && !atCardEvent && this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     const inGame = state.screen === "game" && Boolean(this.local);
     const shuffleboardSign = this.currentOffice?.shuffleboardSign;
     if (shuffleboardSign) shuffleboardSign.visible = !(inGame && state.worldPanel === "fridge");
+    const golfSign = this.currentOffice?.golfSign;
+    if (golfSign) golfSign.visible = !(inGame && this.golf);
     if (inGame && state.elevatorOpen) {
       if (!this.elevatorCabin) this.elevatorCabin = new ElevatorCabin(this.scene, this.materials);
       this.elevatorCabin.group.visible = true;
@@ -1255,7 +1376,10 @@ export class OfficeScene {
       this.camera.position.copy(this.cameraTargetState.position);
       this.camera.lookAt(this.cameraTargetState.target);
     }
-    if (inGame && state.worldPanel === "card-table" && this.currentOffice && isCardTableSeat(this.localSeatId)) {
+    const eventSeat = atCardEvent ? state.view?.cardEvent?.seats.find(({ id }) => id === state.selfId) : undefined;
+    const cardSeatId = eventSeat ? CARD_TABLE.seatIds[eventSeat.index] : this.localSeatId;
+    if (inGame && this.currentOffice && this.floor === CARD_TABLE.floor &&
+      (eventSeat || (atCardTable && isCardTableSeat(cardSeatId)))) {
       if (!this.cardTable) {
         this.keys.clear();
         this.dragging = false;
@@ -1270,8 +1394,9 @@ export class OfficeScene {
       if (this.currentOffice.cardTableDisplay) this.currentOffice.cardTableDisplay.visible = false;
       if (this.local) this.local.root.visible = false;
       this.labelRenderer.domElement.style.visibility = "hidden";
-      this.cardTable.update(state.cards, state.selfId ?? net.selfId, net.serverNow(), dt);
-      const seat = seatById(this.localSeatId, this.floor);
+      const cards = (state.cards?.mode === "event") === atCardEvent ? state.cards : null;
+      this.cardTable.update(cards, state.selfId ?? net.selfId, net.serverNow(), dt);
+      const seat = seatById(cardSeatId, this.floor);
       if (seat) this.cardTable.setSeat({ x: seat.x, z: seat.z, angle: seat.angle });
       this.cardTable.frameCamera(this.camera, this.container.clientWidth, this.container.clientHeight, seat?.angle);
       if (performance.now() - this.lastCardControlsAt > 150) {
@@ -1533,6 +1658,7 @@ export class OfficeScene {
     }));
     this.offs.push(useGame.subscribe((state, previous) => {
       if (state.screen !== previous.screen) this.discoAudio.update();
+      if (state.scoreboard && !previous.scoreboard) this.onBlur();
       if (previous.paperPlaneMode && !state.paperPlaneMode) {
         this.local?.setPaperPlaneReady(false);
         this.renderer.domElement.style.cursor = "";
@@ -1542,12 +1668,14 @@ export class OfficeScene {
         this.closeCardTable();
         if (state.screen === "game" && isCardTableSeat(this.localSeatId)) net.interact("stand");
       }
+      if (previous.worldPanel === CARD_EVENT_PANEL && state.worldPanel !== CARD_EVENT_PANEL) this.closeCardTable();
       if (isMaintenanceGame(previous.worldPanel) && state.worldPanel !== previous.worldPanel) net.maintenance({ action: "cancel", game: previous.worldPanel });
       if (state.elevatorOpen && !previous.elevatorOpen) {
         this.keys.clear();
         this.dragging = false;
       }
-      if ((previous.worldPanel === "basketball" || isSoloGame(previous.worldPanel)) &&
+      if ((previous.worldPanel === "basketball" || previous.worldPanel === SHOOTOUT_ID ||
+        previous.worldPanel === GROUP_RC_PANEL || previous.worldPanel === GROUP_SWAG_PANEL || previous.worldPanel === GROUP_GOLF_PANEL || isSoloGame(previous.worldPanel)) &&
         state.worldPanel !== previous.worldPanel) this.closeFirstPersonGame();
     }));
     this.offs.push(
@@ -1618,7 +1746,7 @@ export class OfficeScene {
   // Card reference pages get Escape before the general HUD's stand-up shortcut,
   // including after hot reload or reconnect changes listener registration order.
   private onCardKeyDown = (event: KeyboardEvent): void => {
-    if (!this.cardTable) return;
+    if (!this.cardTable || useGame.getState().scoreboard) return;
     const target = event.target as HTMLElement | null;
     if (target && (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)) return;
     if (!["Escape", "ArrowLeft", "ArrowRight"].includes(event.key) && target instanceof HTMLButtonElement) return;
@@ -1629,6 +1757,7 @@ export class OfficeScene {
   };
 
   private onKeyDown = (event: KeyboardEvent): void => {
+    if (useGame.getState().scoreboard) return;
     const key = event.key.toLowerCase();
     if (key === "escape" && useGame.getState().paperPlaneMode) {
       event.preventDefault();
@@ -1828,6 +1957,16 @@ export class OfficeScene {
       const point = this.pointerNdc(event);
       this.cardTable.pointer(this.camera, point.x, point.y, true);
       return;
+    }
+    const hunt = this.activeHunt();
+    if (hunt && net.serverNow() < hunt.startsAt) return;
+    if (this.huntMarker?.root.visible && this.interactionChoice()?.id === HUNT_ID) {
+      this.raycaster.setFromCamera(this.pointerNdc(event), this.camera);
+      this.raycaster.far = Infinity;
+      if (this.raycaster.intersectObject(this.huntMarker.root, true).length) {
+        this.tryInteract();
+        return;
+      }
     }
     if (this.hitsComputerScreen(event) || this.hitsPhotoBooth(event)) {
       this.tryInteract();

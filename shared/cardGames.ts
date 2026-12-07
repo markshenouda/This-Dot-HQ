@@ -12,6 +12,32 @@ export const CLASH_RULES = {
   waterBlock: 3, fireBonus: 3, electricWeakness: 2,
 } as const;
 export const BLUFF_RULES = { turnsEach: 2, claimMs: 25_000, voteMs: 20_000, revealMs: 6_000 } as const;
+export const CARD_EVENT_PANEL = "card-event";
+export const CARD_EVENT_TITLE = "This.Cards · Dot Bluff";
+export const CARD_EVENT_COUNTDOWN_MS = 6_000;
+export const CARD_EVENT_DURATION_MS = 4 * 60_000;
+export const EVENT_BLUFF_RULES = { turnsEach: 1, claimMs: 12_000, voteMs: 10_000, revealMs: 5_000 } as const;
+
+export interface CardEventView {
+  id: string;
+  phase: "countdown" | "playing";
+  startsAt: number;
+  endsAt: number;
+  seats: { id: string; table: number; index: number }[];
+  tableCount: number;
+  finishedTables: number;
+}
+
+export interface CardEventResults {
+  id: string;
+  scored?: boolean;
+  reason: "complete" | "time-limit" | "host-ended" | "not-enough-players";
+  tables: {
+    number: number;
+    finished: boolean;
+    standings: { id: string; name: string; score: number; place: number | null; coins: number; left: boolean }[];
+  }[];
+}
 
 export function clashStats(stage: number) {
   const level = Math.max(0, Math.min(2, stage));
@@ -70,7 +96,7 @@ export interface BluffView {
   reveal: BluffReveal | null;
   winners: string[];
 }
-export interface CardGamesView { serverTime: number; mode: "office" | "solo"; clash: ClashView; bluff: BluffView; }
+export interface CardGamesView { serverTime: number; mode: "office" | "solo" | "event"; clash: ClashView; bluff: BluffView; }
 
 export type CardGameAction =
   | { game: CardGameId; action: "join" | "leave" | "start" | "rematch" | "solo" | "office" }

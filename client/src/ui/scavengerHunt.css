@@ -1,0 +1,66 @@
+.hunt-hud {
+  position: absolute;
+  top: max(24px, env(safe-area-inset-top));
+  left: max(24px, env(safe-area-inset-left));
+  width: min(310px, calc(100vw - 48px));
+  border: 1px solid #cfab6266;
+  border-radius: 14px;
+  background: #17211ded;
+  box-shadow: 0 8px 30px #09120d55;
+  color: var(--ink);
+  padding: 13px 15px 10px;
+}
+.hunt-hud header, .hunt-hud footer, .hunt-clue > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.hunt-hud h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.hunt-hud header span {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--gold);
+  white-space: nowrap;
+}
+.hunt-hud header span[data-low="true"], .hunt-countdown { color: #ffcc87; }
+.hunt-countdown, .hunt-complete { margin: 10px 0 0; font-size: 12px; }
+.hunt-clue {
+  padding: 10px 0 8px;
+  margin-top: 9px;
+  border-top: 1px solid var(--line);
+}
+.hunt-clue > div {
+  color: var(--gold);
+  font-size: 11px;
+}
+.hunt-clue > div span { color: var(--ink-dim); }
+.hunt-clue p { margin: 5px 0 0; font-size: 13px; line-height: 1.45; }
+.hunt-hud footer { color: var(--ink-dim); font-size: 11px; }
+.hunt-hud footer button {
+  pointer-events: auto;
+  flex: none;
+  background: transparent;
+  border: 0;
+  padding: 7px 0 7px 4px;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font: inherit;
+  cursor: pointer;
+}
+.hunt-hud footer button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+@media (max-width: 700px) {
+  .hunt-hud,
+  .hud.is-touch .hunt-hud {
+    top: max(91px, calc(env(safe-area-inset-top) + 80px));
+    left: max(17px, env(safe-area-inset-left));
+    width: min(280px, calc(100vw - 34px));
+    padding: 10px 12px 8px;
+  }
+}

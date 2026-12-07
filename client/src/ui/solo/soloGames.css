@@ -58,6 +58,59 @@
 .activity-hearts { display: flex; gap: 5px; color: #ff827a; font-size: 1.12rem; line-height: 1; }
 .activity-hearts .is-empty { color: #bca29b; }
 
+.rc-race-top {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 12px;
+}
+.rc-race-top .basketball-score {
+  grid-row: span 2;
+  justify-self: start;
+  min-width: 0;
+}
+.rc-race-top .rc-standings {
+  justify-self: end;
+  width: min(208px, 100%);
+}
+.rc-standings {
+  width: min(208px, 45vw);
+  color: #f4ead9;
+  background: #172320ed;
+  border: 1px solid #adc0a955;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.rc-standings h3 {
+  font-size: 0.78rem;
+  margin: 0 0 5px;
+}
+.rc-standings ol {
+  margin: 0;
+  padding-left: 1.35em;
+}
+.rc-standings li {
+  padding: 3px 0;
+}
+.rc-standings li[aria-current] {
+  color: #ffda8c;
+}
+.rc-standings li span {
+  overflow-wrap: anywhere;
+}
+.rc-standings li :is(strong, small) {
+  margin-left: 6px;
+  white-space: nowrap;
+}
+.rc-race-clock {
+  color: #d8cbb9;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.rc-race-clock[data-low="true"] { color: #ffcb83; }
+
 @media (max-height: 590px) and (orientation: landscape) {
   .activity-hud[data-activity="pizza-shuffle"] .basketball-actions {
     left: auto;
@@ -82,6 +135,17 @@
   width: min(230px, calc(48vw - 18px));
   padding: 15px;
 }
+.rc-standings.swag-progress {
+  position: absolute;
+  top: max(144px, calc(env(safe-area-inset-top) + 128px));
+  left: max(18px, env(safe-area-inset-left));
+}
+.swag-progress li {
+  display: flex;
+  justify-content: space-between;
+  gap: 5px;
+}
+.swag-progress li strong { text-align: right; }
 .swag-ticket h3 { margin: 7px 0 12px; font-size: 1rem; }
 .swag-ticket ul { display: grid; gap: 10px; list-style: none; margin: 0 0 14px; padding: 0; }
 .swag-ticket li { display: flex; align-items: center; gap: 7px; font-size: 0.8rem; }

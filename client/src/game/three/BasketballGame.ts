@@ -1,18 +1,17 @@
 import * as THREE from "three";
-import { BASKETBALL } from "@shared/basketball";
+import {
+  BASKETBALL, BASKETBALL_AIM, BASKETBALL_EYE_HEIGHT, BASKETBALL_INITIAL_YAW, BASKETBALL_PITCH, BASKETBALL_STEP,
+  basketballShotZ, launchBasketball, stepBasketball, type BasketballFlight,
+} from "@shared/basketball";
+import { net } from "../net";
 
 export interface BasketballRound {
   results: readonly boolean[];
   inFlight: boolean;
+  ready: boolean;
+  secondsLeft?: number;
+  countdown?: string;
 }
-
-const EYE_HEIGHT = 1.57;
-const RELEASE_HEIGHT = 1.28;
-const FLIGHT_TO_RIM = 0.87;
-const GRAVITY = 9.81;
-const DISTANCE = BASKETBALL.rimX - BASKETBALL.x;
-const HOOP_PITCH = Math.atan2(BASKETBALL.rimY - EYE_HEIGHT, DISTANCE);
-const UP_SPEED = (BASKETBALL.rimY - RELEASE_HEIGHT) / FLIGHT_TO_RIM + GRAVITY * FLIGHT_TO_RIM / 2;
 
 function makeBall(): THREE.Group {
   const radius = BASKETBALL.ballRadius;
@@ -34,31 +33,32 @@ function makeBall(): THREE.Group {
 export class BasketballGame {
   private readonly ball = makeBall();
   private readonly heldBall = this.ball.clone();
-  private readonly velocity = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
-  private readonly rimNormal = new THREE.Vector3();
-  private yaw = -0.105;
-  private pitch = HOOP_PITCH;
-  private elapsed = 0;
-  private scored = false;
-  private results: boolean[] = [];
+  private yaw = BASKETBALL_INITIAL_YAW;
+  private pitch = BASKETBALL_PITCH;
+  private flight: BasketballFlight | null = null;
+  private displayTime = 0;
+  private launchedAt = 0;
+  private results: readonly boolean[] = [];
+  private published: BasketballRound | null = null;
 
-  constructor(scene: THREE.Scene, private readonly onRound: (round: BasketballRound) => void) {
+  constructor(
+    scene: THREE.Scene,
+    private readonly onRound: (round: BasketballRound) => void,
+    readonly shootoutId?: string,
+  ) {
     scene.add(this.ball, this.heldBall);
-    this.publish();
-  }
-
-  private get shotZ(): number {
-    return BASKETBALL.z + BASKETBALL.shots[Math.min(this.results.length, BASKETBALL.shots.length - 1)];
+    if (shootoutId) this.updateShootout();
+    else this.publish({ results: this.results, inFlight: false, ready: true });
   }
 
   aim(yaw: number, pitch: number): void {
-    this.yaw = THREE.MathUtils.clamp(this.yaw + yaw, -0.38, 0.38);
-    this.pitch = THREE.MathUtils.clamp(this.pitch + pitch, -0.12, 0.38);
+    this.yaw = THREE.MathUtils.clamp(this.yaw + yaw, BASKETBALL_AIM.minYaw, BASKETBALL_AIM.maxYaw);
+    this.pitch = THREE.MathUtils.clamp(this.pitch + pitch, BASKETBALL_AIM.minPitch, BASKETBALL_AIM.maxPitch);
   }
 
   frameCamera(camera: THREE.PerspectiveCamera): void {
-    camera.position.set(BASKETBALL.x, EYE_HEIGHT, this.shotZ);
+    camera.position.set(BASKETBALL.x, BASKETBALL_EYE_HEIGHT, basketballShotZ(this.results.length));
     this.direction.set(Math.cos(this.pitch) * Math.cos(this.yaw), Math.sin(this.pitch),
       Math.cos(this.pitch) * Math.sin(this.yaw));
     camera.lookAt(this.direction.add(camera.position));
@@ -70,85 +70,90 @@ export class BasketballGame {
   }
 
   shoot(): void {
-    if (this.ball.visible || this.results.length >= BASKETBALL.shots.length) return;
-    const shotZ = this.shotZ;
-    const range = Math.hypot(DISTANCE, shotZ - BASKETBALL.z);
-    const forwardSpeed = range / FLIGHT_TO_RIM;
-    const speed = Math.hypot(forwardSpeed, UP_SPEED);
-    // Aiming at the rim adds the lift needed to send the ball through on its way down.
-    const reticlePitch = Math.atan2(BASKETBALL.rimY - EYE_HEIGHT, range);
-    const launchPitch = this.pitch + Math.atan2(UP_SPEED, forwardSpeed) - reticlePitch;
-    const horizontal = speed * Math.cos(launchPitch);
-    this.velocity.set(horizontal * Math.cos(this.yaw), speed * Math.sin(launchPitch), horizontal * Math.sin(this.yaw));
-    this.ball.position.set(BASKETBALL.x, RELEASE_HEIGHT, shotZ);
-    this.ball.rotation.set(0, 0, 0);
-    this.ball.visible = true;
-    this.elapsed = 0;
-    this.scored = false;
-    this.publish();
+    if (this.shootoutId) {
+      const match = net.latest?.shootout;
+      const player = match?.players.find((entry) => entry.id === net.selfId);
+      const now = net.serverNow();
+      if (!match || match.id !== this.shootoutId || !player || player.shot || player.results.length >= BASKETBALL.shots.length ||
+        now < match.startsAt || now >= match.endsAt) return;
+      net.shootout({ action: "shoot", shootoutId: match.id, attempt: player.results.length, yaw: this.yaw, pitch: this.pitch });
+      return;
+    }
+    if (this.flight || this.results.length >= BASKETBALL.shots.length) return;
+    this.beginFlight(this.results.length, this.yaw, this.pitch);
+    this.publish({ results: this.results, inFlight: true, ready: false });
   }
 
   replay(): void {
-    if (this.results.length < BASKETBALL.shots.length) return;
+    if (this.shootoutId || this.results.length < BASKETBALL.shots.length) return;
     this.results = [];
-    this.yaw = -0.105;
-    this.pitch = HOOP_PITCH;
-    this.publish();
+    this.yaw = BASKETBALL_INITIAL_YAW;
+    this.pitch = BASKETBALL_PITCH;
+    this.publish({ results: this.results, inFlight: false, ready: true });
   }
 
   update(dt: number): void {
-    if (!this.ball.visible) return;
-    const steps = Math.ceil(dt * 120);
-    for (let i = 0; i < steps && this.ball.visible; i += 1) this.step(dt / steps);
+    if (this.shootoutId) {
+      this.updateShootout();
+      return;
+    }
+    if (!this.flight) return;
+    this.displayTime += dt;
+    this.drawFlight(this.displayTime);
+    if (!this.flight.done) return;
+    this.results = [...this.results, this.flight.madeAt !== null];
+    this.flight = null;
+    this.publish({ results: this.results, inFlight: false, ready: this.results.length < BASKETBALL.shots.length });
   }
 
-  private step(dt: number): void {
-    const { ballRadius, boardX, wallX, rimX, rimY, rimRadius, rimThickness, z } = BASKETBALL;
-    const point = this.ball.position;
-    const previousY = point.y;
-    point.addScaledVector(this.velocity, dt);
-    point.y -= 0.5 * GRAVITY * dt * dt;
-    this.velocity.y -= GRAVITY * dt;
-    this.ball.rotateZ(-this.velocity.x * dt * 2.3);
-
-    const offsetX = point.x - rimX;
-    const offsetZ = point.z - z;
-    const radial = Math.hypot(offsetX, offsetZ);
-    const contactRadius = ballRadius + rimThickness;
-    if (radial > 0 && Math.abs(radial - rimRadius) < contactRadius && Math.abs(point.y - rimY) < contactRadius) {
-      const nearestFactor = 1 - rimRadius / radial;
-      this.rimNormal.set(offsetX * nearestFactor, point.y - rimY, offsetZ * nearestFactor);
-      const separation = this.rimNormal.length();
-      if (separation > 0 && separation < contactRadius) {
-        this.rimNormal.divideScalar(separation);
-        const approach = this.velocity.dot(this.rimNormal);
-        if (approach < 0) this.velocity.addScaledVector(this.rimNormal, -1.52 * approach);
-        point.addScaledVector(this.rimNormal, contactRadius - separation);
+  private updateShootout(): void {
+    const match = net.latest?.shootout;
+    const player = match?.players.find((entry) => entry.id === net.selfId);
+    if (!match || match.id !== this.shootoutId || !player) return;
+    const now = net.serverNow();
+    this.results = player.results;
+    if (player.shot) {
+      const shot = player.shot;
+      if (!this.flight || this.launchedAt !== shot.launchedAt) {
+        this.launchedAt = shot.launchedAt;
+        this.beginFlight(shot.attempt, shot.yaw, shot.pitch);
       }
+      this.drawFlight(Math.max(0, now - shot.launchedAt) / 1000);
+    } else {
+      this.flight = null;
+      this.ball.visible = false;
     }
-
-    if (previousY >= rimY && point.y < rimY && this.velocity.y < 0 &&
-      Math.hypot(point.x - rimX, point.z - z) < rimRadius - rimThickness - ballRadius) {
-      this.scored = true;
-    }
-
-    const overBoard = Math.abs(point.z - z) <= 0.61 + ballRadius &&
-      point.y >= rimY - 0.11 - ballRadius && point.y <= rimY + 0.53 + ballRadius;
-    const backstop = (overBoard ? boardX - 0.03 : wallX) - ballRadius;
-    if (this.velocity.x > 0 && point.x >= backstop) {
-      point.x = backstop;
-      this.velocity.x *= -0.57;
-    }
-
-    this.elapsed += dt;
-    if (point.y > ballRadius && this.elapsed < 3) return;
-    this.ball.visible = false;
-    this.results = [...this.results, this.scored];
-    this.publish();
+    const elapsed = now - match.startsAt;
+    const secondsLeft = Math.max(0, Math.ceil((match.endsAt - Math.max(now, match.startsAt)) / 1000));
+    const countdown = elapsed < 0 ? String(Math.ceil(-elapsed / 1000)) : elapsed < 850 ? "GO!" : undefined;
+    this.publish({ results: this.results, inFlight: Boolean(player.shot), secondsLeft, countdown,
+      ready: elapsed >= 0 && secondsLeft > 0 && !player.shot && player.results.length < BASKETBALL.shots.length });
   }
 
-  private publish(): void {
-    this.onRound({ results: this.results, inFlight: this.ball.visible });
+  private beginFlight(attempt: number, yaw: number, pitch: number): void {
+    this.flight = launchBasketball(attempt, { yaw, pitch });
+    this.displayTime = 0;
+    this.ball.position.set(this.flight.x, this.flight.y, this.flight.z);
+    this.ball.rotation.set(0, 0, 0);
+    this.ball.visible = true;
+  }
+
+  private drawFlight(seconds: number): void {
+    const flight = this.flight;
+    if (!flight) return;
+    const x = flight.x;
+    while (!flight.done && flight.elapsed + BASKETBALL_STEP <= seconds + 1e-6) stepBasketball(flight);
+    this.ball.position.set(flight.x, flight.y, flight.z);
+    this.ball.rotateZ((x - flight.x) * 2.3);
+    this.ball.visible = !flight.done;
+  }
+
+  private publish(round: BasketballRound): void {
+    const previous = this.published;
+    if (previous && previous.results === round.results && previous.inFlight === round.inFlight &&
+      previous.ready === round.ready && previous.secondsLeft === round.secondsLeft && previous.countdown === round.countdown) return;
+    this.published = round;
+    this.onRound(round);
   }
 
   dispose(): void {

@@ -42,6 +42,7 @@ export interface OfficeBuild {
   kitchen: KitchenScene | null;
   /** Kept whole so the fridge close-up can hide the label, frame and posts together. */
   shuffleboardSign: THREE.Group | null;
+  golfSign: THREE.Group | null;
   /** Idle deck and felt, replaced by the interactive board while seated. */
   cardTableDisplay: THREE.Group | null;
   rcPitMount: THREE.Group | null;
@@ -2079,6 +2080,7 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
   let elevatorDoor: THREE.Mesh | null = null;
   let photoBooth: THREE.Group | null = null;
   let shuffleboardSign: THREE.Group | null = null;
+  let golfSign: THREE.Group | null = null;
   let rcPitMount: THREE.Group | null = null;
   const rugTextures = new Map<string, THREE.Texture>();
   const level = OFFICE_LEVELS[floor];
@@ -2094,10 +2096,13 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
     const label = EVENT_LABELS[entry.id];
     const prop = label ? { ...entry, label } : entry;
     if (kitchen && (prop.id === "break-fridge" || prop.id === "break-vending")) continue;
-    if (kitchen && prop.id === "pizza-shuffle-sign") {
-      shuffleboardSign = new THREE.Group();
-      shuffleboardSign.name = prop.id;
-      buildPlacard(shuffleboardSign, prop, mats);
+    if ((kitchen && prop.id === "pizza-shuffle-sign") || prop.id === "desk-golf-sign") {
+      const sign = new THREE.Group();
+      sign.name = prop.id;
+      buildPlacard(sign, prop, mats);
+      group.add(sign);
+      if (prop.id === "desk-golf-sign") golfSign = sign;
+      else shuffleboardSign = sign;
     } else if (prop.kind === "elevator") {
       elevatorDoor = buildElevator(group, prop, mats, floor);
       occluders.push(elevatorDoor);
@@ -2124,7 +2129,6 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
   batchFurniture(furniture, new Set([...computerScreens.values()].map(({ mesh }) => mesh)));
   group.add(furniture);
   const cardTableDisplay = floor === CARD_TABLE.floor ? buildCardTableDisplay(group, mats) : null;
-  if (shuffleboardSign) group.add(shuffleboardSign);
   group.traverse((child) => {
     if (child.userData.signFace && (child instanceof THREE.Mesh || child instanceof THREE.Sprite)) {
       placards.push(child);
@@ -2144,7 +2148,7 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
 
   return {
     group, shadowLight, occluders, computerScreens, elevatorDoor, photoBooth, placards,
-    kitchen, shuffleboardSign, cardTableDisplay, rcPitMount, maintenance, disco,
+    kitchen, shuffleboardSign, golfSign, cardTableDisplay, rcPitMount, maintenance, disco,
     dispose() {
       group.removeFromParent();
       kitchen?.dispose();

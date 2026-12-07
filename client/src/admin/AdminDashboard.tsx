@@ -1,16 +1,63 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import type { EventStats } from "@shared/event";
-import { floorLabel } from "@shared/constants";
+import type { AdminAction, AdminHostedStart, AdminPlayer, EventStats } from "@shared/event";
+import { OFFICE_FLOOR_IDS, floorLabel, type FloorId } from "@shared/constants";
+import { RC_ROUND_MS } from "@shared/rcRace";
+import { BASKETBALL, SHOOTOUT_ROUND_MS } from "@shared/basketball";
+import { SWAG_ROUND_MS, SWAG_SPRINT, formatSwagAccuracy } from "@shared/swagSprint";
+import { HUNT_CLUES, HUNT_ROUND_MS, HUNT_TITLE } from "@shared/scavengerHunt";
+import { CARD_EVENT_DURATION_MS, CARD_EVENT_TITLE, CARD_GAMES } from "@shared/cardGames";
+import { GOLF_ROUND_MS, GOLF_TITLE } from "@shared/deskGolf";
+import { DESK_GOLF } from "@shared/soloGames";
+import { EventLeaderboard, EventScoringTable } from "../ui/EventLeaderboard";
 import "./admin.css";
+
+function FloorSelect({ value, label, onChange, exclude }: {
+  value: FloorId | "";
+  label: string;
+  onChange: (floor: FloorId | "") => void;
+  exclude?: FloorId | "";
+}) {
+  return (
+    <select aria-label={label} value={value} onChange={(event) => {
+      const value = event.currentTarget.value;
+      onChange(OFFICE_FLOOR_IDS.find((floor) => String(floor) === value) ?? "");
+    }}>
+      <option value="">Choose floor</option>
+      {OFFICE_FLOOR_IDS.filter((floor) => floor !== exclude).map((floor) =>
+        <option value={floor} key={floor}>{floorLabel(floor)}</option>)}
+    </select>
+  );
+}
+
+function PlayerTransfer({ player, busy, onAction }: {
+  player: AdminPlayer;
+  busy: boolean;
+  onAction: (action: AdminAction) => void;
+}) {
+  const [floor, setFloor] = useState<FloorId | "">("");
+  return (
+    <form className="admin-transfer" onSubmit={(event) => {
+      event.preventDefault();
+      if (floor !== "") onAction({ action: "move", playerId: player.id, from: player.floor, to: floor });
+    }}>
+      <FloorSelect label={`Destination for ${player.name}`} value={floor} onChange={setFloor} exclude={player.floor} />
+      <button type="submit" aria-label={`Move ${player.name}`} disabled={busy || floor === ""}>Move</button>
+    </form>
+  );
+}
 
 export default function AdminDashboard() {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [practice, setPractice] = useState(false);
   const [stats, setStats] = useState<EventStats | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
+  const [from, setFrom] = useState<FloorId | "">("");
+  const [to, setTo] = useState<FloorId | "">("");
+  const [feedback, setFeedback] = useState<{ section: "move" | "games" | "scoring"; text: string; failed?: boolean } | null>(null);
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -23,7 +70,7 @@ export default function AdminDashboard() {
       if (!response.ok)
         throw new Error("The event server is unavailable. Retrying…");
       const next = (await response.json()) as EventStats;
-      setStats(next);
+      setStats((current) => current && current.updatedAt > next.updatedAt ? current : next);
       setAuthenticated(true);
       setError(null);
     } catch (cause) {
@@ -80,8 +127,36 @@ export default function AdminDashboard() {
       setAuthenticated(false);
       setStats(null);
       setError(null);
+      setFeedback(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not sign out.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runAction = async (action: AdminAction) => {
+    const section = action.action === "move" ? "move" : action.action === "score-next" ? "scoring" : "games";
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const response = await fetch("/api/admin/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(action),
+      });
+      if (response.status === 401) {
+        setAuthenticated(false);
+        setStats(null);
+        setError("Sign in again to manage the event.");
+        return;
+      }
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not update the event.");
+      setStats((current) => current && current.updatedAt > result.stats.updatedAt ? current : result.stats);
+      setFeedback({ section, text: result.message });
+    } catch (cause) {
+      setFeedback({ section, text: cause instanceof Error ? cause.message : "Could not update the event.", failed: true });
     } finally {
       setBusy(false);
     }
@@ -96,7 +171,7 @@ export default function AdminDashboard() {
           </div>
           <span className="admin-eyebrow">THIS DOT HQ · EVENT DESK</span>
           <h1 id="admin-title">Your event, at a glance.</h1>
-          <p>Sign in to see who’s here and follow live attendance.</p>
+          <p>Sign in to manage players and host group games.</p>
           {authenticated === null ? (
             <p role="status">Connecting to the event…</p>
           ) : (
@@ -163,6 +238,21 @@ export default function AdminDashboard() {
       note: "Highest attendance this event",
     },
   ];
+  const race = stats.rcRace;
+  const lastWinner = stats.rcResults?.standings.find((row) => row.place === 1);
+  const shootout = stats.shootout;
+  const topShooters = stats.shootoutResults?.standings.filter((row) => row.place === 1) ?? [];
+  const swagSprint = stats.swagSprint;
+  const topPackers = stats.swagResults?.standings.filter((row) => row.place === 1) ?? [];
+  const hunt = stats.hunt;
+  const topHunters = stats.huntResults?.standings.filter((row) => row.place === 1) ?? [];
+  const cardEvent = stats.cardEvent;
+  const cardWinners = stats.cardEventResults?.tables.flatMap(({ standings }) => standings.filter((row) => row.place === 1));
+  const golf = stats.groupGolf;
+  const golfWinners = stats.golfResults?.standings.filter(({ place }) => place === 1) ?? [];
+  const canStartGame = !busy && stats.online > 0 && !race && !shootout && !swagSprint && !hunt && !cardEvent && !golf;
+  const onSourceFloor = stats.players.filter((player) => player.floor === from).length;
+  const startGame = (action: AdminHostedStart) => void runAction({ action, scored: !practice });
   return (
     <div className="admin-shell admin-dashboard">
       <aside className="admin-sidebar">
@@ -179,6 +269,8 @@ export default function AdminDashboard() {
         </div>
         <nav aria-label="Dashboard">
           <a href="#overview">Overview</a>
+          <a href="#group-games">Group games</a>
+          <a href="#event-standings">Leaderboard</a>
           <a href="#players">Players</a>
         </nav>
         <div className="admin-sidebar-foot">
@@ -215,6 +307,155 @@ export default function AdminDashboard() {
               <p>{card.note}</p>
             </article>
           ))}
+        </section>
+        <section className="admin-panel admin-race" id="group-games" aria-label="Group games">
+          <label className="admin-practice-toggle">
+            <input type="checkbox" checked={practice} onChange={(event) => setPractice(event.target.checked)} />
+            Start hosted games as practice
+          </label>
+          <div className="admin-panel-head admin-group-game">
+            <div>
+              <h2 id="group-race-title">Group RC race</h2>
+              <p>{race ? "Everyone plays on the same track." :
+                `Bring everyone online to the Office RC Grand Prix. Races last up to ${RC_ROUND_MS / 60_000} minutes.`}</p>
+              {stats.rcResults && <p>{lastWinner ? `Last winner · ${lastWinner.name} · +${lastWinner.coins} coins` : "Last race had no finishers."}</p>}
+            </div>
+            {race ? (
+              <div className="admin-race-controls">
+                <span className="admin-player-status" role="status">
+                  {race.phase === "countdown" ? "Starting" : "In progress"}
+                  {" · "}{race.racing} racing · {race.finished} finished
+                </span>
+                <button type="button" className="admin-secondary" disabled={busy}
+                  onClick={() => void runAction({ action: "end-race", raceId: race.id })}>End race</button>
+              </div>
+            ) : (
+              <button type="button" disabled={!canStartGame}
+                onClick={() => startGame("start-race")}>Start group RC race</button>
+            )}
+          </div>
+          <div className="admin-panel-head admin-group-game">
+            <div>
+              <h2>Basketball Shootout</h2>
+              <p>{BASKETBALL.shots.length} shots from the same spots in {SHOOTOUT_ROUND_MS / 1000} seconds.</p>
+              {stats.shootoutResults && <p>{topShooters.length
+                ? `Last top score · ${topShooters.map((row) => row.name).join(", ")} · ${topShooters[0].baskets} ${topShooters[0].baskets === 1 ? "basket" : "baskets"}`
+                : "No ranked scores in the last shootout."}</p>}
+            </div>
+            {shootout ? (
+              <div className="admin-race-controls">
+                <span className="admin-player-status" role="status">
+                  {shootout.phase === "countdown" ? "Starting" : "In progress"}
+                  {" · "}{shootout.players} on court · {shootout.finished} finished
+                </span>
+                <button type="button" className="admin-secondary" disabled={busy}
+                  onClick={() => void runAction({ action: "end-shootout", shootoutId: shootout.id })}>End shootout</button>
+              </div>
+            ) : (
+              <button type="button" disabled={!canStartGame}
+                onClick={() => startGame("start-shootout")}>Start Basketball Shootout</button>
+            )}
+          </div>
+          <div className="admin-panel-head admin-group-game">
+            <div>
+              <h2>Swag Box Sprint</h2>
+              <p>{SWAG_SPRINT.recipients.length} shared orders in {SWAG_ROUND_MS / 60_000} minutes. Accuracy first, then time.</p>
+              {stats.swagResults && <p>{topPackers.length
+                ? `Last top score · ${topPackers.map((row) => row.name).join(", ")} · ${formatSwagAccuracy(topPackers[0].accuracy)} accuracy`
+                : "No finishers in the last sprint."}</p>}
+            </div>
+            {swagSprint ? (
+              <div className="admin-race-controls">
+                <span className="admin-player-status" role="status">
+                  {swagSprint.phase === "countdown" ? "Starting" : "In progress"}
+                  {" · "}{swagSprint.players} at the packing desk · {swagSprint.finished} finished
+                </span>
+                <button type="button" className="admin-secondary" disabled={busy}
+                  onClick={() => void runAction({ action: "end-swag", sprintId: swagSprint.id })}>End sprint</button>
+              </div>
+            ) : (
+              <button type="button" disabled={!canStartGame}
+                onClick={() => startGame("start-swag")}>Start Swag Box Sprint</button>
+            )}
+          </div>
+          <div className="admin-panel-head admin-group-game">
+            <div>
+              <h2>{HUNT_TITLE}</h2>
+              <p>{HUNT_CLUES.length} shared clues across the office floors in {HUNT_ROUND_MS / 60_000} minutes.</p>
+              {stats.huntResults && <p>{topHunters.length
+                ? `Last top score · ${topHunters.map((row) => row.name).join(", ")} · ${topHunters[0].solved} ${topHunters[0].solved === 1 ? "clue" : "clues"}`
+                : "No clues found in the last hunt."}</p>}
+            </div>
+            {hunt ? (
+              <div className="admin-race-controls">
+                <span className="admin-player-status" role="status">
+                  {hunt.phase === "countdown" ? "Starting" : "In progress"}
+                  {" · "}{hunt.players} hunting · {hunt.finished} finished
+                </span>
+                <button type="button" className="admin-secondary" disabled={busy}
+                  onClick={() => void runAction({ action: "end-hunt", huntId: hunt.id })}>End hunt</button>
+              </div>
+            ) : (
+              <button type="button" disabled={!canStartGame}
+                onClick={() => startGame("start-hunt")}>Start Office Scavenger Hunt</button>
+            )}
+          </div>
+          <div className="admin-panel-head admin-group-game">
+            <div>
+              <h2>{CARD_EVENT_TITLE}</h2>
+              <p>Seats everyone online at tables of 3–8. One speaking turn each in up to {CARD_EVENT_DURATION_MS / 60_000} minutes.</p>
+              {cardWinners?.length ? <p>Last table winners · {cardWinners.map(({ name }) => name).join(", ")}</p> : null}
+            </div>
+            {cardEvent ? (
+              <div className="admin-race-controls">
+                <span className="admin-player-status" role="status">
+                  {cardEvent.phase === "countdown" ? "Starting" :
+                    `${cardEvent.seats.length} seated · ${cardEvent.finishedTables}/${cardEvent.tableCount} tables finished`}
+                </span>
+                <button type="button" className="admin-secondary" disabled={busy}
+                  onClick={() => void runAction({ action: "end-card-event", eventId: cardEvent.id })}>End Dot Bluff</button>
+              </div>
+            ) : (
+              <button type="button" disabled={!canStartGame || stats.online < CARD_GAMES["dot-bluff"].minPlayers}
+                onClick={() => startGame("start-card-event")}>Start Dot Bluff</button>
+            )}
+          </div>
+          <div className="admin-panel-head admin-group-game">
+            <div>
+              <h2>{GOLF_TITLE}</h2>
+              <p>{DESK_GOLF.holes.length} shared holes in {GOLF_ROUND_MS / 60_000} minutes. Fewest strokes wins, then finish time.</p>
+              {golfWinners.length > 0 && <p>Last winner{golfWinners.length === 1 ? "" : "s"} · {golfWinners.map(({ name }) => name).join(", ")} · {golfWinners[0].strokes} strokes</p>}
+            </div>
+            {golf ? (
+              <div className="admin-race-controls">
+                <span className="admin-player-status" role="status">
+                  {golf.phase === "countdown" ? "Starting" : "Putting"} · {golf.players} players · {golf.finished} finished
+                </span>
+                <button type="button" className="admin-secondary" disabled={busy}
+                  onClick={() => void runAction({ action: "end-golf", golfId: golf.id })}>End Desk Golf</button>
+              </div>
+            ) : (
+              <button type="button" disabled={!canStartGame}
+                onClick={() => startGame("start-golf")}>Start Desk Golf</button>
+            )}
+          </div>
+          {feedback?.section === "games" && (
+            <p className="admin-action-feedback" data-failed={feedback.failed} role={feedback.failed ? "alert" : "status"}>{feedback.text}</p>
+          )}
+        </section>
+        <section className="admin-panel admin-event-board" id="event-standings" aria-labelledby="event-standings-title">
+          <div className="admin-panel-head">
+            <div>
+              <h2 id="event-standings-title">Event leaderboard</h2>
+              <p>Ranked by prize coins from scored multiplayer rounds. Hosted games switch to practice once their scored rounds are complete.</p>
+            </div>
+          </div>
+          <EventLeaderboard standings={stats.eventStandings ?? []} />
+          <EventScoringTable scoring={stats.eventScoring} busy={busy}
+            onScoreNext={(game, enabled) => void runAction({ action: "score-next", game, enabled })} />
+          {feedback?.section === "scoring" && (
+            <p className="admin-action-feedback" data-failed={feedback.failed} role={feedback.failed ? "alert" : "status"}>{feedback.text}</p>
+          )}
         </section>
         <section
           className="admin-panel"
@@ -253,6 +494,25 @@ export default function AdminDashboard() {
               </select>
             </div>
           </div>
+          <div className="admin-floor-controls">
+            <form className="admin-transfer admin-bulk-transfer" onSubmit={(event) => {
+              event.preventDefault();
+              if (from !== "" && to !== "") void runAction({ action: "move", from, to });
+            }}>
+              <strong>Move everyone on a floor</strong>
+              <label>From <FloorSelect label="Source floor" value={from} onChange={(floor) => {
+                setFrom(floor);
+                if (to === floor) setTo("");
+              }} /></label>
+              <label>To <FloorSelect label="Destination floor" value={to} onChange={setTo} exclude={from} /></label>
+              <button type="submit" disabled={busy || to === "" || onSourceFloor === 0}>
+                Move {from === "" ? "players" : `${onSourceFloor} ${onSourceFloor === 1 ? "player" : "players"}`}
+              </button>
+            </form>
+            {feedback?.section === "move" && (
+              <p className="admin-action-feedback" data-failed={feedback.failed} role={feedback.failed ? "alert" : "status"}>{feedback.text}</p>
+            )}
+          </div>
           <div className="admin-table-wrap">
             <table>
               <thead>
@@ -262,6 +522,7 @@ export default function AdminDashboard() {
                   <th>Location</th>
                   <th>Activity</th>
                   <th>Joined</th>
+                  <th>Move to floor</th>
                 </tr>
               </thead>
               <tbody>
@@ -292,11 +553,14 @@ export default function AdminDashboard() {
                         minute: "2-digit",
                       })}
                     </td>
+                    <td>
+                      <PlayerTransfer key={player.floor} player={player} busy={busy} onAction={(action) => void runAction(action)} />
+                    </td>
                   </tr>
                 ))}
                 {!players.length && (
                   <tr>
-                    <td colSpan={5} className="admin-empty">
+                    <td colSpan={6} className="admin-empty">
                       {stats.players.length
                         ? "No players match your filters."
                         : "The office is ready. Players will appear here when they join."}

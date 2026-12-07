@@ -7,7 +7,7 @@ import type {
 } from "@shared/protocol";
 import type { FloorId } from "@shared/constants";
 import { isKitchenStation, type KitchenStation } from "@shared/food";
-import { BASKETBALL } from "@shared/basketball";
+import { BASKETBALL, SHOOTOUT_ID } from "@shared/basketball";
 import { isSoloGame, SOLO_GAMES, type SoloGameId } from "@shared/soloGames";
 import { bus } from "./game/bus";
 import type { BasketballRound } from "./game/three/BasketballGame";
@@ -15,8 +15,12 @@ import type { GolfRound } from "./game/three/GolfGame";
 import type { StationRound } from "./game/three/activities/StationActivity";
 import { net } from "./game/net";
 import type { StartupProgress } from "./game/startupAssets";
-import type { CardGamesView } from "@shared/cardGames";
+import { CARD_EVENT_PANEL, type CardGamesView } from "@shared/cardGames";
 import { PHOTO_BOOTH } from "@shared/photoBooth";
+import { GROUP_RC_PANEL } from "@shared/rcRace";
+import { GROUP_SWAG_PANEL } from "@shared/swagSprint";
+import { HUNT_ID } from "@shared/scavengerHunt";
+import { GROUP_GOLF_PANEL } from "@shared/deskGolf";
 
 export interface ToastItem {
   id: string;
@@ -40,10 +44,15 @@ type WorldPanel =
   | "computer"
   | "menu"
   | "basketball"
+  | typeof SHOOTOUT_ID
   | KitchenStation
   | "server-console"
   | "rack-inspection"
   | "card-table"
+  | typeof CARD_EVENT_PANEL
+  | typeof GROUP_RC_PANEL
+  | typeof GROUP_SWAG_PANEL
+  | typeof GROUP_GOLF_PANEL
   | typeof PHOTO_BOOTH.id
   | SoloGameId;
 
@@ -70,6 +79,7 @@ interface GameState {
   rosterOpen: boolean;
   elevatorOpen: boolean;
   worldPanel: WorldPanel | null;
+  scoreboard: "event" | "race" | "shootout" | "swag" | "hunt" | "card-event" | "golf" | null;
   inspectedRackId: string | null;
   basketballRound: BasketballRound | null;
   golfRound: GolfRound | null;
@@ -90,6 +100,7 @@ interface GameState {
   toggleRoster: (open?: boolean) => void;
   setElevatorOpen: (open: boolean) => void;
   setWorldPanel: (panel: WorldPanel | null) => void;
+  setScoreboard: (panel: GameState["scoreboard"]) => void;
   takeElevator: (floor: FloorId) => void;
   addToast: (text: string, tone?: ToastTone) => void;
   dismissError: () => void;
@@ -157,6 +168,7 @@ export const useGame = create<GameState>((set, get) => ({
   rosterOpen: false,
   elevatorOpen: false,
   worldPanel: null,
+  scoreboard: null,
   inspectedRackId: null,
   basketballRound: null,
   golfRound: null,
@@ -208,7 +220,8 @@ export const useGame = create<GameState>((set, get) => ({
 
         rosterOpen: false,
         elevatorOpen: false,
-        worldPanel: null,
+        worldPanel: hostedPanel(net.latest),
+        scoreboard: null,
       });
     } catch (error) {
       console.error("[join]", error);
@@ -235,6 +248,7 @@ export const useGame = create<GameState>((set, get) => ({
       rosterOpen: false,
       elevatorOpen: false,
       worldPanel: null,
+      scoreboard: null,
     });
   },
 
@@ -273,7 +287,32 @@ export const useGame = create<GameState>((set, get) => ({
     set((state) => ({ rosterOpen: open ?? !state.rosterOpen })),
   setElevatorOpen: (open) => set({ elevatorOpen: open, prompt: null }),
   standUp: () => net.interact("stand"),
+  setScoreboard: (scoreboard) => set({ scoreboard }),
   setWorldPanel: (panel) => {
+    if (get().worldPanel === GROUP_GOLF_PANEL) {
+      const golf = net.latest?.groupGolf;
+      if (panel === null && golf) net.groupGolf({ action: "leave", golfId: golf.id });
+      return;
+    }
+    if (get().worldPanel === CARD_EVENT_PANEL) {
+      if (panel === null) net.cards({ game: "dot-bluff", action: "leave" });
+      return;
+    }
+    if (get().worldPanel === GROUP_SWAG_PANEL) {
+      const sprint = net.latest?.swagSprint;
+      if (panel === null && sprint) net.swagSprint({ action: "leave", sprintId: sprint.id });
+      return;
+    }
+    if (get().worldPanel === SHOOTOUT_ID) {
+      const shootout = net.latest?.shootout;
+      if (panel === null && shootout) net.shootout({ action: "leave", shootoutId: shootout.id });
+      return;
+    }
+    if (get().worldPanel === GROUP_RC_PANEL) {
+      const race = net.latest?.rcRace;
+      if (panel === null && race) net.rcRace({ action: "leave", raceId: race.id });
+      return;
+    }
     if (get().worldPanel === PHOTO_BOOTH.id && panel !== PHOTO_BOOTH.id) net.photoBooth({ action: "leave" });
     const wasComputer = get().worldPanel === "computer";
     const isComputer = panel === "computer";
@@ -330,13 +369,37 @@ function resetSnapshotBuffer() {
   }
 }
 
+function hostedPanel(view: OfficeView | null) {
+  if (view?.groupGolf?.players.some((player) => player.id === net.selfId)) return GROUP_GOLF_PANEL;
+  if (view?.cardEvent?.seats.some((seat) => seat.id === net.selfId)) return CARD_EVENT_PANEL;
+  if (view?.swagSprint?.players.some((player) => player.id === net.selfId)) return GROUP_SWAG_PANEL;
+  if (view?.shootout?.players.some((player) => player.id === net.selfId)) return SHOOTOUT_ID;
+  return view?.rcRace?.racers.some((car) => car.id === net.selfId && !car.retired) ? GROUP_RC_PANEL : null;
+}
+
 function applySnapshot() {
   if (!pendingSnapshot) return;
   const view = pendingSnapshot;
   pendingSnapshot = null;
   lastSnapshotAt = performance.now();
   const self = view.players.find((player) => player.id === net.selfId);
-  const panel = useGame.getState().worldPanel;
+  const state = useGame.getState();
+  const panel = state.worldPanel;
+  const previousSelf = state.view?.players.find((player) => player.id === net.selfId);
+  const moved = Boolean(previousSelf && self && (previousSelf.relocationId ?? 0) !== (self.relocationId ?? 0));
+  const hosted = hostedPanel(view);
+  const huntStarted = Boolean(view.hunt?.players.some((hunter) => hunter.id === self?.id) &&
+    (view.hunt?.id !== state.view?.hunt?.id || !state.view?.hunt?.players.some((hunter) => hunter.id === self?.id)));
+  let scoreboard = state.scoreboard;
+  if (huntStarted || (hosted && hosted !== panel)) scoreboard = null;
+  else if (state.screen === "game" && state.view) {
+    if (view.golfResults && view.golfResults.id !== state.view.golfResults?.id) scoreboard = "golf";
+    else if (view.cardEventResults && view.cardEventResults.id !== state.view.cardEventResults?.id) scoreboard = "card-event";
+    else if (view.huntResults && view.huntResults.id !== state.view.huntResults?.id) scoreboard = "hunt";
+    else if (view.swagResults && view.swagResults.id !== state.view.swagResults?.id) scoreboard = "swag";
+    else if (view.shootoutResults && view.shootoutResults.id !== state.view.shootoutResults?.id) scoreboard = "shootout";
+    else if (view.rcResults && view.rcResults.id !== state.view.rcResults?.id) scoreboard = "race";
+  }
   const gameFloor =
     panel === "basketball"
       ? BASKETBALL.floor
@@ -348,10 +411,24 @@ function applySnapshot() {
   const closePanel =
     (panel === "computer" && (!self?.connected || !self.seatId)) ||
     (gameFloor !== null && (!self?.connected || self.floor !== gameFloor));
+  const wasHosted = panel === GROUP_RC_PANEL || panel === SHOOTOUT_ID || panel === GROUP_SWAG_PANEL || panel === CARD_EVENT_PANEL || panel === GROUP_GOLF_PANEL;
+  const resetControls = moved || huntStarted || hosted !== (wasHosted ? panel : null);
+  if (resetControls) net.activity(huntStarted ? HUNT_ID : hosted);
   useGame.setState({
     view,
     selfId: net.selfId,
+    scoreboard,
     ...(closePanel && { worldPanel: null }),
+    ...(resetControls && {
+      worldPanel: hosted,
+      elevatorOpen: false,
+      rosterOpen: false,
+      emoteWheel: false,
+      computerViewReady: false,
+      inspectedRackId: null,
+      paperPlaneMode: false,
+      prompt: null,
+    }),
   });
 }
 
@@ -409,6 +486,7 @@ bus.on("left", ({ code }) => {
     rosterOpen: false,
     elevatorOpen: false,
     worldPanel: null,
+    scoreboard: null,
     error:
       code === 4009
         ? "The event was opened in another tab."

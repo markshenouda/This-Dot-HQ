@@ -2,11 +2,17 @@ import type { Direction, EmoteId, FloorId, PresetId } from "./constants";
 import type { AvatarAppearance } from "./avatar";
 import type { FoodItem, FoodPayload, KitchenState } from "./food";
 import type { MaintenancePayload, MaintenanceState, PlayerMaintenance } from "./maintenance";
-import type { CardGameAction, CardGamesView } from "./cardGames";
+import type { CardEventResults, CardEventView, CardGameAction, CardGamesView } from "./cardGames";
+import type { GroupGolfAction, GroupGolfResults, GroupGolfView } from "./deskGolf";
 import type { CreatureId, CreatureState } from "./creatures";
 import type { PaperPlaneImpact, PaperPlaneThrowPayload, PaperPlaneView } from "./paperPlanes";
 import type { DanceOffAction, DanceOffView } from "./danceOff";
 import type { GroupPhoto, PhotoBoothAction, PhotoBoothView } from "./photoBooth";
+import type { GroupRcAction, GroupRcView, RcRaceResults } from "./rcRace";
+import type { EventScoring, EventStanding } from "./eventStandings";
+import type { ShootoutAction, ShootoutResults, ShootoutView } from "./basketball";
+import type { GroupSwagAction, GroupSwagResults, GroupSwagView } from "./swagSprint";
+import type { HuntAction, HuntResults, HuntView } from "./scavengerHunt";
 
 export interface PlayerView {
   id: string;
@@ -14,6 +20,9 @@ export interface PlayerView {
   preset: PresetId;
   appearance: AvatarAppearance | null;
   floor: FloorId;
+  relocationId?: number;
+  eventCoins: number;
+  eventStandingId?: string;
   x: number;
   y: number;
   dir: Direction;
@@ -37,6 +46,20 @@ export interface OfficeView extends Record<CreatureId, CreatureState> {
   paperPlanes: PaperPlaneView[];
   danceOff: DanceOffView;
   photoBooth: PhotoBoothView;
+  rcRace: GroupRcView | null;
+  rcResults: RcRaceResults | null;
+  shootout: ShootoutView | null;
+  shootoutResults: ShootoutResults | null;
+  swagSprint: GroupSwagView | null;
+  swagResults: GroupSwagResults | null;
+  hunt: HuntView | null;
+  huntResults: HuntResults | null;
+  cardEvent: CardEventView | null;
+  cardEventResults: CardEventResults | null;
+  groupGolf: GroupGolfView | null;
+  golfResults: GroupGolfResults | null;
+  eventStandings: EventStanding[];
+  eventScoring: EventScoring;
 }
 
 export type PlayerMotion = Pick<PlayerView, "id" | "x" | "y" | "dir" | "moving">;
@@ -154,6 +177,11 @@ export interface ClientMessages {
   "plane:throw": PaperPlaneThrowPayload;
   "dance-off": DanceOffAction;
   "photo-booth": PhotoBoothAction;
+  "rc-race": GroupRcAction;
+  "basketball-shootout": ShootoutAction;
+  "group-swag-sprint": GroupSwagAction;
+  "scavenger-hunt": HuntAction;
+  "group-desk-golf": GroupGolfAction;
 }
 
 /**

@@ -293,6 +293,63 @@
 .admin-filters select {
   font-size: 0.875rem;
 }
+.admin-race {
+  margin-bottom: 28px;
+}
+.admin-group-game + .admin-group-game { border-top: 1px solid var(--admin-line); }
+.admin-event-board { margin-bottom: 28px; }
+.admin-event-board .event-board-empty { padding: 0 25px 20px; color: var(--admin-muted); }
+.admin-shell .event-board td:first-child { display: table-cell; }
+.admin-shell .event-board td:last-child,
+.admin-shell .event-board th:last-child { text-align: right; }
+.admin-shell .event-board .event-board-details { padding: 0; text-align: left; }
+.admin-race-controls,
+.admin-transfer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.admin-race-controls {
+  flex-wrap: wrap;
+}
+.admin-shell .admin-secondary {
+  color: var(--admin-text);
+  background: transparent;
+  border-color: #526367;
+}
+.admin-floor-controls {
+  background: #122024;
+  border-top: 1px solid var(--admin-line);
+  padding: 14px 25px;
+}
+.admin-bulk-transfer {
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.875rem;
+}
+.admin-bulk-transfer strong {
+  margin-right: 6px;
+}
+.admin-bulk-transfer label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--admin-muted);
+}
+.admin-transfer :is(button, select) {
+  padding: 6px 9px;
+}
+.admin-shell .admin-action-feedback {
+  font-size: 0.875rem;
+  color: #b3d8bf;
+  margin-top: 10px;
+}
+.admin-race .admin-action-feedback {
+  margin: -8px 25px 18px;
+}
+.admin-shell .admin-action-feedback[data-failed="true"] {
+  color: #ffc2b3;
+}
 .admin-table-wrap {
   overflow: auto;
 }
@@ -455,4 +512,11 @@
   .admin-login h1 {
     font-size: 2.1rem;
   }
+}
+.admin-practice-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 4px 10px;
+  font-size: 13px;
 }

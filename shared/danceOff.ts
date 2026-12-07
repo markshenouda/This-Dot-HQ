@@ -36,11 +36,13 @@ export interface DanceOffParticipant {
   forfeited: boolean;
   lastHit: DanceHit | null;
   lastMove: DanceMove | null;
+  coins?: number;
 }
 export interface DiscoCrown { playerId: string; expiresAt: number; }
 export interface DanceOffView {
   phase: "idle" | "joining" | "dancing" | "results";
   roundId: string;
+  scored?: boolean;
   startsAt: number;
   endsAt: number;
   resultsUntil: number;

@@ -26,6 +26,7 @@
   will-change: transform;
 }
 .app-root .system-badge-rig[data-loading="true"] { transform: none; will-change: auto; }
+.app-root .system-badge-rig[data-restoring-session="true"] { visibility: hidden; }
 .app-root .system-window {
   position: relative;
   display: flex;

@@ -7,10 +7,12 @@ import {
   MAX_NET_SPEED,
   PLAYER_RADIUS,
   DIRECTIONS,
+  floorLabel,
   isFloorId,
   isPreset,
   type Direction,
   type EmoteId,
+  type FloorId,
 } from "../../shared/constants";
 import {
   CARD_TABLE,
@@ -52,11 +54,22 @@ import { Kitchen } from "./Kitchen";
 import { createMaintenance, createPlayerMaintenance } from "../../shared/maintenance";
 import { Maintenance } from "./Maintenance";
 import { CardGames } from "./CardGames";
+import { CARD_EVENT_TITLE } from "../../shared/cardGames";
 import { CREATURE_IDS, CREATURES, createCreature, ridingCreature, type CreatureId } from "../../shared/creatures";
 import { PaperPlanes } from "./PaperPlanes";
 import { DanceOff } from "./DanceOff";
 import { PhotoBooth } from "./PhotoBooth";
 import { PHOTO_BOOTH } from "../../shared/photoBooth";
+import { GroupRcRace } from "./GroupRcRace";
+import { EventStandings, type RecordGame } from "./EventStandings";
+import { BasketballShootout } from "./BasketballShootout";
+import { SHOOTOUT_ID } from "../../shared/basketball";
+import { GroupSwagSprint } from "./GroupSwagSprint";
+import { GROUP_SWAG_PANEL } from "../../shared/swagSprint";
+import { GOLF_TITLE, GROUP_GOLF_PANEL } from "../../shared/deskGolf";
+import { GroupDeskGolf } from "./GroupDeskGolf";
+import { HUNT_ID, HUNT_TITLE } from "../../shared/scavengerHunt";
+import { ScavengerHunt } from "./ScavengerHunt";
 
 export interface Client {
   sessionId: string;
@@ -113,12 +126,24 @@ function isEmote(value: unknown): value is EmoteId {
 /** The single event's authoritative gameplay and attendance state. */
 export class EventEngine {
   readonly state = new OfficeState();
+  readonly eventStandings = new EventStandings();
+  private profileIds = new Map<string, string>();
+  private recordGame: RecordGame = (game, roundId, endedAt, scored, results) => {
+    return this.eventStandings.record(game, roundId, endedAt, scored, results.flatMap(({ id, profileId, ...result }) => {
+      const profile = profileId ?? this.profileIds.get(id);
+      return profile ? [{ ...result, id, profileId: profile }] : [];
+    }));
+  };
   private kitchen = new Kitchen(this.state, (id, text) => this.toast(this.client(id), text));
   private maintenance = new Maintenance(this.state, (id, text) => this.toast(this.client(id), text));
-  private cards = new CardGames(
+  readonly cards = new CardGames(
     () => this.state.players,
     (id, view) => this.transport.send(id, "cards:state", view),
     (id, text) => this.toast(this.client(id), text, "warn"),
+    this.recordGame,
+    (id, floor) => this.relocate(id, floor),
+    (id) => this.profileIds.get(id),
+    () => this.eventStandings.takeArmed("dot-clash"),
   );
   private paperPlanes = new PaperPlanes(
     this.state,
@@ -126,11 +151,27 @@ export class EventEngine {
     (impact) => this.broadcast("plane:impact", impact),
     (id, text) => this.toast(this.client(id), text),
   );
-  private danceOff = new DanceOff(this.state, (id, text) => this.toast(this.client(id), text));
+  private danceOff = new DanceOff(this.state, (id, text) => this.toast(this.client(id), text), this.recordGame,
+    () => this.eventStandings.takeArmed("dance-off"));
   private photoBooth = new PhotoBooth(
     this.state,
     (id, photo) => this.transport.send(id, "photo-booth:photo", photo),
     (id, text) => this.toast(this.client(id), text, "warn"),
+  );
+  readonly rcRace = new GroupRcRace(
+    (id, floor) => this.relocate(id, floor), (id) => this.profileIds.get(id), this.recordGame,
+  );
+  readonly shootout = new BasketballShootout(
+    (id, floor) => this.relocate(id, floor), (id) => this.profileIds.get(id), this.recordGame,
+  );
+  readonly swagSprint = new GroupSwagSprint(
+    (id, floor) => this.relocate(id, floor), (id) => this.profileIds.get(id), this.recordGame,
+  );
+  readonly hunt = new ScavengerHunt(
+    (id, floor, atStart) => this.relocate(id, floor, atStart), (id) => this.profileIds.get(id), this.recordGame,
+  );
+  readonly golf = new GroupDeskGolf(
+    (id, floor) => this.relocate(id, floor), (id) => this.profileIds.get(id), this.recordGame,
   );
   private sessions = new Map<string, string>();
   private presence = new Map<string, Presence>();
@@ -154,6 +195,19 @@ export class EventEngine {
   }
   private broadcast(type: string, payload: unknown) {
     this.transport.broadcast(type, payload);
+  }
+
+  private hostedActivity(id: string): string | null {
+    if (this.rcRace.has(id)) return "Group RC race";
+    if (this.shootout.has(id)) return "Basketball Shootout";
+    if (this.swagSprint.has(id)) return "Swag Box Sprint";
+    if (this.golf.has(id)) return GOLF_TITLE;
+    if (this.cards.inEvent(id)) return CARD_EVENT_TITLE;
+    return this.hunt.has(id) ? HUNT_TITLE : null;
+  }
+
+  get hostedGameRunning(): boolean {
+    return Boolean(this.rcRace.summary || this.shootout.summary || this.swagSprint.summary || this.hunt.summary || this.cards.eventRunning || this.golf.summary);
   }
 
   join(token: string | null, options: JoinOptions) {
@@ -192,6 +246,12 @@ export class EventEngine {
   session(token: string | null): string | undefined {
     return token ? this.sessions.get(token) : undefined;
   }
+  bindProfile(id: string, profileId: string): void {
+    this.profileIds.set(id, profileId);
+    this.rcRace.bindProfile(id, profileId);
+    const player = this.state.players.get(id);
+    if (player) this.eventStandings.register(profileId, player.name);
+  }
   connect(id: string) {
     const player = this.state.players.get(id);
     const presence = this.presence.get(id);
@@ -200,6 +260,11 @@ export class EventEngine {
     player.connected = true;
     presence.lastSeenAt = Date.now();
     presence.disconnectAt = 0;
+    this.rcRace.join(id, player);
+    this.shootout.join(id, player);
+    this.swagSprint.join(id, player);
+    this.hunt.join(id, player);
+    this.golf.join(id, player);
     this.lastMove.set(id, { x: player.x, y: player.y, at: Date.now() });
     this.peak = Math.max(
       this.peak,
@@ -217,6 +282,7 @@ export class EventEngine {
     player.connected = false;
     player.moving = false;
     player.drinking = false;
+    this.rcRace.disconnect(id);
     this.danceOff.release(id);
     this.photoBooth.release(id);
     this.paperPlanes.release(id);
@@ -242,6 +308,12 @@ export class EventEngine {
     }
   }
   private removePlayer(id: string) {
+    this.rcRace.leave(id, false);
+    this.shootout.leave(id, false);
+    this.swagSprint.leave(id, false);
+    this.hunt.leave(id, false);
+    this.golf.leave(id, false);
+    this.cards.leaveEvent(id, false);
     this.danceOff.release(id);
     this.photoBooth.release(id);
     this.paperPlanes.release(id, true);
@@ -273,7 +345,7 @@ export class EventEngine {
     if (type === "activity") {
       const activity = payload?.activity;
       const riding = ridingCreature(this.state, id);
-      presence.activity = this.danceOff.isDancing(id) ? "Dance-off" : riding ? `Riding the ${riding}` : isSoloGame(activity)
+      presence.activity = this.hostedActivity(id) ?? (this.danceOff.isDancing(id) ? "Dance-off" : riding ? `Riding the ${riding}` : isSoloGame(activity)
         ? SOLO_GAMES[activity].title
         : activity === "basketball"
           ? "Basketball"
@@ -285,12 +357,39 @@ export class EventEngine {
               ? "Photo Booth"
               : activity === "server-console" || activity === "rack-inspection"
                 ? "Server diagnostics"
-                : "Exploring";
+                : "Exploring");
       if (payload?.input === true) presence.lastActiveAt = Date.now();
       return;
     }
     if (type !== "move" || payload?.moving === true)
       presence.lastActiveAt = Date.now();
+    if (type === "rc-race") {
+      this.rcRace.handle(id, payload, presence.lastSeenAt);
+      return;
+    }
+    if (type === SHOOTOUT_ID) {
+      this.shootout.handle(id, payload, presence.lastSeenAt);
+      return;
+    }
+    if (type === GROUP_SWAG_PANEL) {
+      this.swagSprint.handle(id, payload, presence.lastSeenAt);
+      return;
+    }
+    if (type === HUNT_ID) {
+      this.hunt.handle(id, player, payload, presence.lastSeenAt);
+      return;
+    }
+    if (type === GROUP_GOLF_PANEL) {
+      this.golf.handle(id, payload, presence.lastSeenAt);
+      return;
+    }
+    if (type === "cards" && this.cards.inEvent(id)) {
+      this.cards.handle(id, payload, presence.lastSeenAt);
+      return;
+    }
+    if (this.hunt.has(id)) {
+      if (!this.hunt.isReady(presence.lastSeenAt) || (type !== "move" && type !== "elevator")) return;
+    } else if (this.hostedActivity(id)) return;
     if (this.danceOff.isDancing(id) &&
       ["interact", "food", "maintenance", "cards", "computer", "board:write", "plane:throw", "emote"].includes(type)) {
       this.toast(client, "Finish the dance-off or leave the round before starting another activity.");
@@ -342,6 +441,11 @@ export class EventEngine {
     }
   }
   tick(now = Date.now()) {
+    this.rcRace.tick(now);
+    this.shootout.tick(now);
+    this.swagSprint.tick(now);
+    this.hunt.tick(now);
+    this.golf.tick(now);
     this.maintenance.tick(now);
     this.kitchen.tick(now);
     for (const [id, presence] of this.presence) {
@@ -374,6 +478,11 @@ export class EventEngine {
       this.paperPlanes.deadline ?? 0,
       ...this.danceOff.deadlines,
       this.photoBooth.deadline,
+      this.rcRace.deadline,
+      this.shootout.deadline,
+      this.swagSprint.deadline,
+      this.hunt.deadline,
+      this.golf.deadline,
       ...this.kitchen.deadlines,
       ...this.maintenance.deadlines,
       ...this.cards.deadlines,
@@ -389,7 +498,10 @@ export class EventEngine {
   view(): OfficeView {
     return {
       serverTime: Date.now(),
-      players: [...this.state.players].map(([id, p]) => ({ id, ...p })),
+      players: [...this.state.players].map(([id, p]) => {
+        const profile = this.eventStandings.profile(this.profileIds.get(id));
+        return { id, ...p, eventCoins: profile?.prizeCoins ?? 0, eventStandingId: profile?.id };
+      }),
       board: this.state.board,
       dots: this.state.dots,
       kitchen: this.state.kitchen,
@@ -400,6 +512,20 @@ export class EventEngine {
       paperPlanes: this.paperPlanes.view,
       danceOff: this.danceOff.view,
       photoBooth: this.photoBooth.view,
+      rcRace: this.rcRace.view,
+      rcResults: this.rcRace.results,
+      shootout: this.shootout.view,
+      shootoutResults: this.shootout.results,
+      swagSprint: this.swagSprint.view,
+      swagResults: this.swagSprint.results,
+      hunt: this.hunt.view,
+      huntResults: this.hunt.results,
+      cardEvent: this.cards.eventView,
+      cardEventResults: this.cards.eventResults,
+      groupGolf: this.golf.view,
+      golfResults: this.golf.results,
+      eventStandings: this.eventStandings.view,
+      eventScoring: this.eventStandings.scoring,
     };
   }
   stats(): EventStats {
@@ -415,7 +541,7 @@ export class EventEngine {
         id,
         name: p.name,
         floor: p.floor,
-        activity: presence.activity,
+        activity: this.hostedActivity(id) ?? presence.activity,
         status,
         joinedAt: presence.joinedAt,
         lastActiveAt: presence.lastActiveAt,
@@ -429,6 +555,20 @@ export class EventEngine {
       reconnecting: players.filter((p) => p.status === "reconnecting").length,
       peak: this.peak,
       players,
+      rcRace: this.rcRace.summary,
+      rcResults: this.rcRace.results,
+      shootout: this.shootout.summary,
+      shootoutResults: this.shootout.results,
+      swagSprint: this.swagSprint.summary,
+      swagResults: this.swagSprint.results,
+      hunt: this.hunt.summary,
+      huntResults: this.hunt.results,
+      cardEvent: this.cards.eventView,
+      cardEventResults: this.cards.eventResults,
+      groupGolf: this.golf.summary,
+      golfResults: this.golf.results,
+      eventStandings: this.eventStandings.view,
+      eventScoring: this.eventStandings.scoring,
       updatedAt: now,
     };
   }
@@ -446,6 +586,13 @@ export class EventEngine {
       paperPlanes: this.paperPlanes.serialize(),
       danceOff: this.danceOff.serialize(),
       photoBooth: this.photoBooth.view,
+      rcRace: this.rcRace.serialize(),
+      shootout: this.shootout.serialize(),
+      swagSprint: this.swagSprint.serialize(),
+      hunt: this.hunt.serialize(),
+      golf: this.golf.serialize(),
+      eventStandings: this.eventStandings.serialize(),
+      profileIds: this.profileIds,
       sessions: this.sessions,
       cards: this.cards.serialize(),
       presence: this.presence,
@@ -457,12 +604,27 @@ export class EventEngine {
       lastBoardAt: this.lastBoardAt,
     };
   }
-  restore(saved: Omit<ReturnType<EventEngine["serialize"]>, CreatureId | "creatureHomeVersion" | "danceOff" | "photoBooth"> &
+  restore(saved: Omit<ReturnType<EventEngine["serialize"]>, CreatureId | "creatureHomeVersion" | "danceOff" | "photoBooth" | "rcRace" | "shootout" | "swagSprint" | "hunt" | "golf" | "eventStandings" | "profileIds"> &
     Partial<Pick<OfficeView, CreatureId>> & {
     creatureHomeVersion?: number;
     danceOff?: ReturnType<DanceOff["serialize"]>;
     photoBooth?: PhotoBooth["view"];
+    rcRace?: Parameters<GroupRcRace["restore"]>[0];
+    shootout?: Parameters<BasketballShootout["restore"]>[0];
+    swagSprint?: Parameters<GroupSwagSprint["restore"]>[0];
+    hunt?: Parameters<ScavengerHunt["restore"]>[0];
+    golf?: Parameters<GroupDeskGolf["restore"]>[0];
+    eventStandings?: Parameters<EventStandings["restore"]>[0];
+    profileIds?: Map<string, string>;
   }) {
+    this.profileIds = saved.profileIds ?? new Map();
+    const rebalancePrizes = this.eventStandings.restore(saved.eventStandings);
+    const legacyCoins = this.rcRace.restore(saved.rcRace);
+    this.shootout.restore(saved.shootout, rebalancePrizes);
+    this.swagSprint.restore(saved.swagSprint, rebalancePrizes);
+    this.hunt.restore(saved.hunt);
+    this.golf.restore(saved.golf);
+    if (legacyCoins && !saved.eventStandings) this.eventStandings.importRaceCoins(legacyCoins);
     this.state.players = saved.players;
     for (const [id, player] of this.state.players) {
       player.name = this.uniqueName(cleanName(player.name), id);
@@ -931,6 +1093,53 @@ export class EventEngine {
       y: player.y,
       at: Date.now(),
     });
+  }
+
+  movePlayers(from: FloorId, to: FloorId, playerId?: string): number {
+    const moving = [...this.state.players].filter(([id, player]) => player.floor === from &&
+      (playerId === undefined || id === playerId));
+    for (const [id] of moving) {
+      this.rcRace.leave(id, false);
+      this.shootout.leave(id, false);
+      this.swagSprint.leave(id, false);
+      this.hunt.leave(id, false);
+      this.golf.leave(id, false);
+      this.cards.leaveEvent(id, false);
+      this.relocate(id, to);
+      this.toast(this.client(id), `The event host moved you to ${floorLabel(to)}.`);
+    }
+    return moving.length;
+  }
+
+  private relocate(id: string, floor: FloorId, atElevator = false): void {
+    const player = this.state.players.get(id);
+    if (!player) return;
+    const cardSeat = player.floor === CARD_TABLE.floor && isCardTableSeat(player.seatId);
+    this.standUp(id, player);
+    if (cardSeat && player.seatId) this.cards.remove(id);
+    this.chairApproaches.delete(id);
+    this.paperPlanes.release(id);
+    this.danceOff.release(id);
+    this.photoBooth.release(id);
+    this.releaseCreature(id);
+    this.kitchen.release(id);
+    this.maintenance.release(id);
+    this.waterUntil.delete(id);
+    player.drinking = false;
+    if (player.eatingUntil) player.food = null;
+    player.eatingUntil = 0;
+    player.seatId = "";
+    player.usingComputer = false;
+    player.moving = false;
+    player.relocationId = (player.relocationId ?? 0) + 1;
+    if (floor !== player.floor || atElevator) {
+      player.floor = floor;
+      player.x = ELEVATOR.landingX;
+      player.y = ELEVATOR.z;
+      player.dir = "left";
+    }
+    this.lastMove.set(id, { x: player.x, y: player.y, at: Date.now() });
+    this.presence.get(id)!.activity = this.hostedActivity(id) ?? "Exploring";
   }
 
   private nearStation(player: PlayerState, station: StationDef): boolean {

@@ -130,7 +130,7 @@ function ColorChoices<Key extends string>({ label, options, value, onChange }: {
   );
 }
 
-export function Lobby() {
+export function Lobby({ restoringSession }: { restoringSession: boolean }) {
   const join = useGame((state) => state.join);
   const connecting = useGame((state) => state.connecting);
   const error = useGame((state) => state.error);
@@ -343,7 +343,7 @@ export function Lobby() {
           </form>
         </main>
       ) : (
-        <SystemLogin onPower={start} checking={activating || connecting} activationError={activationError} />
+        <SystemLogin onPower={start} checking={activating || connecting} restoringSession={restoringSession} activationError={activationError} />
       )}
     </div>
   );

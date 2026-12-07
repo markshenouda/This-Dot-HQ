@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { DESK_GOLF } from "@shared/soloGames";
-
-const MAX_STROKES = 5;
-const DRAG = 1.22;
+import { GOLF_MAX_STROKES, GOLF_POWER, GOLF_STEP_MS, beginGolfPutt, golfStrokes, golfTee, stepGolfPutt,
+  type GolfBall, type GroupGolfAction, type GroupGolfPlayer, type RollingGolfBall } from "@shared/deskGolf";
+import { net } from "../net";
 
 export interface GolfRound {
   hole: number;
@@ -12,6 +12,8 @@ export interface GolfRound {
   power: number;
   outcome: "sunk" | "limit" | null;
   rolling: boolean;
+  busy?: boolean;
+  finished?: boolean;
 }
 
 function makeBumper(kind: number): THREE.Group {
@@ -67,12 +69,15 @@ export class GolfGame {
   private readonly guideGeometry = new THREE.BufferGeometry();
   private readonly guidePoints = new THREE.BufferAttribute(new Float32Array(6), 3);
   private readonly guide = new THREE.Line(this.guideGeometry, new THREE.LineBasicMaterial({ color: 0xf8e5b0 }));
-  private readonly velocity = new THREE.Vector2();
   private readonly teeView = new THREE.Vector2();
   private yaw = 0;
-  private round: GolfRound = { hole: 0, strokes: 0, totalStrokes: 0, sunk: 0, power: 54, outcome: null, rolling: false };
+  private motion: RollingGolfBall | null = null;
+  private soloElapsed = 0;
+  private synced: GroupGolfPlayer | null = null;
+  private retryAt = 0;
+  private round: GolfRound = { hole: 0, strokes: 0, totalStrokes: 0, sunk: 0, power: GOLF_POWER.initial, outcome: null, rolling: false };
 
-  constructor(scene: THREE.Scene, private readonly onRound: (round: GolfRound) => void) {
+  constructor(scene: THREE.Scene, private readonly onRound: (round: GolfRound) => void, readonly tournamentId?: string) {
     this.cup.rotation.x = -Math.PI / 2;
     this.marker.rotation.z = -Math.PI / 2;
     this.ball.castShadow = true;
@@ -81,6 +86,8 @@ export class GolfGame {
     this.group.add(this.ball, this.cup, this.marker, this.flagpole, this.guide, ...this.bumpers);
     scene.add(this.group);
     this.loadHole();
+    if (tournamentId) this.syncTournament();
+    else this.publish();
   }
 
   private get layout() {
@@ -88,9 +95,9 @@ export class GolfGame {
   }
 
   private loadHole(): void {
-    const { tee, cup, bumpers } = this.layout;
+    const { cup, bumpers } = this.layout;
     const x = DESK_GOLF.x;
-    this.ball.position.set(x + tee[0], 0.021 + DESK_GOLF.ballRadius, tee[1]);
+    this.moveBall(golfTee(this.round.hole));
     this.ball.visible = true;
     this.cup.position.set(x + cup[0], 0.023, cup[1]);
     this.flagpole.position.set(this.cup.position.x, 0.151, cup[1] - 0.18);
@@ -105,16 +112,19 @@ export class GolfGame {
     });
     this.teeView.set(this.ball.position.x, this.ball.position.z);
     this.yaw = 0;
-    this.publish();
+  }
+
+  private moveBall(ball: GolfBall): void {
+    this.ball.position.set(DESK_GOLF.x + ball.x, 0.021 + DESK_GOLF.ballRadius, ball.z);
   }
 
   aim(delta: number): void {
-    if (!this.round.rolling && !this.round.outcome) this.yaw += delta;
+    if (!this.round.rolling && !this.round.outcome && !this.round.busy) this.yaw += delta;
   }
 
   power(value: number): void {
-    if (this.round.rolling || this.round.outcome) return;
-    this.round.power = THREE.MathUtils.clamp(value, 8, 100);
+    if (this.round.rolling || this.round.outcome || this.round.busy) return;
+    this.round.power = THREE.MathUtils.clamp(value, GOLF_POWER.min, GOLF_POWER.max);
     this.publish();
   }
 
@@ -123,9 +133,15 @@ export class GolfGame {
   }
 
   putt(): void {
-    if (this.round.rolling || this.round.outcome) return;
-    const speed = this.round.power * 0.067 + 0.43;
-    this.velocity.set(Math.sin(this.yaw) * speed, -Math.cos(this.yaw) * speed);
+    if (this.round.rolling || this.round.outcome || this.round.busy) return;
+    const angle = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw));
+    if (this.tournamentId) {
+      this.sendTournament({ action: "putt", golfId: this.tournamentId, hole: this.round.hole,
+        stroke: this.round.strokes, angle, power: this.round.power });
+      return;
+    }
+    this.motion = beginGolfPutt({ x: this.ball.position.x - DESK_GOLF.x, z: this.ball.position.z }, angle, this.round.power);
+    this.soloElapsed = 0;
     this.round.strokes += 1;
     this.round.totalStrokes += 1;
     this.round.rolling = true;
@@ -133,83 +149,103 @@ export class GolfGame {
   }
 
   advance(): void {
-    if (!this.round.outcome) return;
+    if (!this.round.outcome || this.round.busy || this.round.finished) return;
+    if (this.tournamentId) {
+      this.sendTournament({ action: "next", golfId: this.tournamentId, hole: this.round.hole });
+      return;
+    }
     if (this.round.hole === DESK_GOLF.holes.length - 1) {
-      this.round = { hole: 0, strokes: 0, totalStrokes: 0, sunk: 0, power: 54, outcome: null, rolling: false };
+      this.round = { hole: 0, strokes: 0, totalStrokes: 0, sunk: 0, power: GOLF_POWER.initial, outcome: null, rolling: false };
     } else {
       this.round.hole += 1;
       this.round.strokes = 0;
       this.round.outcome = null;
-      this.round.power = 54;
+      this.round.power = GOLF_POWER.initial;
     }
     this.loadHole();
+    this.publish();
   }
 
   update(dt: number): void {
-    if (!this.round.rolling) return;
-    const steps = Math.ceil(dt * 160);
-    for (let i = 0; i < steps && this.round.rolling; i += 1) this.step(dt / steps);
-  }
-
-  private step(dt: number): void {
-    const p = this.ball.position;
-    const v = this.velocity;
-    const ballRadius = DESK_GOLF.ballRadius;
-    p.x += v.x * dt;
-    p.z += v.y * dt;
-    const left = DESK_GOLF.x - DESK_GOLF.halfWidth + ballRadius;
-    const right = DESK_GOLF.x + DESK_GOLF.halfWidth - ballRadius;
-    if (p.x < left || p.x > right) {
-      p.x = THREE.MathUtils.clamp(p.x, left, right);
-      v.x *= -0.7;
-    }
-    if (p.z < DESK_GOLF.farZ + ballRadius || p.z > DESK_GOLF.nearZ - ballRadius) {
-      p.z = THREE.MathUtils.clamp(p.z, DESK_GOLF.farZ + ballRadius, DESK_GOLF.nearZ - ballRadius);
-      v.y *= -0.7;
-    }
-    for (const [offset, z, radius] of this.layout.bumpers) {
-      const dx = p.x - (DESK_GOLF.x + offset);
-      const dz = p.z - z;
-      const distance = Math.hypot(dx, dz);
-      const edge = ballRadius + radius;
-      if (distance === 0 || distance >= edge) continue;
-      const nx = dx / distance;
-      const nz = dz / distance;
-      p.x += nx * (edge - distance);
-      p.z += nz * (edge - distance);
-      const approach = v.x * nx + v.y * nz;
-      if (approach < 0) {
-        v.x -= 1.66 * approach * nx;
-        v.y -= 1.66 * approach * nz;
-      }
-    }
-    v.multiplyScalar(Math.exp(-DRAG * dt));
-    if (Math.hypot(p.x - this.cup.position.x, p.z - this.cup.position.z) < DESK_GOLF.cupRadius * 0.74 && v.length() < 2.1) {
+    if (this.tournamentId) this.syncTournament();
+    const motion = this.motion;
+    if (!motion) return;
+    const shot = this.synced?.shot;
+    const elapsed = shot ? Math.min(shot.endsAt, net.serverNow()) - shot.startsAt : (this.soloElapsed += dt * 1000);
+    while (!motion.outcome && motion.elapsed + GOLF_STEP_MS <= elapsed) stepGolfPutt(this.round.hole, motion);
+    this.moveBall(motion);
+    if (!motion.outcome || this.tournamentId) return;
+    this.motion = null;
+    this.round.rolling = false;
+    if (motion.outcome === "sunk") {
       this.ball.visible = false;
       this.round.sunk += 1;
       this.round.outcome = "sunk";
-      this.finishPutt();
-    } else if (v.lengthSq() < 0.01) {
-      if (this.round.strokes >= MAX_STROKES) this.round.outcome = "limit";
-      this.teeView.set(p.x, p.z);
-      this.aimAtCup(p.x, p.z);
-      this.finishPutt();
+    } else {
+      if (this.round.strokes >= GOLF_MAX_STROKES) this.round.outcome = "limit";
+      this.restView();
     }
+    this.publish();
+  }
+
+  private sendTournament(action: GroupGolfAction): void {
+    const tournament = net.latest?.groupGolf;
+    const now = net.serverNow();
+    if (!tournament || tournament.id !== action.golfId || !this.synced || now < tournament.startsAt || now >= tournament.endsAt) return;
+    if (net.groupGolf(action)) {
+      this.retryAt = performance.now() + 2000;
+      this.round.busy = true;
+      this.publish();
+    }
+  }
+
+  private syncTournament(): void {
+    const tournament = net.latest?.groupGolf;
+    const player = tournament?.id === this.tournamentId ? tournament?.players.find(({ id }) => id === net.selfId) : undefined;
+    if (!player) return;
+    const previous = this.synced;
+    if (player.hole === previous?.hole && player.strokes === previous.strokes && player.shot?.endsAt === previous.shot?.endsAt) {
+      if (this.round.busy && performance.now() >= this.retryAt) {
+        this.round.busy = false;
+        this.publish();
+      }
+      return;
+    }
+    this.synced = player;
+    if (player.hole !== previous?.hole) {
+      this.round.hole = player.hole;
+      this.round.power = GOLF_POWER.initial;
+      this.loadHole();
+    }
+    const score = player.scorecard[player.hole];
+    const shot = player.shot;
+    this.round.strokes = player.strokes;
+    this.round.totalStrokes = golfStrokes(player.scorecard) + (score ? 0 : player.strokes);
+    this.round.sunk = player.scorecard.filter(({ sunk }) => sunk).length;
+    this.round.outcome = score ? score.sunk ? "sunk" : "limit" : null;
+    this.round.rolling = Boolean(shot);
+    this.round.busy = false;
+    this.round.finished = player.finishedAt !== null;
+    this.motion = shot ? beginGolfPutt(player.ball, shot.angle, shot.power) : null;
+    this.moveBall(player.ball);
+    this.ball.visible = !score?.sunk;
+    if (shot) {
+      this.yaw = shot.angle;
+      this.teeView.set(this.ball.position.x, this.ball.position.z);
+    } else if (player.strokes && !score?.sunk) this.restView();
+    this.publish();
   }
 
   /**
    * After a putt the ball can rest north of the cup, where the old camera
    * kept aiming into the room. Face the hole for the next tap-in.
    */
-  private aimAtCup(x: number, z: number): void {
+  private restView(): void {
+    const { x, z } = this.ball.position;
+    this.teeView.set(x, z);
     const dx = this.cup.position.x - x;
     const dz = this.cup.position.z - z;
     if (Math.hypot(dx, dz) > 0.001) this.yaw = Math.atan2(dx, -dz);
-  }
-
-  private finishPutt(): void {
-    this.round.rolling = false;
-    this.publish();
   }
 
   frameCamera(camera: THREE.PerspectiveCamera): void {
@@ -218,7 +254,7 @@ export class GolfGame {
     const eyeX = THREE.MathUtils.clamp(this.teeView.x - dx * 0.83, 3.99, 6.09);
     camera.position.set(eyeX, 0.68, this.teeView.y - dz * 0.83);
     camera.lookAt(camera.position.x + dx, 0.32, camera.position.z + dz);
-    this.guide.visible = !this.round.rolling && !this.round.outcome;
+    this.guide.visible = !this.round.rolling && !this.round.outcome && !this.round.busy;
     this.guidePoints.setXYZ(0, this.teeView.x, 0.053, this.teeView.y);
     this.guidePoints.setXYZ(1, this.teeView.x + dx * 0.63, 0.053, this.teeView.y + dz * 0.63);
     this.guidePoints.needsUpdate = true;

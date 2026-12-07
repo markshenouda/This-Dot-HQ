@@ -1,8 +1,11 @@
-import { Component, lazy, Suspense, useEffect, useMemo, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useGame } from "./store";
 import { Hud } from "./ui/Hud";
 import { Lobby } from "./ui/Lobby";
 import { SystemLogin } from "./ui/SystemLogin";
+import { CardEventResultsDialog, GolfResultsDialog, HuntResultsDialog, RcResultsDialog, ShootoutResultsDialog, SwagResultsDialog } from "./ui/RcResultsDialog";
+import { CardEventNotice } from "./ui/cards/CardEventNotice";
+import { EventLeaderboardDialog } from "./ui/EventLeaderboard";
 
 const AdminDashboard = lazy(() => import("./admin/AdminDashboard"));
 
@@ -28,6 +31,8 @@ class SceneBoundary extends Component<
 }
 
 export function App() {
+  const isAdmin = window.location.pathname === "/admin" || window.location.pathname.startsWith("/admin/");
+  const [restoringSession, setRestoringSession] = useState(true);
   const screen = useGame((state) => state.screen);
   const bootPhase = useGame((state) => state.bootPhase);
   const bootAttempt = useGame((state) => state.bootAttempt);
@@ -36,14 +41,12 @@ export function App() {
     import("./game/OfficeCanvas").then((module) => ({ default: module.OfficeCanvas })),
   ), [bootAttempt]);
   useEffect(() => {
-    if (!window.location.pathname.startsWith("/admin"))
-      void useGame.getState().resume();
-  }, []);
+    if (!isAdmin) {
+      void useGame.getState().resume().finally(() => setRestoringSession(false));
+    }
+  }, [isAdmin]);
 
-  if (
-    window.location.pathname === "/admin" ||
-    window.location.pathname.startsWith("/admin/")
-  ) {
+  if (isAdmin) {
     return (
       <Suspense
         fallback={
@@ -66,8 +69,12 @@ export function App() {
           </Suspense>
         </SceneBoundary>
       )}
-      {screen === "lobby" ? <Lobby /> : bootPhase === "ready" ? <Hud /> : (
+      {screen === "lobby" ? <Lobby restoringSession={restoringSession} /> : bootPhase === "ready" ? <Hud /> : (
         <div className="lobby is-office-entry"><SystemLogin onPower={powerOn} requireActivation={false} /></div>
+      )}
+      {screen === "game" && bootPhase === "ready" && (
+        <><CardEventNotice /><RcResultsDialog /><ShootoutResultsDialog /><SwagResultsDialog /><HuntResultsDialog />
+          <CardEventResultsDialog /><GolfResultsDialog /><EventLeaderboardDialog /></>
       )}
     </div>
   );

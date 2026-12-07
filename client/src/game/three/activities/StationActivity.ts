@@ -15,6 +15,8 @@ export interface StationRound {
   driving?: boolean;
   lives?: number;
   countdown?: string;
+  raceTimeLeft?: number;
+  bumps?: number;
   swag?: SwagRound;
   inspection?: { correct: number; total: number; remaining: number; choices: number[] };
   repair?: { rack: string; stage: number; connected: number[]; source: number; mistakes: number };
@@ -80,6 +82,7 @@ export class StationActivity {
 
   primary(camera: THREE.PerspectiveCamera): void {
     if (this.round.finished) {
+      if (!this.round.action) return;
       if (this.controls.replay) { this.controls.replay(); return; }
       this.clear();
       this.round = { score: "", progress: "", hint: "" };

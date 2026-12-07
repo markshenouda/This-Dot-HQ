@@ -5,6 +5,7 @@ import type { OfficeDelta, OfficeView, OfficeWorld, PlayerMotion } from "../../s
 export class OfficeUpdates {
   private players = new Map<string, { floor: FloorId; profile: string; motion: PlayerMotion }>();
   private readonly sections = new Map<keyof OfficeWorld, string>();
+  private eventStandings?: OfficeWorld["eventStandings"];
 
   collect(view: OfficeView) {
     const { players, serverTime, ...sections } = view;
@@ -43,6 +44,14 @@ export class OfficeUpdates {
     this.players = next;
 
     for (const key of Object.keys(sections) as Array<keyof OfficeWorld>) {
+      if (key === "eventStandings") {
+        // The standings view stays immutable between finished games and profile changes.
+        if (this.eventStandings !== sections.eventStandings) {
+          this.eventStandings = sections.eventStandings;
+          (delta.world ??= {}).eventStandings = sections.eventStandings;
+        }
+        continue;
+      }
       this.collectSection(delta, sections, key);
     }
     return { delta, motionByFloor };

@@ -3,8 +3,9 @@ import { EMPLOYEES } from "./employees";
 import { createNewcomer } from "./newcomers";
 import { OfficeUpdates } from "./OfficeUpdates";
 import { readAppearance } from "../../shared/avatar";
-import type { FloorId } from "../../shared/constants";
+import { isFloorId, type FloorId } from "../../shared/constants";
 import type { EmployeeActivationProfile, JoinOptions } from "../../shared/protocol";
+import { EVENT_GAMES, type EventGameId } from "../../shared/eventStandings";
 
 interface Env {
   ASSETS: Fetcher;
@@ -154,6 +155,10 @@ export class EventServer implements DurableObject {
             this.employeeSessions.set(id, session);
         }
         this.newcomers = saved.newcomers ?? new Map();
+        for (const [profileId, session] of this.employeeSessions) {
+          const id = this.engine.session(session.token);
+          if (id) this.engine.bindProfile(id, profileId);
+        }
       }
       // Sessions created before employee activation was introduced cannot resume.
       const active = new Map<string, number>();
@@ -322,9 +327,21 @@ export class EventServer implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
-    this.engine.tick();
-    this.scheduleFlush();
     try {
+      const previousResults = this.engine.rcRace.results;
+      const previousShootout = this.engine.shootout.results;
+      const previousSwag = this.engine.swagSprint.results;
+      const previousHunt = this.engine.hunt.results;
+      const previousCardEvent = this.engine.cards.eventResults;
+      const previousGolf = this.engine.golf.results;
+      const previousStandings = this.engine.eventStandings.view;
+      this.engine.tick();
+      if (this.engine.rcRace.results !== previousResults || this.engine.shootout.results !== previousShootout ||
+        this.engine.swagSprint.results !== previousSwag || this.engine.hunt.results !== previousHunt ||
+        this.engine.cards.eventResults !== previousCardEvent || this.engine.golf.results !== previousGolf ||
+        this.engine.eventStandings.view !== previousStandings)
+        await this.checkpoint();
+      this.scheduleFlush();
       if (pathname === "/api/activate" && request.method === "POST") {
         const key = `activate:${request.headers.get("CF-Connecting-IP") ?? "local"}`;
         const now = Date.now();
@@ -344,7 +361,10 @@ export class EventServer implements DurableObject {
         if (code !== "dot18" && matches.length !== 1)
           return json({ error: "That access code was not recognized. Please try again." }, 401);
         this.attempts.delete(key);
-        const employee = code === "dot18" ? createNewcomer() : this.profileFor(matches[0].id)!;
+        const previousGuest = code === "dot18" ? this.activatedEmployee(request) : undefined;
+        const employee = code === "dot18"
+          ? previousGuest?.isGuest ? previousGuest : createNewcomer()
+          : this.profileFor(matches[0].id)!;
         if (employee.isGuest)
           this.newcomers.set(employee.id, { profile: employee, until: now + EMPLOYEE_SESSION_MS });
         const previousToken = cookie(request, "event_activation");
@@ -401,6 +421,8 @@ export class EventServer implements DurableObject {
           return json({ error: "Please sign in." }, 401);
         if (pathname === "/api/admin/state" && request.method === "GET")
           return json(this.engine.stats());
+        if (pathname === "/api/admin/action" && request.method === "POST")
+          return await this.adminAction(request);
         if (pathname === "/api/admin/logout" && request.method === "POST") {
           this.adminSessions.delete(cookie(request, "event_admin")!);
           await this.checkpoint();
@@ -446,6 +468,7 @@ export class EventServer implements DurableObject {
           { ...options, name: firstName, preset: "custom", appearance },
         );
         this.employeeSessions.set(employee.id, { token: session.token, until: Date.now() + EMPLOYEE_SESSION_MS });
+        this.engine.bindProfile(session.id, employee.id);
         const newcomer = this.newcomers.get(employee.id);
         if (newcomer) newcomer.until = Date.now() + EMPLOYEE_SESSION_MS;
         await this.checkpoint();
@@ -514,6 +537,109 @@ export class EventServer implements DurableObject {
       );
     }
   }
+  private async adminAction(request: Request): Promise<Response> {
+    const body = await readBody(request).catch(() => null);
+    this.engine.tick();
+    let message: string;
+    const scoreRound = (game: EventGameId) => body.scored !== false && this.engine.eventStandings.canScore(game);
+    switch (body?.action) {
+      case "move": {
+        if (!isFloorId(body.from) || !isFloorId(body.to) || body.from === body.to ||
+          (body.playerId !== undefined && (typeof body.playerId !== "string" || !body.playerId))) {
+          return json({ error: "Choose two different floors." }, 400);
+        }
+        const moved = this.engine.movePlayers(body.from, body.to, body.playerId);
+        if (!moved) return json({ error: "No matching players are on that floor anymore." }, 409);
+        message = `Moved ${moved} ${moved === 1 ? "player" : "players"}.`;
+        break;
+      }
+      case "start-race":
+        if (this.engine.hostedGameRunning)
+          return json({ error: "A group game is already running." }, 409);
+        if (!this.engine.rcRace.start(this.engine.state.players, scoreRound("rc-race")))
+          return json({ error: "Starting a race requires an online player and an open track." }, 409);
+        message = scoreRound("rc-race") ? "The scored group race is starting." : "The practice race is starting.";
+        break;
+      case "end-race":
+        if (!this.engine.rcRace.end(body.raceId))
+          return json({ error: "That race has already ended." }, 409);
+        message = "The group race has ended.";
+        break;
+      case "start-shootout":
+        if (this.engine.hostedGameRunning)
+          return json({ error: "A group game is already running." }, 409);
+        if (!this.engine.shootout.start(this.engine.state.players, scoreRound("basketball-shootout")))
+          return json({ error: "Starting a shootout requires an online player and an open court." }, 409);
+        message = scoreRound("basketball-shootout") ? "The scored shootout is starting." : "The practice shootout is starting.";
+        break;
+      case "end-shootout":
+        if (!this.engine.shootout.end(body.shootoutId))
+          return json({ error: "That shootout has already ended." }, 409);
+        message = "The Basketball Shootout has ended.";
+        break;
+      case "start-swag":
+        if (this.engine.hostedGameRunning)
+          return json({ error: "A group game is already running." }, 409);
+        if (!this.engine.swagSprint.start(this.engine.state.players, scoreRound("swag-sprint")))
+          return json({ error: "The sprint needs at least one online player to start." }, 409);
+        message = scoreRound("swag-sprint") ? "The scored Swag Box Sprint is starting." : "The practice Swag Box Sprint is starting.";
+        break;
+      case "end-swag":
+        if (!this.engine.swagSprint.end(body.sprintId))
+          return json({ error: "That sprint has already ended." }, 409);
+        message = "The Swag Box Sprint has ended.";
+        break;
+      case "start-hunt":
+        if (this.engine.hostedGameRunning)
+          return json({ error: "A group game is already running." }, 409);
+        if (!this.engine.hunt.start(this.engine.state.players, scoreRound("scavenger-hunt")))
+          return json({ error: "The hunt needs at least one online player to start." }, 409);
+        message = scoreRound("scavenger-hunt") ? "The scored scavenger hunt is starting." : "The practice scavenger hunt is starting.";
+        break;
+      case "end-hunt":
+        if (!this.engine.hunt.end(body.huntId))
+          return json({ error: "That hunt has already ended." }, 409);
+        message = "The Office Scavenger Hunt has ended.";
+        break;
+      case "start-card-event":
+        if (this.engine.hostedGameRunning)
+          return json({ error: "A group game is already running." }, 409);
+        if (!this.engine.cards.startEvent(scoreRound("dot-bluff")))
+          return json({ error: "Dot Bluff needs at least three online players." }, 409);
+        message = scoreRound("dot-bluff") ? "The scored Dot Bluff event is starting." : "The practice Dot Bluff event is starting.";
+        break;
+      case "end-card-event":
+        if (!this.engine.cards.endEvent(body.eventId))
+          return json({ error: "That card event has already ended." }, 409);
+        message = "The This.Cards event has ended.";
+        break;
+      case "start-golf":
+        if (this.engine.hostedGameRunning)
+          return json({ error: "A group game is already running." }, 409);
+        if (!this.engine.golf.start(this.engine.state.players, scoreRound("desk-golf")))
+          return json({ error: "The tournament needs at least one online player." }, 409);
+        message = scoreRound("desk-golf") ? "The scored Desk Golf tournament is starting." : "The practice Desk Golf tournament is starting.";
+        break;
+      case "end-golf":
+        if (!this.engine.golf.end(body.golfId))
+          return json({ error: "That tournament has already ended." }, 409);
+        message = "The Desk Golf Tournament has ended.";
+        break;
+      case "score-next":
+        if ((body.game !== "dance-off" && body.game !== "dot-clash") || typeof body.enabled !== "boolean")
+          return json({ error: "Choose Dance-off or Dot Clash." }, 400);
+        if (!this.engine.eventStandings.setArmed(body.game, body.enabled))
+          return json({ error: "All scored rounds for that game are complete." }, 409);
+        message = body.enabled ? `The next ${EVENT_GAMES[body.game as "dance-off" | "dot-clash"]} will be scored.` : "The next round will be practice.";
+        break;
+      default:
+        return json({ error: "Unknown dashboard action." }, 400);
+    }
+    await this.checkpoint();
+    this.flushOfficeUpdates();
+    return json({ message, stats: this.engine.stats() });
+  }
+
   async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer) {
     const attachment = socket.deserializeAttachment() as Attachment;
     if (!this.validEmployeeSocket(attachment)) {
@@ -555,9 +681,24 @@ export class EventServer implements DurableObject {
       if (packet.type === "activity") this.scheduleCheckpoint();
       return;
     }
+    const previousResults = this.engine.rcRace.results;
+    const previousShootout = this.engine.shootout.results;
+    const previousSwag = this.engine.swagSprint.results;
+    const previousHunt = this.engine.hunt.results;
+    const previousCardEvent = this.engine.cards.eventResults;
+    const previousGolf = this.engine.golf.results;
+    const previousStandings = this.engine.eventStandings.view;
     this.engine.tick();
     this.engine.handle(attachment.id, packet.type, packet.payload);
-    this.changed(packet.type !== "move");
+    const continuousInput = packet.type === "move" || (packet.type === "rc-race" &&
+      (packet.payload as { action?: unknown } | null)?.action === "drive");
+    this.changed(!continuousInput || this.engine.rcRace.results !== previousResults ||
+      this.engine.shootout.results !== previousShootout ||
+      this.engine.swagSprint.results !== previousSwag ||
+      this.engine.hunt.results !== previousHunt ||
+      this.engine.cards.eventResults !== previousCardEvent ||
+      this.engine.golf.results !== previousGolf ||
+      this.engine.eventStandings.view !== previousStandings);
   }
   async webSocketClose(socket: WebSocket, code: number, reason: string) {
     try {

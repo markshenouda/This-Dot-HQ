@@ -15,6 +15,11 @@ import type { CardGameAction } from "@shared/cardGames";
 import type { PaperPlaneThrowPayload } from "@shared/paperPlanes";
 import type { DanceOffAction } from "@shared/danceOff";
 import type { PhotoBoothAction } from "@shared/photoBooth";
+import type { GroupRcAction } from "@shared/rcRace";
+import { SHOOTOUT_ID, type ShootoutAction } from "@shared/basketball";
+import { GROUP_SWAG_PANEL, type GroupSwagAction } from "@shared/swagSprint";
+import { HUNT_ID, type HuntAction } from "@shared/scavengerHunt";
+import { GROUP_GOLF_PANEL, type GroupGolfAction } from "@shared/deskGolf";
 import { bus } from "./bus";
 
 class NetClient {
@@ -238,6 +243,43 @@ class NetClient {
   }
   photoBooth(payload: PhotoBoothAction) {
     this.send("photo-booth", payload);
+  }
+  rcRace(payload: GroupRcAction) {
+    if (!this.connected && payload.action === "leave") {
+      bus.emit("toast", { text: "Reconnecting. Try leaving the race again in a moment.", tone: "warn" });
+      return;
+    }
+    this.send("rc-race", payload);
+  }
+  shootout(payload: ShootoutAction) {
+    if (!this.connected) {
+      bus.emit("toast", { text: "Reconnecting to the shootout…", tone: "warn" });
+      return;
+    }
+    this.send(SHOOTOUT_ID, payload);
+  }
+  swagSprint(payload: GroupSwagAction): boolean {
+    if (!this.connected) {
+      bus.emit("toast", { text: "Reconnecting to Swag Box Sprint…", tone: "warn" });
+      return false;
+    }
+    this.send(GROUP_SWAG_PANEL, payload);
+    return true;
+  }
+  scavengerHunt(payload: HuntAction) {
+    if (!this.connected) {
+      bus.emit("toast", { text: "Reconnecting to the scavenger hunt…", tone: "warn" });
+      return;
+    }
+    this.send(HUNT_ID, payload);
+  }
+  groupGolf(payload: GroupGolfAction): boolean {
+    if (!this.connected) {
+      bus.emit("toast", { text: "Reconnecting to Desk Golf…", tone: "warn" });
+      return false;
+    }
+    this.send(GROUP_GOLF_PANEL, payload);
+    return true;
   }
   maintenance(payload: MaintenancePayload) {
     this.send("maintenance", payload);

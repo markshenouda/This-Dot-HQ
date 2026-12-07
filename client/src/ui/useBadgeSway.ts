@@ -123,7 +123,6 @@ export function useBadgeSway(paused: boolean) {
         if (offsetY > downwardTravel) {
           offsetY = downwardTravel;
           velocityY *= falling ? -0.3 : entering ? -0.55 : -0.2;
-          // The session check can interrupt the entrance before the badge lands.
           if (falling) entranceShown = true;
           falling = false;
         } else if (!entering && offsetY < -upperTravel) {
@@ -156,11 +155,12 @@ export function useBadgeSway(paused: boolean) {
       frame = requestAnimationFrame(animate);
     };
     const enter = () => {
-      if (entranceShown || entering || !interactive.current || document.hidden) return;
+      if (entranceShown || entering || !interactive.current) return;
       if (preference.matches) {
         entranceShown = true;
         return;
       }
+      // Prepare the first frame even when the page loads in a background tab.
       entering = falling = true;
       offsetY = -(rig.offsetTop + card.offsetHeight + 80);
       angle = -Math.min(0.6, limit);

@@ -2,6 +2,24 @@
   position: absolute; inset: 0; z-index: 30; pointer-events: none;
   color: #f6eedb; font-family: Inter, system-ui, sans-serif;
 }
+.card-event-notice {
+  position: absolute;
+  z-index: 31;
+  top: max(84px, calc(env(safe-area-inset-top) + 68px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 4px;
+  padding: 10px 17px;
+  border: 1px solid #e9dab36b;
+  border-radius: 10px;
+  background: #172b22ef;
+  color: #fff4dc;
+  text-align: center;
+  pointer-events: none;
+  font-size: 13px;
+}
+.card-event-notice span { color: #e5c58f; font-size: 12px; font-variant-numeric: tabular-nums; }
 .card-seat-header {
   position: absolute; top: 22px; left: 26px; right: 26px;
   display: flex; align-items: flex-start; justify-content: space-between; gap: 18px;

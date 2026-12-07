@@ -2,9 +2,10 @@ import { useState } from "react";
 import { useGame } from "../store";
 import { useBadgeSway } from "./useBadgeSway";
 
-export function SystemLogin({ onPower, checking = false, activationError = null, requireActivation = true }: {
+export function SystemLogin({ onPower, checking = false, restoringSession = false, activationError = null, requireActivation = true }: {
   onPower: (activationCode: string) => void;
   checking?: boolean;
+  restoringSession?: boolean;
   activationError?: string | null;
   requireActivation?: boolean;
 }) {
@@ -13,13 +14,14 @@ export function SystemLogin({ onPower, checking = false, activationError = null,
   const loading = phase === "loading";
   const failed = phase === "error";
   const [activationCode, setActivationCode] = useState("");
-  const busy = loading || checking;
+  const busy = loading || checking || restoringSession;
   const sway = useBadgeSway(busy);
   const percent = progress.total ? Math.floor(progress.completed / progress.total * 100) : 0;
 
   return (
     <main ref={sway.surfaceRef} className="office-entry" aria-labelledby="system-logo">
-      <div ref={sway.rigRef} className="system-badge-rig" data-loading={busy || undefined}>
+      <div ref={sway.rigRef} className="system-badge-rig" data-loading={busy || undefined}
+        data-restoring-session={restoringSession || undefined}>
         <div className="system-lanyard" aria-hidden="true">
           <div className="system-strap system-strap-left"><span>THIS DOT HQ</span></div>
           <div className="system-strap system-strap-right"><span>THIS DOT HQ</span></div>

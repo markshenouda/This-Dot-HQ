@@ -1,24 +1,17 @@
 import * as THREE from "three";
-import { ACTIVITY_MOUNTS, SOLO_GAMES } from "@shared/soloGames";
-import { isWalkable, slideMove } from "@shared/world";
+import { isWalkable } from "@shared/world";
+import {
+  RC_FLOOR as FLOOR, RC_LAPS as LAPS, RC_GRID as PIT, RC_FINISH as FINISH,
+  RC_TRACK_POINTS as TRACK_POINTS, RC_GATE_REACH as GATE_REACH, RC_FINISH_REACH as FINISH_REACH,
+  RC_COUNTDOWN_MS, RC_ROUND_MS, driveRcCar, formatRcTime as formatTime, rcPlace as ordinal,
+  type GroupRcRacer,
+} from "@shared/rcRace";
+import { net } from "../../net";
 import { buildRcCar, RC_PLAYER_PAINT, type RcCar } from "../rcCar";
-import { clamp, type BuildActivity } from "./StationActivity";
+import { clamp, type ActivityControls, type BuildActivity, type StationActivity } from "./StationActivity";
 
-const FLOOR = SOLO_GAMES["rc-race"].floor;
-const LAPS = 3;
-const PIT = ACTIVITY_MOUNTS["rc-race"];
 const GRID = { x: PIT.x, z: PIT.z };
-const TOP_SPEED = 3.6;
-const ACCEL = 4.8;
-const BRAKE = 9;
-const REVERSE_SPEED = 1.25;
-const COAST = 2.9;
-const LOW_SPEED_CURVATURE = 2.6;
-const HIGH_SPEED_CURVATURE = 0.85;
 const STICK_DEAD_ZONE = 0.12;
-const RADIUS = 0.15;
-const GATE_REACH = 0.72;
-const FINISH_REACH = 0.5;
 const COUNTDOWN = 3;
 const GO_TIME = 0.9;
 const ARROW_HEIGHT = 0.24;
@@ -39,42 +32,6 @@ interface GateDef {
   /** The side the next car comes from, so the number board faces it. */
   yaw: number;
 }
-
-const FINISH: GateDef = { label: "Start / finish", x: GRID.x - 0.7, z: GRID.z, yaw: Math.PI / 2 };
-
-const TRACK_POINTS: ReadonlyArray<readonly [x: number, z: number, checkpoint?: string]> = [
-  [FINISH.x, FINISH.z],
-  [-4.8, -2.32, "North aisle"],
-  [-8.55, -2.32],
-  [-9.22, -1.8],
-  [-9.46, 0.7, "West wall"],
-  [-9.46, 3.65],
-  [-9.02, 4.35],
-  [-7.9, 4.52, "Southwest turn"],
-  [-3.4, 4.47, "Reception straight"],
-  [1, 4.35],
-  [3.65, 4.34],
-  [4.43, 4.75],
-  [4.92, 5.75, "Reception bend"],
-  [5.6, 6.35],
-  [6.55, 6.6, "South straight"],
-  [7.85, 6.44],
-  [8.65, 5.81],
-  [8.9, 4.63, "Coffee corner"],
-  [8.61, 3.51],
-  [7.99, 2.77],
-  [6.92, 2.19],
-  [6.04, 1.45, "East aisle"],
-  [5.61, 0.58],
-  [5.67, -1.73],
-  [5.62, -2.83],
-  [5.02, -3.52, "Final corner"],
-  [3.68, -3.3],
-  [3.14, -2.96],
-  [2.79, -2.46],
-  [2.38, GRID.z],
-  [GRID.x, GRID.z],
-];
 
 const track = new THREE.CatmullRomCurve3(
   TRACK_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
@@ -172,16 +129,6 @@ function buildGuide(): THREE.BufferGeometry {
   return geometry;
 }
 
-function formatTime(seconds: number): string {
-  const value = Math.max(0, seconds);
-  const minutes = Math.floor(value / 60);
-  return `${minutes}:${(value - minutes * 60).toFixed(1).padStart(4, "0")}`;
-}
-
-function ordinal(place: number): string {
-  return place === 1 ? "1st" : place === 2 ? "2nd" : "3rd";
-}
-
 function driveAxis(value: number): number {
   const magnitude = Math.max(0, Math.abs(value) - STICK_DEAD_ZONE);
   return Math.sign(value) * magnitude / (1 - STICK_DEAD_ZONE);
@@ -202,7 +149,17 @@ interface AiCar extends RcCar {
   finished: boolean;
 }
 
-export const rcRace: BuildActivity = (station) => {
+const RACE_PAINTS = [RC_PLAYER_PAINT, "#d8844c", "#6a9ee0", "#cc6e87", "#c9b04d", "#a08bce"];
+
+export const rcRace: BuildActivity = (station) => buildRace(station);
+export const groupRcRace = (id: string): BuildActivity => (station) => buildRace(station, id);
+
+function buildRace(station: StationActivity, raceId?: string): ActivityControls {
+  const group = Boolean(raceId);
+  const session = net.latest?.rcRace;
+  const self = group ? session?.racers.find((car) => car.id === net.selfId) : undefined;
+  const rivals = new Map<string, RcCar>();
+  const paint = (number: number) => RACE_PAINTS[(number - 1) % RACE_PAINTS.length];
   const mount = station.mount;
   const dark = station.color("#1c2324");
   const cream = station.color("#f1e8d6");
@@ -295,7 +252,7 @@ export const rcRace: BuildActivity = (station) => {
 
   const gateViews = GATES.map(buildGate);
 
-  const player = buildCar(RC_PLAYER_PAINT, 1);
+  const player = buildCar(paint(self?.number ?? 1), self?.number ?? 1);
 
   // A Crazy Taxi-style guide arrow floats over the player car and aims along the
   // racing line rather than straight at the next gate, because two legs of the
@@ -337,7 +294,7 @@ export const rcRace: BuildActivity = (station) => {
   arrowFace.receiveShadow = false;
   pointer.add(arrowFace);
 
-  const aiCars: AiCar[] = [
+  const aiCars: AiCar[] = group ? [] : [
     { ...buildCar("#d8844c", 2), t: 1 - 1.25 / TRACK_LENGTH, lap: -1, speed: 0, base: 2.42, offset: -0.12, finished: false },
     { ...buildCar("#b8574e", 3), t: 1 - 1.95 / TRACK_LENGTH, lap: -1, speed: 0, base: 2.56, offset: 0.12, finished: false },
   ];
@@ -355,8 +312,9 @@ export const rcRace: BuildActivity = (station) => {
   aiCars.forEach(placeAi);
 
   let phase: "countdown" | "racing" | "done" = "countdown";
-  let countdown = COUNTDOWN;
-  let countdownText: string | undefined = String(COUNTDOWN);
+  const countdownDuration = group ? RC_COUNTDOWN_MS / 1000 : COUNTDOWN;
+  let countdown = countdownDuration;
+  let countdownText: string | undefined = String(countdownDuration);
   let goTimer = 0;
   let raceTime = 0;
   let lap = 0;
@@ -365,18 +323,24 @@ export const rcRace: BuildActivity = (station) => {
   let bestLap = Infinity;
   let bumps = 0;
   let bumpCooldown = 0;
-  let feedback = "3 laps · 2 rivals";
+  let feedback = group ? "Get ready" : "3 laps · 2 rivals";
   let finished = false;
   const heldKeys = new Set<string>();
   let stickThrottle = 0;
   let stickSteer = 0;
   let steering = 0;
   let speed = 0;
-  let heading = Math.PI / 2;
-  let worldX = GRID.x;
-  let worldZ = GRID.z;
+  let heading = self?.heading ?? Math.PI / 2;
+  let worldX = self?.x ?? GRID.x;
+  let worldZ = self?.z ?? GRID.z;
+  let lastInputAt = 0;
+  let lastThrottle = 0;
+  let lastSteer = 0;
+  let groupPlace = 1;
+  let gridSize = 0;
+  let raceTimeLeft = RC_ROUND_MS / 1000;
   let lastDt = 1 / 60;
-  player.root.position.set(GRID.x - mount.x, 0.012, GRID.z - mount.z);
+  player.root.position.set(worldX - mount.x, 0.012, worldZ - mount.z);
   player.root.rotation.y = heading;
 
   // The arrow looks POINTER_REACH ahead on straights. Through a bend it pulls in
@@ -427,6 +391,7 @@ export const rcRace: BuildActivity = (station) => {
   const playerProgress = (): number => lap + playerFraction();
 
   const place = (): number => {
+    if (group) return groupPlace;
     const progress = playerProgress();
     return 1 + aiCars.filter((car) => car.finished || car.lap + car.t > progress + 0.002).length;
   };
@@ -470,12 +435,13 @@ export const rcRace: BuildActivity = (station) => {
         ? `Next: ${target.label} · ${Math.ceil(Math.hypot(worldX - target.x, worldZ - target.z))}m`
         : "";
     station.publish({
-      progress: `Lap ${currentLap} / ${LAPS} · ${ordinal(currentPlace)}`,
+      progress: `Lap ${currentLap} / ${LAPS} · ${ordinal(currentPlace)}${group ? ` of ${gridSize}` : ""}`,
       score: formatTime(raceTime),
       hint,
       driving: phase !== "done",
       feedback,
       countdown: countdownText,
+      ...(group && { raceTimeLeft, bumps }),
     });
   };
 
@@ -519,46 +485,26 @@ export const rcRace: BuildActivity = (station) => {
     }
   };
 
-  const updatePlayer = (dt: number): void => {
+  const readInput = () => {
     const forward = heldKeys.has("w") || heldKeys.has("arrowup");
     const back = heldKeys.has("s") || heldKeys.has("arrowdown");
     const left = heldKeys.has("a") || heldKeys.has("arrowleft");
     const right = heldKeys.has("d") || heldKeys.has("arrowright");
     const throttle = forward || back ? Number(forward) - Number(back) : stickThrottle;
     const steer = left || right ? Number(left) - Number(right) : stickSteer;
-    steering = THREE.MathUtils.damp(steering, steer, steer === 0 ? 28 : 19, dt);
+    return { throttle, steer };
+  };
 
-    const braking = speed * throttle < 0;
-    const speedLimit = throttle < 0 ? REVERSE_SPEED : TOP_SPEED * (1 - Math.abs(steering) * 0.18);
-    const targetSpeed = braking ? 0 : throttle * speedLimit;
-    const rate = braking ? BRAKE : Math.abs(targetSpeed) < Math.abs(speed) ? COAST : ACCEL;
-    speed += clamp(targetSpeed - speed, -rate * dt, rate * dt);
-
-    const speedRatio = Math.abs(speed) / TOP_SPEED;
-    const curvature = THREE.MathUtils.lerp(LOW_SPEED_CURVATURE, HIGH_SPEED_CURVATURE, speedRatio);
-    const turn = steering * speed * curvature * dt;
-    const travelHeading = heading + turn / 2;
-    heading += turn;
-
-    const stepX = -Math.sin(travelHeading) * speed * dt;
-    const stepZ = -Math.cos(travelHeading) * speed * dt;
-    const next = slideMove(worldX, worldZ, worldX + stepX, worldZ + stepZ, RADIUS, FLOOR);
-    const moved = Math.hypot(next.x - worldX, next.z - worldZ);
-    const intended = Math.abs(speed) * dt;
-    const wheelTravel = moved * Math.sign(speed);
-    if (intended > 0.001 && moved < intended * 0.25) {
-      if (Math.abs(speed) > 0.5 && bumpCooldown <= 0) {
-        bumps += 1;
-        feedback = "Bump";
-        bumpCooldown = 0.65;
-      }
-      speed = 0;
-    } else if (intended > 0.001 && moved < intended * 0.82) {
-      speed *= Math.exp(-7 * dt);
+  const updatePlayer = (dt: number): void => {
+    const motion = { x: worldX, z: worldZ, speed, heading, steering };
+    const { wheelTravel, speedRatio, bumped } = driveRcCar(motion, readInput(), dt);
+    ({ x: worldX, z: worldZ, speed, heading, steering } = motion);
+    if (bumped && bumpCooldown <= 0) {
+      bumps += 1;
+      feedback = "Bump";
+      bumpCooldown = 0.65;
     }
     bumpCooldown = Math.max(0, bumpCooldown - dt);
-    worldX = next.x;
-    worldZ = next.z;
 
     player.root.position.set(worldX - mount.x, 0.012, worldZ - mount.z);
     player.root.rotation.y = heading;
@@ -585,6 +531,90 @@ export const rcRace: BuildActivity = (station) => {
       }
       feedback = `Lap ${lap} — ${formatTime(lapTime)}`;
       refreshGates();
+    }
+  };
+
+  const drawRacer = (model: RcCar, car: GroupRcRacer, dt: number) => {
+    const blend = 1 - Math.exp(-26 * dt);
+    const nextX = car.x - mount.x;
+    const nextZ = car.z - mount.z;
+    if (!model.root.visible || Math.hypot(model.root.position.x - nextX, model.root.position.z - nextZ) > 1.5) {
+      model.root.position.set(nextX, 0.012, nextZ);
+      model.root.rotation.y = car.heading;
+    } else {
+      model.root.position.x = THREE.MathUtils.lerp(model.root.position.x, nextX, blend);
+      model.root.position.z = THREE.MathUtils.lerp(model.root.position.z, nextZ, blend);
+      const turn = car.heading - model.root.rotation.y;
+      model.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * blend;
+    }
+    model.root.visible = true;
+    model.body.rotation.z = -car.steering * Math.min(1, Math.abs(car.speed) / 3.6) * 0.085;
+    for (const wheel of model.wheels) wheel.rotateX(-car.speed * dt / model.wheelRadius);
+    for (const pivot of model.front) pivot.rotation.y = car.steering * 0.38;
+  };
+
+  const updateGroup = (dt: number) => {
+    const race = net.latest?.rcRace;
+    if (!race || race.id !== raceId) return;
+    const index = race.racers.findIndex((car) => car.id === net.selfId && !car.retired);
+    if (index < 0) return;
+    const car = race.racers[index];
+    groupPlace = index + 1;
+    gridSize = race.racers.length;
+    const visible = new Set<string>();
+    for (const opponent of race.racers) {
+      if (opponent.id === car.id || opponent.retired) continue;
+      let model = rivals.get(opponent.id);
+      if (!model) {
+        model = buildCar(paint(opponent.number), opponent.number);
+        model.root.visible = false;
+        rivals.set(opponent.id, model);
+      }
+      visible.add(opponent.id);
+      drawRacer(model, opponent, dt);
+    }
+    for (const [id, model] of rivals) if (!visible.has(id)) model.root.visible = false;
+    drawRacer(player, car, dt);
+    worldX = player.root.position.x + mount.x;
+    worldZ = player.root.position.z + mount.z;
+    heading = player.root.rotation.y;
+
+    const now = net.serverNow();
+    const elapsed = now - race.startsAt;
+    countdown = Math.max(0, -elapsed / 1000);
+    raceTimeLeft = Math.max(0, Math.ceil((race.endsAt - Math.max(race.startsAt, now)) / 1000));
+    raceTime = (car.finishedAt ? car.finishedAt - race.startsAt : Math.min(elapsed, race.endsAt - race.startsAt)) / 1000;
+    bumps = car.bumps;
+    finished = Boolean(car.finishedAt || raceTimeLeft === 0);
+    phase = finished ? "done" : countdown > 0 ? "countdown" : "racing";
+    countdownText = phase === "countdown" ? String(Math.ceil(countdown)) :
+      phase === "racing" && elapsed < GO_TIME * 1000 ? "GO!" : undefined;
+    pointer.visible = !finished;
+    if (gateCursor !== car.gate || lap !== car.lap) {
+      gateCursor = car.gate;
+      lap = car.lap;
+      refreshGates();
+    }
+    if (phase === "racing") {
+      const at = performance.now();
+      const { throttle, steer } = readInput();
+      const changed = throttle !== lastThrottle || steer !== lastSteer;
+      const moving = throttle !== 0 || steer !== 0 || car.speed !== 0;
+      if (at - lastInputAt >= 65 && (changed || (moving && at - lastInputAt >= 100))) {
+        net.rcRace({ action: "drive", raceId: race.id, throttle, steer });
+        lastInputAt = at;
+        lastThrottle = throttle;
+        lastSteer = steer;
+      }
+    }
+    feedback = phase === "countdown" ? "Get ready" : countdownText === "GO!" ? "Go!" : "";
+    if (finished) {
+      station.publish({ score: formatTime(raceTime), progress: "", hint: "", countdown: undefined,
+        driving: false, finished: true, raceTimeLeft, bumps,
+        feedback: car.finishedAt ? `${ordinal(groupPlace)} · Waiting for final standings` : "Time is up" });
+    } else {
+      updatePointer(dt);
+      readout();
     }
   };
 
@@ -646,7 +676,7 @@ export const rcRace: BuildActivity = (station) => {
       desiredLook.set(carX - sin * lookAhead, 0.14, carZ - cos * lookAhead);
 
       if (phase === "countdown") {
-        const raw = clamp(1 - countdown / COUNTDOWN, 0, 1);
+        const raw = clamp(1 - countdown / countdownDuration, 0, 1);
         const ease = raw * raw * (3 - 2 * raw);
         const intro = new THREE.Vector3(carX + 1.9, 2.55, carZ - 1.7);
         const introLook = new THREE.Vector3(carX, 0.15, carZ);
@@ -664,8 +694,12 @@ export const rcRace: BuildActivity = (station) => {
       }
     },
     update(dt) {
-      if (finished) return;
       lastDt = dt;
+      if (group) {
+        updateGroup(dt);
+        return;
+      }
+      if (finished) return;
       if (phase === "countdown") {
         countdown -= dt;
         if (countdown <= 0) {
@@ -697,4 +731,4 @@ export const rcRace: BuildActivity = (station) => {
       readout();
     },
   };
-};
+}

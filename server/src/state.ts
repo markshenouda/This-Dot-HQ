@@ -10,11 +10,12 @@ import { createKitchen, type FoodItem } from "../../shared/food";
 import { createMaintenance, createPlayerMaintenance } from "../../shared/maintenance";
 import { createCreature } from "../../shared/creatures";
 
-export class PlayerState implements Omit<PlayerView, "id"> {
+export class PlayerState implements Omit<PlayerView, "id" | "eventCoins" | "eventStandingId"> {
   name = "Coworker";
   preset: PresetId = "manager";
   appearance: AvatarAppearance | null = null;
   floor: FloorId = GROUND_FLOOR;
+  relocationId = 0;
   x = 0;
   y = 0;
   dir: Direction = "up";
