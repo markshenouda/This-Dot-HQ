@@ -1,11 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 555 317" fill="none">
-  <path
-    fill="#a2b4cf"
-    d="M210.306 0H124.054L0 157.064l126.184 159.194h86.252L87.317 157.064 210.306 0Z"
-  />
-  <path
-    fill="#a2b4cf"
-    d="M467.465 157.064 342.879 0h86.252L554.25 157.064 427.001 316.258h-86.252l126.716-159.194Z"
-  />
-  <circle cx="276.859" cy="157.597" r="97.965" fill="#f46562" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none">
+  <title>This Dot HQ</title>
+  <rect width="16" height="16" rx="3" fill="#19211d" />
+  <g fill="#fffef7">
+    <circle cx="4.5" cy="3.5" r="1.2" />
+    <path d="M3.9 5.2h1.2c.7 0 1.2.6 1.2 1.3v2.1h-.8V13H3.8V8.6H2.7V6.5c0-.7.5-1.3 1.2-1.3Z" />
+    <rect x="1.5" y="8.8" width="1.8" height="2.3" rx=".3" />
+    <circle cx="12.1" cy="5.5" r="1.2" />
+    <path d="M11.6 7.3h.7c.6 0 1 .5 1 1v2.4c0 .6-.5 1.1-1.1 1.1h-1.5l-.7 1.5-1.1-.5 1-2.3h1.5V8.8l-1 1-1-.7 1.5-1.5c.2-.2.4-.3.7-.3Z" />
+    <path d="M6.2 9.9h3.5v1H7.3v2.4h-1Zm7.3-2.2h1v5.6h-1Z" />
+  </g>
 </svg>

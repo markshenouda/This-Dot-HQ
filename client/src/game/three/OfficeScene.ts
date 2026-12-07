@@ -402,6 +402,7 @@ export class OfficeScene {
     if (preview && time - this.lastFrameAt < PREVIEW_FRAME_INTERVAL) return;
     this.lastFrameAt = time;
     const dt = Math.min(preview ? 0.1 : 0.05, this.clock.getDelta());
+    if (!preview && net.latest?.hostedLobby) return;
     this.previewTime += dt;
 
     this.syncPlayers();
@@ -1128,7 +1129,7 @@ export class OfficeScene {
   private tryInteract = (): void => {
     const state = useGame.getState();
     if (
-      state.screen !== "game" ||
+      state.screen !== "game" || net.latest?.hostedLobby ||
       !this.local ||
 
       state.emoteWheel ||
@@ -1659,6 +1660,11 @@ export class OfficeScene {
     this.offs.push(useGame.subscribe((state, previous) => {
       if (state.screen !== previous.screen) this.discoAudio.update();
       if (state.scoreboard && !previous.scoreboard) this.onBlur();
+      if (state.view?.hostedLobby && !previous.view?.hostedLobby) {
+        this.onBlur();
+        this.stationActivity?.joystick(0, 0, false);
+        inputState.joyX = inputState.joyY = 0;
+      }
       if (previous.paperPlaneMode && !state.paperPlaneMode) {
         this.local?.setPaperPlaneReady(false);
         this.renderer.domElement.style.cursor = "";
@@ -1746,7 +1752,7 @@ export class OfficeScene {
   // Card reference pages get Escape before the general HUD's stand-up shortcut,
   // including after hot reload or reconnect changes listener registration order.
   private onCardKeyDown = (event: KeyboardEvent): void => {
-    if (!this.cardTable || useGame.getState().scoreboard) return;
+    if (!this.cardTable || net.latest?.hostedLobby || useGame.getState().scoreboard) return;
     const target = event.target as HTMLElement | null;
     if (target && (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)) return;
     if (!["Escape", "ArrowLeft", "ArrowRight"].includes(event.key) && target instanceof HTMLButtonElement) return;
@@ -1757,7 +1763,7 @@ export class OfficeScene {
   };
 
   private onKeyDown = (event: KeyboardEvent): void => {
-    if (useGame.getState().scoreboard) return;
+    if (net.latest?.hostedLobby || useGame.getState().scoreboard) return;
     const key = event.key.toLowerCase();
     if (key === "escape" && useGame.getState().paperPlaneMode) {
       event.preventDefault();
@@ -1947,7 +1953,7 @@ export class OfficeScene {
   }
 
   private onCanvasClick = (event: MouseEvent): void => {
-    if (event.button !== 0 || this.dragTravel > 5) return;
+    if (net.latest?.hostedLobby || event.button !== 0 || this.dragTravel > 5) return;
     if (useGame.getState().paperPlaneMode) {
       const targetId = this.paperPlaneTarget(event);
       if (targetId) this.throwPaperPlaneAt(targetId);

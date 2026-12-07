@@ -390,8 +390,9 @@ function applySnapshot() {
   const hosted = hostedPanel(view);
   const huntStarted = Boolean(view.hunt?.players.some((hunter) => hunter.id === self?.id) &&
     (view.hunt?.id !== state.view?.hunt?.id || !state.view?.hunt?.players.some((hunter) => hunter.id === self?.id)));
+  const cardEventStarted = Boolean(view.cardEvent && view.cardEvent.id !== state.view?.cardEvent?.id);
   let scoreboard = state.scoreboard;
-  if (huntStarted || (hosted && hosted !== panel)) scoreboard = null;
+  if (huntStarted || cardEventStarted || (hosted && hosted !== panel)) scoreboard = null;
   else if (state.screen === "game" && state.view) {
     if (view.golfResults && view.golfResults.id !== state.view.golfResults?.id) scoreboard = "golf";
     else if (view.cardEventResults && view.cardEventResults.id !== state.view.cardEventResults?.id) scoreboard = "card-event";
@@ -412,7 +413,7 @@ function applySnapshot() {
     (panel === "computer" && (!self?.connected || !self.seatId)) ||
     (gameFloor !== null && (!self?.connected || self.floor !== gameFloor));
   const wasHosted = panel === GROUP_RC_PANEL || panel === SHOOTOUT_ID || panel === GROUP_SWAG_PANEL || panel === CARD_EVENT_PANEL || panel === GROUP_GOLF_PANEL;
-  const resetControls = moved || huntStarted || hosted !== (wasHosted ? panel : null);
+  const resetControls = moved || huntStarted || cardEventStarted || hosted !== (wasHosted ? panel : null);
   if (resetControls) net.activity(huntStarted ? HUNT_ID : hosted);
   useGame.setState({
     view,
@@ -436,7 +437,7 @@ function scheduleSnapshot(view: OfficeView) {
   pendingSnapshot = view;
   const elapsed = performance.now() - lastSnapshotAt;
   const wait = Math.max(0, 190 - elapsed);
-  if (wait === 0) {
+  if (wait === 0 || view.hostedLobby?.id !== useGame.getState().view?.hostedLobby?.id) {
     if (snapshotTimer !== undefined) {
       window.clearTimeout(snapshotTimer);
       snapshotTimer = undefined;

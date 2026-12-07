@@ -5,7 +5,8 @@ import { OfficeUpdates } from "./OfficeUpdates";
 import { readAppearance } from "../../shared/avatar";
 import { isFloorId, type FloorId } from "../../shared/constants";
 import type { EmployeeActivationProfile, JoinOptions } from "../../shared/protocol";
-import { EVENT_GAMES, type EventGameId } from "../../shared/eventStandings";
+import { HOSTED_GAME_MIN_PLAYERS, isHostedGame } from "../../shared/event";
+import { EVENT_GAMES } from "../../shared/eventStandings";
 
 interface Env {
   ASSETS: Fetcher;
@@ -102,7 +103,20 @@ export default {
         return json({ error: "Origin is not allowed." }, 403);
       return env.EVENT.get(env.EVENT.idFromName(EVENT_ID)).fetch(request);
     }
-    return env.ASSETS.fetch(request);
+    const page = await env.ASSETS.fetch(request);
+    if (url.pathname !== "/" || !page.ok || !page.headers.get("Content-Type")?.startsWith("text/html")) {
+      return page;
+    }
+
+    return new HTMLRewriter()
+      .on("meta[data-absolute-url]", {
+        element(meta) {
+          const content = meta.getAttribute("content");
+          if (content) meta.setAttribute("content", new URL(content, url.origin).href);
+          meta.removeAttribute("data-absolute-url");
+        },
+      })
+      .transform(page);
   },
 } satisfies ExportedHandler<Env>;
 
@@ -285,6 +299,13 @@ export class EventServer implements DurableObject {
   private flushOfficeUpdates() {
     const sockets = this.sockets();
     if (!sockets.length) return;
+    const race = this.engine.rcRace;
+    if (race.needsMotionUpdate) {
+      const previousResults = race.results;
+      race.tick(Date.now());
+      if (race.results !== previousResults) this.scheduleCheckpoint(true);
+      if (race.needsMotionUpdate) this.scheduleFlush();
+    }
     const snapshot = this.engine.view();
     const { delta, motionByFloor } = this.officeUpdates.collect(snapshot);
     const shared = delta.players || delta.removed || delta.world;
@@ -541,7 +562,6 @@ export class EventServer implements DurableObject {
     const body = await readBody(request).catch(() => null);
     this.engine.tick();
     let message: string;
-    const scoreRound = (game: EventGameId) => body.scored !== false && this.engine.eventStandings.canScore(game);
     switch (body?.action) {
       case "move": {
         if (!isFloorId(body.from) || !isFloorId(body.to) || body.from === body.to ||
@@ -553,72 +573,53 @@ export class EventServer implements DurableObject {
         message = `Moved ${moved} ${moved === 1 ? "player" : "players"}.`;
         break;
       }
-      case "start-race":
-        if (this.engine.hostedGameRunning)
-          return json({ error: "A group game is already running." }, 409);
-        if (!this.engine.rcRace.start(this.engine.state.players, scoreRound("rc-race")))
-          return json({ error: "Starting a race requires an online player and an open track." }, 409);
-        message = scoreRound("rc-race") ? "The scored group race is starting." : "The practice race is starting.";
+      case "prepare-game": {
+        if (!isHostedGame(body.game)) return json({ error: "Choose a hosted group game." }, 400);
+        const lobby = this.engine.prepareHostedGame(body.game, body.scored !== false);
+        if (!lobby) return json({ error: "A group game is already waiting or running." }, 409);
+        message = `The waiting room for ${EVENT_GAMES[lobby.game]} is open.`;
+        break;
+      }
+      case "start-game": {
+        const lobby = this.engine.hostedLobby;
+        if (!lobby || body.lobbyId !== lobby.id)
+          return json({ error: "That waiting room has already closed." }, 409);
+        if (!this.engine.startHostedGame(lobby.id)) {
+          const minimum = HOSTED_GAME_MIN_PLAYERS[lobby.game];
+          return json({ error: `${EVENT_GAMES[lobby.game]} needs at least ${minimum} online ${minimum === 1 ? "player" : "players"}.` }, 409);
+        }
+        message = `${EVENT_GAMES[lobby.game]} is starting as a ${lobby.scored ? "scored" : "practice"} round.`;
+        break;
+      }
+      case "cancel-game":
+        if (!this.engine.cancelHostedGame(body.lobbyId))
+          return json({ error: "That waiting room has already closed." }, 409);
+        message = "Waiting room canceled. Players can use the office again.";
         break;
       case "end-race":
         if (!this.engine.rcRace.end(body.raceId))
           return json({ error: "That race has already ended." }, 409);
         message = "The group race has ended.";
         break;
-      case "start-shootout":
-        if (this.engine.hostedGameRunning)
-          return json({ error: "A group game is already running." }, 409);
-        if (!this.engine.shootout.start(this.engine.state.players, scoreRound("basketball-shootout")))
-          return json({ error: "Starting a shootout requires an online player and an open court." }, 409);
-        message = scoreRound("basketball-shootout") ? "The scored shootout is starting." : "The practice shootout is starting.";
-        break;
       case "end-shootout":
         if (!this.engine.shootout.end(body.shootoutId))
           return json({ error: "That shootout has already ended." }, 409);
         message = "The Basketball Shootout has ended.";
-        break;
-      case "start-swag":
-        if (this.engine.hostedGameRunning)
-          return json({ error: "A group game is already running." }, 409);
-        if (!this.engine.swagSprint.start(this.engine.state.players, scoreRound("swag-sprint")))
-          return json({ error: "The sprint needs at least one online player to start." }, 409);
-        message = scoreRound("swag-sprint") ? "The scored Swag Box Sprint is starting." : "The practice Swag Box Sprint is starting.";
         break;
       case "end-swag":
         if (!this.engine.swagSprint.end(body.sprintId))
           return json({ error: "That sprint has already ended." }, 409);
         message = "The Swag Box Sprint has ended.";
         break;
-      case "start-hunt":
-        if (this.engine.hostedGameRunning)
-          return json({ error: "A group game is already running." }, 409);
-        if (!this.engine.hunt.start(this.engine.state.players, scoreRound("scavenger-hunt")))
-          return json({ error: "The hunt needs at least one online player to start." }, 409);
-        message = scoreRound("scavenger-hunt") ? "The scored scavenger hunt is starting." : "The practice scavenger hunt is starting.";
-        break;
       case "end-hunt":
         if (!this.engine.hunt.end(body.huntId))
           return json({ error: "That hunt has already ended." }, 409);
         message = "The Office Scavenger Hunt has ended.";
         break;
-      case "start-card-event":
-        if (this.engine.hostedGameRunning)
-          return json({ error: "A group game is already running." }, 409);
-        if (!this.engine.cards.startEvent(scoreRound("dot-bluff")))
-          return json({ error: "Dot Bluff needs at least three online players." }, 409);
-        message = scoreRound("dot-bluff") ? "The scored Dot Bluff event is starting." : "The practice Dot Bluff event is starting.";
-        break;
       case "end-card-event":
         if (!this.engine.cards.endEvent(body.eventId))
           return json({ error: "That card event has already ended." }, 409);
         message = "The This.Cards event has ended.";
-        break;
-      case "start-golf":
-        if (this.engine.hostedGameRunning)
-          return json({ error: "A group game is already running." }, 409);
-        if (!this.engine.golf.start(this.engine.state.players, scoreRound("desk-golf")))
-          return json({ error: "The tournament needs at least one online player." }, 409);
-        message = scoreRound("desk-golf") ? "The scored Desk Golf tournament is starting." : "The practice Desk Golf tournament is starting.";
         break;
       case "end-golf":
         if (!this.engine.golf.end(body.golfId))

@@ -1,4 +1,5 @@
-import { Component, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { EVENT_GAMES } from "@shared/eventStandings";
 import { useGame } from "./store";
 import { Hud } from "./ui/Hud";
 import { Lobby } from "./ui/Lobby";
@@ -30,6 +31,21 @@ class SceneBoundary extends Component<
   }
 }
 
+function HostedGameWaiting({ title }: { title: string }) {
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => { panel.current?.focus(); }, []);
+
+  return (
+    <div className="hosted-game-waiting">
+      <section ref={panel} className="hosted-game-waiting-panel" tabIndex={-1}
+        aria-labelledby="hosted-game-title" aria-describedby="hosted-game-status">
+        <h1 id="hosted-game-title">{title}</h1>
+        <p id="hosted-game-status">Waiting for the host to start the game.</p>
+      </section>
+    </div>
+  );
+}
+
 export function App() {
   const isAdmin = window.location.pathname === "/admin" || window.location.pathname.startsWith("/admin/");
   const [restoringSession, setRestoringSession] = useState(true);
@@ -37,6 +53,7 @@ export function App() {
   const bootPhase = useGame((state) => state.bootPhase);
   const bootAttempt = useGame((state) => state.bootAttempt);
   const powerOn = useGame((state) => state.powerOn);
+  const hostedLobby = useGame((state) => state.screen === "game" ? state.view?.hostedLobby : null);
   const OfficeCanvas = useMemo(() => lazy(() =>
     import("./game/OfficeCanvas").then((module) => ({ default: module.OfficeCanvas })),
   ), [bootAttempt]);
@@ -69,10 +86,11 @@ export function App() {
           </Suspense>
         </SceneBoundary>
       )}
-      {screen === "lobby" ? <Lobby restoringSession={restoringSession} /> : bootPhase === "ready" ? <Hud /> : (
+      {hostedLobby ? <HostedGameWaiting title={EVENT_GAMES[hostedLobby.game]} /> :
+        screen === "lobby" ? <Lobby restoringSession={restoringSession} /> : bootPhase === "ready" ? <Hud /> : (
         <div className="lobby is-office-entry"><SystemLogin onPower={powerOn} requireActivation={false} /></div>
       )}
-      {screen === "game" && bootPhase === "ready" && (
+      {!hostedLobby && screen === "game" && bootPhase === "ready" && (
         <><CardEventNotice /><RcResultsDialog /><ShootoutResultsDialog /><SwagResultsDialog /><HuntResultsDialog />
           <CardEventResultsDialog /><GolfResultsDialog /><EventLeaderboardDialog /></>
       )}

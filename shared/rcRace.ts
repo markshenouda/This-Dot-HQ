@@ -61,6 +61,11 @@ export interface RcInput {
   steer: number;
 }
 
+export interface RcDriveAck {
+  inputAt: number;
+  simulatedMs: number;
+}
+
 export interface GroupRcRacer extends RcCarMotion {
   id: string;
   name: string;
@@ -70,6 +75,7 @@ export interface GroupRcRacer extends RcCarMotion {
   bumps: number;
   finishedAt: number;
   retired: boolean;
+  driveAck?: RcDriveAck;
 }
 
 export interface GroupRcView {
@@ -112,7 +118,7 @@ export function rcCleanPerformance(bumps: number): number {
 }
 
 export type GroupRcAction =
-  | ({ action: "drive"; raceId: string } & RcInput)
+  | ({ action: "drive"; raceId: string; inputAt?: number } & RcInput)
   | { action: "leave"; raceId: string };
 
 const TOP_SPEED = 3.6;

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import type { AdminAction, AdminHostedStart, AdminPlayer, EventStats } from "@shared/event";
+import { HOSTED_GAME_MIN_PLAYERS, type AdminAction, type AdminPlayer, type EventStats, type HostedGameId } from "@shared/event";
+import { EVENT_GAMES } from "@shared/eventStandings";
 import { OFFICE_FLOOR_IDS, floorLabel, type FloorId } from "@shared/constants";
 import { RC_ROUND_MS } from "@shared/rcRace";
-import { BASKETBALL, SHOOTOUT_ROUND_MS } from "@shared/basketball";
+import { BASKETBALL, SHOOTOUT_ID, SHOOTOUT_ROUND_MS } from "@shared/basketball";
 import { SWAG_ROUND_MS, SWAG_SPRINT, formatSwagAccuracy } from "@shared/swagSprint";
-import { HUNT_CLUES, HUNT_ROUND_MS, HUNT_TITLE } from "@shared/scavengerHunt";
-import { CARD_EVENT_DURATION_MS, CARD_EVENT_TITLE, CARD_GAMES } from "@shared/cardGames";
-import { GOLF_ROUND_MS, GOLF_TITLE } from "@shared/deskGolf";
+import { HUNT_CLUES, HUNT_ID, HUNT_ROUND_MS, HUNT_TITLE } from "@shared/scavengerHunt";
+import { CARD_EVENT_DURATION_MS, CARD_EVENT_TITLE } from "@shared/cardGames";
+import { GOLF_ID, GOLF_ROUND_MS, GOLF_TITLE } from "@shared/deskGolf";
 import { DESK_GOLF } from "@shared/soloGames";
 import { EventLeaderboard, EventScoringTable } from "../ui/EventLeaderboard";
 import "./admin.css";
@@ -250,9 +251,28 @@ export default function AdminDashboard() {
   const cardWinners = stats.cardEventResults?.tables.flatMap(({ standings }) => standings.filter((row) => row.place === 1));
   const golf = stats.groupGolf;
   const golfWinners = stats.golfResults?.standings.filter(({ place }) => place === 1) ?? [];
-  const canStartGame = !busy && stats.online > 0 && !race && !shootout && !swagSprint && !hunt && !cardEvent && !golf;
+  const lobby = stats.hostedLobby;
+  const canPrepareGame = !busy && !lobby && !race && !shootout && !swagSprint && !hunt && !cardEvent && !golf;
   const onSourceFloor = stats.players.filter((player) => player.floor === from).length;
-  const startGame = (action: AdminHostedStart) => void runAction({ action, scored: !practice });
+  const gameSetup = (game: HostedGameId) => {
+    if (lobby?.game !== game) return (
+      <button type="button" disabled={!canPrepareGame}
+        onClick={() => void runAction({ action: "prepare-game", game, scored: !practice })}>Prepare {EVENT_GAMES[game]}</button>
+    );
+    const minimum = HOSTED_GAME_MIN_PLAYERS[game];
+    const enoughPlayers = stats.online >= minimum;
+    return (
+      <div className="admin-race-controls">
+        <span className="admin-player-status" role="status">
+          Waiting for host · {stats.online} online{!enoughPlayers && ` · ${minimum} required`} · {lobby.scored ? "Scored" : "Practice"}
+        </span>
+        <button type="button" disabled={busy || !enoughPlayers}
+          onClick={() => void runAction({ action: "start-game", lobbyId: lobby.id })}>Start game</button>
+        <button type="button" className="admin-secondary" disabled={busy}
+          onClick={() => void runAction({ action: "cancel-game", lobbyId: lobby.id })}>Cancel waiting room</button>
+      </div>
+    );
+  };
   return (
     <div className="admin-shell admin-dashboard">
       <aside className="admin-sidebar">
@@ -310,7 +330,8 @@ export default function AdminDashboard() {
         </section>
         <section className="admin-panel admin-race" id="group-games" aria-label="Group games">
           <label className="admin-practice-toggle">
-            <input type="checkbox" checked={practice} onChange={(event) => setPractice(event.target.checked)} />
+            <input type="checkbox" checked={lobby ? !lobby.scored : practice} disabled={busy || Boolean(lobby)}
+              onChange={(event) => setPractice(event.target.checked)} />
             Start hosted games as practice
           </label>
           <div className="admin-panel-head admin-group-game">
@@ -329,10 +350,7 @@ export default function AdminDashboard() {
                 <button type="button" className="admin-secondary" disabled={busy}
                   onClick={() => void runAction({ action: "end-race", raceId: race.id })}>End race</button>
               </div>
-            ) : (
-              <button type="button" disabled={!canStartGame}
-                onClick={() => startGame("start-race")}>Start group RC race</button>
-            )}
+            ) : gameSetup("rc-race")}
           </div>
           <div className="admin-panel-head admin-group-game">
             <div>
@@ -351,10 +369,7 @@ export default function AdminDashboard() {
                 <button type="button" className="admin-secondary" disabled={busy}
                   onClick={() => void runAction({ action: "end-shootout", shootoutId: shootout.id })}>End shootout</button>
               </div>
-            ) : (
-              <button type="button" disabled={!canStartGame}
-                onClick={() => startGame("start-shootout")}>Start Basketball Shootout</button>
-            )}
+            ) : gameSetup(SHOOTOUT_ID)}
           </div>
           <div className="admin-panel-head admin-group-game">
             <div>
@@ -373,10 +388,7 @@ export default function AdminDashboard() {
                 <button type="button" className="admin-secondary" disabled={busy}
                   onClick={() => void runAction({ action: "end-swag", sprintId: swagSprint.id })}>End sprint</button>
               </div>
-            ) : (
-              <button type="button" disabled={!canStartGame}
-                onClick={() => startGame("start-swag")}>Start Swag Box Sprint</button>
-            )}
+            ) : gameSetup("swag-sprint")}
           </div>
           <div className="admin-panel-head admin-group-game">
             <div>
@@ -395,10 +407,7 @@ export default function AdminDashboard() {
                 <button type="button" className="admin-secondary" disabled={busy}
                   onClick={() => void runAction({ action: "end-hunt", huntId: hunt.id })}>End hunt</button>
               </div>
-            ) : (
-              <button type="button" disabled={!canStartGame}
-                onClick={() => startGame("start-hunt")}>Start Office Scavenger Hunt</button>
-            )}
+            ) : gameSetup(HUNT_ID)}
           </div>
           <div className="admin-panel-head admin-group-game">
             <div>
@@ -415,10 +424,7 @@ export default function AdminDashboard() {
                 <button type="button" className="admin-secondary" disabled={busy}
                   onClick={() => void runAction({ action: "end-card-event", eventId: cardEvent.id })}>End Dot Bluff</button>
               </div>
-            ) : (
-              <button type="button" disabled={!canStartGame || stats.online < CARD_GAMES["dot-bluff"].minPlayers}
-                onClick={() => startGame("start-card-event")}>Start Dot Bluff</button>
-            )}
+            ) : gameSetup("dot-bluff")}
           </div>
           <div className="admin-panel-head admin-group-game">
             <div>
@@ -434,10 +440,7 @@ export default function AdminDashboard() {
                 <button type="button" className="admin-secondary" disabled={busy}
                   onClick={() => void runAction({ action: "end-golf", golfId: golf.id })}>End Desk Golf</button>
               </div>
-            ) : (
-              <button type="button" disabled={!canStartGame}
-                onClick={() => startGame("start-golf")}>Start Desk Golf</button>
-            )}
+            ) : gameSetup(GOLF_ID)}
           </div>
           {feedback?.section === "games" && (
             <p className="admin-action-feedback" data-failed={feedback.failed} role={feedback.failed ? "alert" : "status"}>{feedback.text}</p>

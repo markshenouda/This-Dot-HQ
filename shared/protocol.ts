@@ -13,6 +13,7 @@ import type { EventScoring, EventStanding } from "./eventStandings";
 import type { ShootoutAction, ShootoutResults, ShootoutView } from "./basketball";
 import type { GroupSwagAction, GroupSwagResults, GroupSwagView } from "./swagSprint";
 import type { HuntAction, HuntResults, HuntView } from "./scavengerHunt";
+import type { HostedGameLobby } from "./event";
 
 export interface PlayerView {
   id: string;
@@ -46,6 +47,7 @@ export interface OfficeView extends Record<CreatureId, CreatureState> {
   paperPlanes: PaperPlaneView[];
   danceOff: DanceOffView;
   photoBooth: PhotoBoothView;
+  hostedLobby: HostedGameLobby | null;
   rcRace: GroupRcView | null;
   rcResults: RcRaceResults | null;
   shootout: ShootoutView | null;

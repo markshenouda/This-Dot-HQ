@@ -4,10 +4,11 @@ import {
   RC_FLOOR as FLOOR, RC_LAPS as LAPS, RC_GRID as PIT, RC_FINISH as FINISH,
   RC_TRACK_POINTS as TRACK_POINTS, RC_GATE_REACH as GATE_REACH, RC_FINISH_REACH as FINISH_REACH,
   RC_COUNTDOWN_MS, RC_ROUND_MS, driveRcCar, formatRcTime as formatTime, rcPlace as ordinal,
-  type GroupRcRacer,
+  type GroupRcRacer, type RcCarMotion,
 } from "@shared/rcRace";
 import { net } from "../../net";
 import { buildRcCar, RC_PLAYER_PAINT, type RcCar } from "../rcCar";
+import { RcDrivePrediction } from "./RcDrivePrediction";
 import { clamp, type ActivityControls, type BuildActivity, type StationActivity } from "./StationActivity";
 
 const GRID = { x: PIT.x, z: PIT.z };
@@ -24,6 +25,8 @@ const GUIDE_GAP = 0.2;
 const GUIDE_COLOR = "#6b7d77";
 const CHASE_DISTANCE = 2.15;
 const CAMERA_CLEARANCE = 0.11;
+const DRIVE_CHANGE_INTERVAL_MS = 34;
+const DRIVE_KEEPALIVE_MS = 100;
 
 interface GateDef {
   label: string;
@@ -158,6 +161,7 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
   const group = Boolean(raceId);
   const session = net.latest?.rcRace;
   const self = group ? session?.racers.find((car) => car.id === net.selfId) : undefined;
+  const prediction = new RcDrivePrediction();
   const rivals = new Map<string, RcCar>();
   const paint = (number: number) => RACE_PAINTS[(number - 1) % RACE_PAINTS.length];
   const mount = station.mount;
@@ -333,7 +337,7 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
   let heading = self?.heading ?? Math.PI / 2;
   let worldX = self?.x ?? GRID.x;
   let worldZ = self?.z ?? GRID.z;
-  let lastInputAt = 0;
+  let lastInputAt = -Infinity;
   let lastThrottle = 0;
   let lastSteer = 0;
   let groupPlace = 1;
@@ -534,6 +538,12 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
     }
   };
 
+  const animateRacer = (model: RcCar, car: RcCarMotion, wheelTravel: number) => {
+    model.body.rotation.z = -car.steering * Math.min(1, Math.abs(car.speed) / 3.6) * 0.085;
+    for (const wheel of model.wheels) wheel.rotateX(-wheelTravel / model.wheelRadius);
+    for (const pivot of model.front) pivot.rotation.y = car.steering * 0.38;
+  };
+
   const drawRacer = (model: RcCar, car: GroupRcRacer, dt: number) => {
     const blend = 1 - Math.exp(-26 * dt);
     const nextX = car.x - mount.x;
@@ -548,9 +558,7 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
       model.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * blend;
     }
     model.root.visible = true;
-    model.body.rotation.z = -car.steering * Math.min(1, Math.abs(car.speed) / 3.6) * 0.085;
-    for (const wheel of model.wheels) wheel.rotateX(-car.speed * dt / model.wheelRadius);
-    for (const pivot of model.front) pivot.rotation.y = car.steering * 0.38;
+    animateRacer(model, car, car.speed * dt);
   };
 
   const updateGroup = (dt: number) => {
@@ -574,11 +582,6 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
       drawRacer(model, opponent, dt);
     }
     for (const [id, model] of rivals) if (!visible.has(id)) model.root.visible = false;
-    drawRacer(player, car, dt);
-    worldX = player.root.position.x + mount.x;
-    worldZ = player.root.position.z + mount.z;
-    heading = player.root.rotation.y;
-
     const now = net.serverNow();
     const elapsed = now - race.startsAt;
     countdown = Math.max(0, -elapsed / 1000);
@@ -595,18 +598,28 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
       lap = car.lap;
       refreshGates();
     }
-    if (phase === "racing") {
-      const at = performance.now();
-      const { throttle, steer } = readInput();
-      const changed = throttle !== lastThrottle || steer !== lastSteer;
-      const moving = throttle !== 0 || steer !== 0 || car.speed !== 0;
-      if (at - lastInputAt >= 65 && (changed || (moving && at - lastInputAt >= 100))) {
-        net.rcRace({ action: "drive", raceId: race.id, throttle, steer });
+    const driving = phase === "racing" && net.connected;
+    const at = performance.now();
+    const input = readInput();
+    if (driving) {
+      const changed = input.throttle !== lastThrottle || input.steer !== lastSteer;
+      const held = input.throttle !== 0 || input.steer !== 0;
+      if ((changed && at - lastInputAt >= DRIVE_CHANGE_INTERVAL_MS) || (held && at - lastInputAt >= DRIVE_KEEPALIVE_MS)) {
+        net.rcRace({ action: "drive", raceId: race.id, ...input, inputAt: performance.timeOrigin + at });
         lastInputAt = at;
-        lastThrottle = throttle;
-        lastSteer = steer;
+        lastThrottle = input.throttle;
+        lastSteer = input.steer;
       }
+    } else {
+      lastInputAt = -Infinity;
+      lastThrottle = lastSteer = 0;
     }
+    const motion = prediction.update(car, input, dt, at, driving);
+    const wheelTravel = Math.hypot(motion.x - worldX, motion.z - worldZ) * Math.sign(motion.speed);
+    ({ x: worldX, z: worldZ, heading } = motion);
+    player.root.position.set(worldX - mount.x, 0.012, worldZ - mount.z);
+    player.root.rotation.y = heading;
+    animateRacer(player, motion, wheelTravel);
     feedback = phase === "countdown" ? "Get ready" : countdownText === "GO!" ? "Go!" : "";
     if (finished) {
       station.publish({ score: formatTime(raceTime), progress: "", hint: "", countdown: undefined,

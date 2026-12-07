@@ -35,6 +35,8 @@ import {
   HEARTBEAT_TIMEOUT_MS,
   EVENT_NAME,
   type EventStats,
+  type HostedGameId,
+  type HostedGameLobby,
 } from "../../shared/event";
 import type {
   BoardNotePayload,
@@ -66,7 +68,7 @@ import { BasketballShootout } from "./BasketballShootout";
 import { SHOOTOUT_ID } from "../../shared/basketball";
 import { GroupSwagSprint } from "./GroupSwagSprint";
 import { GROUP_SWAG_PANEL } from "../../shared/swagSprint";
-import { GOLF_TITLE, GROUP_GOLF_PANEL } from "../../shared/deskGolf";
+import { GOLF_ID, GOLF_TITLE, GROUP_GOLF_PANEL } from "../../shared/deskGolf";
 import { GroupDeskGolf } from "./GroupDeskGolf";
 import { HUNT_ID, HUNT_TITLE } from "../../shared/scavengerHunt";
 import { ScavengerHunt } from "./ScavengerHunt";
@@ -175,6 +177,7 @@ export class EventEngine {
   );
   private sessions = new Map<string, string>();
   private presence = new Map<string, Presence>();
+  private waitingGame: HostedGameLobby | null = null;
   private peak = 0;
   private lastEmoteAt = new Map<string, number>();
   private lastWaterAt = new Map<string, number>();
@@ -208,6 +211,41 @@ export class EventEngine {
 
   get hostedGameRunning(): boolean {
     return Boolean(this.rcRace.summary || this.shootout.summary || this.swagSprint.summary || this.hunt.summary || this.cards.eventRunning || this.golf.summary);
+  }
+
+  get hostedLobby(): HostedGameLobby | null {
+    return this.waitingGame;
+  }
+
+  prepareHostedGame(game: HostedGameId, scored: boolean): HostedGameLobby | null {
+    if (this.waitingGame || this.hostedGameRunning) return null;
+    this.waitingGame = { id: crypto.randomUUID(), game, scored: scored && this.eventStandings.canScore(game) };
+    for (const player of this.state.players.values()) player.moving = false;
+    return this.waitingGame;
+  }
+
+  startHostedGame(lobbyId: string): boolean {
+    const lobby = this.waitingGame;
+    if (!lobby || lobby.id !== lobbyId || this.hostedGameRunning) return false;
+    const { game, scored } = lobby;
+    const players = this.state.players;
+    const start = {
+      "rc-race": () => this.rcRace.start(players, scored),
+      [SHOOTOUT_ID]: () => this.shootout.start(players, scored),
+      "swag-sprint": () => this.swagSprint.start(players, scored),
+      [HUNT_ID]: () => this.hunt.start(players, scored),
+      "dot-bluff": () => this.cards.startEvent(scored),
+      [GOLF_ID]: () => this.golf.start(players, scored),
+    } satisfies Record<HostedGameId, () => boolean>;
+    if (!start[game]()) return false;
+    this.waitingGame = null;
+    return true;
+  }
+
+  cancelHostedGame(lobbyId: string): boolean {
+    if (!this.waitingGame || this.waitingGame.id !== lobbyId) return false;
+    this.waitingGame = null;
+    return true;
   }
 
   join(token: string | null, options: JoinOptions) {
@@ -342,6 +380,7 @@ export class EventEngine {
       client.send("pong", { serverTime: presence.lastSeenAt });
       return;
     }
+    if (this.waitingGame) return;
     if (type === "activity") {
       const activity = payload?.activity;
       const riding = ridingCreature(this.state, id);
@@ -512,6 +551,7 @@ export class EventEngine {
       paperPlanes: this.paperPlanes.view,
       danceOff: this.danceOff.view,
       photoBooth: this.photoBooth.view,
+      hostedLobby: this.waitingGame,
       rcRace: this.rcRace.view,
       rcResults: this.rcRace.results,
       shootout: this.shootout.view,
@@ -555,6 +595,7 @@ export class EventEngine {
       reconnecting: players.filter((p) => p.status === "reconnecting").length,
       peak: this.peak,
       players,
+      hostedLobby: this.waitingGame,
       rcRace: this.rcRace.summary,
       rcResults: this.rcRace.results,
       shootout: this.shootout.summary,
@@ -586,6 +627,7 @@ export class EventEngine {
       paperPlanes: this.paperPlanes.serialize(),
       danceOff: this.danceOff.serialize(),
       photoBooth: this.photoBooth.view,
+      hostedLobby: this.waitingGame,
       rcRace: this.rcRace.serialize(),
       shootout: this.shootout.serialize(),
       swagSprint: this.swagSprint.serialize(),
@@ -604,11 +646,12 @@ export class EventEngine {
       lastBoardAt: this.lastBoardAt,
     };
   }
-  restore(saved: Omit<ReturnType<EventEngine["serialize"]>, CreatureId | "creatureHomeVersion" | "danceOff" | "photoBooth" | "rcRace" | "shootout" | "swagSprint" | "hunt" | "golf" | "eventStandings" | "profileIds"> &
+  restore(saved: Omit<ReturnType<EventEngine["serialize"]>, CreatureId | "creatureHomeVersion" | "danceOff" | "photoBooth" | "hostedLobby" | "rcRace" | "shootout" | "swagSprint" | "hunt" | "golf" | "eventStandings" | "profileIds"> &
     Partial<Pick<OfficeView, CreatureId>> & {
     creatureHomeVersion?: number;
     danceOff?: ReturnType<DanceOff["serialize"]>;
     photoBooth?: PhotoBooth["view"];
+    hostedLobby?: HostedGameLobby | null;
     rcRace?: Parameters<GroupRcRace["restore"]>[0];
     shootout?: Parameters<BasketballShootout["restore"]>[0];
     swagSprint?: Parameters<GroupSwagSprint["restore"]>[0];
@@ -617,6 +660,7 @@ export class EventEngine {
     eventStandings?: Parameters<EventStandings["restore"]>[0];
     profileIds?: Map<string, string>;
   }) {
+    this.waitingGame = saved.hostedLobby ?? null;
     this.profileIds = saved.profileIds ?? new Map();
     const rebalancePrizes = this.eventStandings.restore(saved.eventStandings);
     const legacyCoins = this.rcRace.restore(saved.rcRace);

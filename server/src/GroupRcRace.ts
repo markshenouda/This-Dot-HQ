@@ -153,6 +153,8 @@ export class GroupRcRace {
       Number.isFinite(action.throttle) && Math.abs(action.throttle) <= 1 &&
       Number.isFinite(action.steer) && Math.abs(action.steer) <= 1) {
       this.inputs.set(id, { throttle: action.throttle, steer: action.steer, at: now });
+      car.driveAck = action.inputAt !== undefined && Number.isFinite(action.inputAt)
+        ? { inputAt: action.inputAt, simulatedMs: 0 } : undefined;
     }
   }
 
@@ -198,11 +200,19 @@ export class GroupRcRace {
         }
         at += dt;
       }
+      for (const { car } of driving) {
+        if (car.driveAck) car.driveAck.simulatedMs += end - this.lastStepAt;
+      }
       this.lastStepAt = end;
       for (const [id, input] of this.inputs) if (end - input.at > INPUT_TIMEOUT) this.inputs.delete(id);
     }
     if (now >= race.endsAt) this.complete("time-limit", now);
     else if ([...race.entries.values()].every(({ car }) => car.retired || car.finishedAt)) this.complete("completed", now);
+  }
+
+  get needsMotionUpdate(): boolean {
+    return this.inputs.size > 0 || Boolean(this.race && [...this.race.entries.values()].some(({ car }) =>
+      !car.retired && !car.finishedAt && car.speed !== 0));
   }
 
   get deadline(): number {
@@ -265,6 +275,7 @@ export class GroupRcRace {
       entry.drove ??= Boolean(car.lap || car.gate || car.speed);
       car.speed = 0;
       car.bumps ??= 0;
+      delete car.driveAck;
     }
     return legacyCoins;
   }
