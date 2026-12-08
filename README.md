@@ -39,7 +39,7 @@ The opening employee ID screen asks for an **Access code** and accepts
 capitalization and surrounding whitespace. The server validates the code before
 returning that employee's prepared avatar. Newcomers use the shared code `dot18`
 to receive a random starting avatar and enter their first name. Each newcomer
-gets a separate participant identity. The input displays codes in bold uppercase
+gets a separate participant identity. The input masks codes with ✱ characters
 without changing case-insensitive validation. After access is accepted, the client loads the shared office
 textures and portraits, prepares reception, and opens avatar customization. Other floors and their
 floor textures are prepared when you visit. The client keeps the current floor and the most recently

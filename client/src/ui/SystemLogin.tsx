@@ -14,6 +14,7 @@ export function SystemLogin({ onPower, checking = false, restoringSession = fals
   const loading = phase === "loading";
   const failed = phase === "error";
   const [activationCode, setActivationCode] = useState("");
+  const [codeScroll, setCodeScroll] = useState(0);
   const busy = loading || checking || restoringSession;
   const sway = useBadgeSway(busy);
   const percent = progress.total ? Math.floor(progress.completed / progress.total * 100) : 0;
@@ -61,26 +62,39 @@ export function SystemLogin({ onPower, checking = false, restoringSession = fals
             {!loading && requireActivation && (
               <label className="system-activation">
                 <span>Access code</span>
-                <input
-                  type="text"
-                  inputMode="text"
-                  value={activationCode}
-                  onChange={(event) => setActivationCode(event.target.value)}
-                  placeholder="Enter your access code"
-                  autoComplete="off"
-                  data-form-type="other"
-                  data-lpignore="true"
-                  data-1p-ignore="true"
-                  data-bwignore="true"
-                  autoCapitalize="characters"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  maxLength={128}
-                  required
-                  disabled={checking}
-                  aria-invalid={!!activationError}
-                  aria-describedby={activationError ? "activation-error" : undefined}
-                />
+                <span className="system-activation-field">
+                  <input
+                    type="password"
+                    inputMode="text"
+                    value={activationCode}
+                    onChange={(event) => setActivationCode(event.target.value)}
+                    onScroll={(event) => setCodeScroll(event.currentTarget.scrollLeft)}
+                    placeholder="Enter your access code"
+                    autoComplete="off"
+                    data-form-type="other"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    data-bwignore="true"
+                    autoCapitalize="characters"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    maxLength={128}
+                    required
+                    disabled={checking}
+                    aria-invalid={!!activationError}
+                    aria-describedby={activationError ? "activation-error" : undefined}
+                  />
+                  {/* Password fields only render native bullets, so mirror the value with ✱ glyphs. */}
+                  {activationCode && (
+                    <span className="system-activation-mask" aria-hidden="true">
+                      <span className="system-activation-mask-glyphs" style={{ transform: `translateX(${-codeScroll}px)` }}>
+                        {Array.from(activationCode, (_, index) => (
+                          <span key={index}>✱</span>
+                        ))}
+                      </span>
+                    </span>
+                  )}
+                </span>
               </label>
             )}
             {activationError && !loading && <p className="system-activation-error" id="activation-error" role="alert">{activationError}</p>}
