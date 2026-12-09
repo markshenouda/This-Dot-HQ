@@ -42,12 +42,12 @@ type WorldPanel =
   | "whiteboard"
   | "dots"
   | "computer"
+  | "copier"
   | "menu"
   | "basketball"
   | typeof SHOOTOUT_ID
   | KitchenStation
   | "server-console"
-  | "rack-inspection"
   | "card-table"
   | typeof CARD_EVENT_PANEL
   | typeof GROUP_RC_PANEL
@@ -78,6 +78,8 @@ interface GameState {
   emoteWheel: boolean;
   rosterOpen: boolean;
   elevatorOpen: boolean;
+  /** Eye-level walking mode, currently limited to B1. */
+  firstPerson: boolean;
   worldPanel: WorldPanel | null;
   scoreboard: "event" | "race" | "shootout" | "swag" | "hunt" | "card-event" | "golf" | null;
   inspectedRackId: string | null;
@@ -85,6 +87,7 @@ interface GameState {
   golfRound: GolfRound | null;
   stationRound: StationRound | null;
   computerViewReady: boolean;
+  copierViewReady: boolean;
   touchMode: boolean;
   powerOn: () => void;
   powerOff: () => void;
@@ -99,6 +102,7 @@ interface GameState {
   toggleEmoteWheel: (open?: boolean) => void;
   toggleRoster: (open?: boolean) => void;
   setElevatorOpen: (open: boolean) => void;
+  setFirstPerson: (open: boolean) => void;
   setWorldPanel: (panel: WorldPanel | null) => void;
   setScoreboard: (panel: GameState["scoreboard"]) => void;
   takeElevator: (floor: FloorId) => void;
@@ -167,6 +171,7 @@ export const useGame = create<GameState>((set, get) => ({
 
   rosterOpen: false,
   elevatorOpen: false,
+  firstPerson: false,
   worldPanel: null,
   scoreboard: null,
   inspectedRackId: null,
@@ -174,6 +179,7 @@ export const useGame = create<GameState>((set, get) => ({
   golfRound: null,
   stationRound: null,
   computerViewReady: false,
+  copierViewReady: false,
   touchMode: initialTouch,
 
   powerOn: () => {
@@ -220,6 +226,7 @@ export const useGame = create<GameState>((set, get) => ({
 
         rosterOpen: false,
         elevatorOpen: false,
+        firstPerson: false,
         worldPanel: hostedPanel(net.latest),
         scoreboard: null,
       });
@@ -247,6 +254,7 @@ export const useGame = create<GameState>((set, get) => ({
 
       rosterOpen: false,
       elevatorOpen: false,
+      firstPerson: false,
       worldPanel: null,
       scoreboard: null,
     });
@@ -286,6 +294,7 @@ export const useGame = create<GameState>((set, get) => ({
   toggleRoster: (open) =>
     set((state) => ({ rosterOpen: open ?? !state.rosterOpen })),
   setElevatorOpen: (open) => set({ elevatorOpen: open, prompt: null }),
+  setFirstPerson: (open) => set({ firstPerson: open, prompt: null }),
   standUp: () => net.interact("stand"),
   setScoreboard: (scoreboard) => set({ scoreboard }),
   setWorldPanel: (panel) => {
@@ -319,7 +328,7 @@ export const useGame = create<GameState>((set, get) => ({
     if (wasComputer !== isComputer)
       net.computer({ action: isComputer ? "open" : "close" });
     net.activity(panel);
-    set({ worldPanel: panel, computerViewReady: false, prompt: null,
+    set({ worldPanel: panel, computerViewReady: false, copierViewReady: false, prompt: null,
       ...(isKitchenStation(panel) && net.latest && { view: net.latest }) });
   },
   takeElevator: (floor) => {
@@ -423,9 +432,11 @@ function applySnapshot() {
     ...(resetControls && {
       worldPanel: hosted,
       elevatorOpen: false,
+      firstPerson: false,
       rosterOpen: false,
       emoteWheel: false,
       computerViewReady: false,
+      copierViewReady: false,
       inspectedRackId: null,
       paperPlaneMode: false,
       prompt: null,
@@ -486,6 +497,7 @@ bus.on("left", ({ code }) => {
 
     rosterOpen: false,
     elevatorOpen: false,
+    firstPerson: false,
     worldPanel: null,
     scoreboard: null,
     error:

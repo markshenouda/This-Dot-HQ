@@ -7,11 +7,13 @@ import { SHOOTOUT_ID } from "@shared/basketball";
 import { GROUP_RC_PANEL } from "@shared/rcRace";
 import { GROUP_SWAG_PANEL } from "@shared/swagSprint";
 import { canAlignMonitor, CRT_HEIGHT, CRT_WIDTH, monitorLayoutWidth, subscribeMonitorViewport } from "../game/computerView";
+import { canAlignCopier, COPIER_SCREEN_HEIGHT, COPIER_SCREEN_WIDTH, copierLayoutWidth, subscribeCopierViewport } from "../game/copierView";
 import { net } from "../game/net";
 import { CARD_EVENT_PANEL } from "@shared/cardGames";
 import { GROUP_GOLF_PANEL } from "@shared/deskGolf";
 import { useGame } from "../store";
 import { ComputerDesktop } from "./ComputerDesktop";
+import { CopierPanel } from "./CopierPanel";
 import { KitchenPanel } from "./KitchenPanel";
 import { ServerPanel } from "./ServerPanel";
 import { CloseIcon, CoinIcon, LogoutIcon, SparklesIcon, UsersIcon } from "./icons";
@@ -93,7 +95,9 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
   const view = useGame((state) => state.view);
   const selfId = useGame((state) => state.selfId);
   const cameraReady = useGame((state) => state.computerViewReady);
+  const copierCameraReady = useGame((state) => state.copierViewReady);
   const fitsMonitor = useSyncExternalStore(subscribeMonitorViewport, canAlignMonitor);
+  const fitsCopier = useSyncExternalStore(subscribeCopierViewport, canAlignCopier);
   const [note, setNote] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -105,10 +109,12 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
     panel === GROUP_GOLF_PANEL || panel === PHOTO_BOOTH.id || isSoloGame(panel)) return null;
   const whiteboard = panel === "whiteboard";
   const computer = panel === "computer";
+  const copier = panel === "copier";
   const kitchen = isKitchenStation(panel);
-  const titles = { whiteboard: "Office whiteboard", dots: "The Dots", computer: "Office computer", menu: "Take a breather.", vending: "Vending machine", fridge: "Break-room fridge", microwave: "Microwave", "server-console": "Server diagnostics", "rack-inspection": "Rack inspection" };
+  const titles = { whiteboard: "Office whiteboard", dots: "The Dots", computer: "Office computer", copier: "Copier · Paper Jam", menu: "Take a breather.", vending: "Vending machine", fridge: "Break-room fridge", microwave: "Microwave", "server-console": "On-call terminal" };
   const aligned = computer && fitsMonitor;
-  const ready = !computer || cameraReady;
+  const copierAligned = copier && fitsCopier;
+  const ready = computer ? cameraReady : copierAligned ? copierCameraReady : true;
   const player = computer ? view?.players.find((entry) => entry.id === selfId) : undefined;
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -121,17 +127,21 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
   return (
     <dialog
       ref={dialog}
-      className={`elevator-panel world-panel${computer ? " computer-monitor" : ""}${aligned ? " is-aligned" : ""}${kitchen ? " kitchen-panel" : ""}`}
-      style={aligned ? { width: monitorLayoutWidth, aspectRatio: CRT_WIDTH / CRT_HEIGHT } : undefined}
+      className={`elevator-panel world-panel${computer ? " computer-monitor" : ""}${copier ? " copier-panel" : ""}${aligned || copierAligned ? " is-aligned" : ""}${kitchen ? " kitchen-panel" : ""}`}
+      style={aligned
+        ? { width: monitorLayoutWidth, aspectRatio: CRT_WIDTH / CRT_HEIGHT }
+        : copierAligned
+          ? { width: copierLayoutWidth, aspectRatio: COPIER_SCREEN_WIDTH / COPIER_SCREEN_HEIGHT }
+          : undefined}
       aria-busy={!ready || undefined}
-      aria-label={computer ? "Office computer" : panel === "menu" ? "Game menu" : undefined}
-      aria-labelledby={computer || panel === "menu" ? undefined : "world-panel-title"}
+      aria-label={computer ? "Office computer" : panel === "menu" ? "Game menu" : copierAligned ? "Copier · Paper Jam" : undefined}
+      aria-labelledby={computer || panel === "menu" || copierAligned ? undefined : "world-panel-title"}
       onCancel={(event) => {
         event.preventDefault();
         close(null);
       }}
     >
-      {!computer && (
+      {!computer && !copierAligned && (
         <header className="elevator-header">
           <div><span className="eyebrow">This Dot HQ</span><h2 id="world-panel-title">{titles[panel]}</h2></div>
           <button type="button" className="icon-button ghost" aria-label="Close panel" onClick={() => close(null)}>
@@ -139,8 +149,10 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
           </button>
         </header>
       )}
-      {panel === "server-console" || panel === "rack-inspection" ? (
-        <ServerPanel inspect={panel === "rack-inspection"} />
+      {panel === "server-console" ? (
+        <ServerPanel />
+      ) : copier ? (
+        <CopierPanel close={() => close(null)} aligned={copierAligned} ready={ready} />
       ) : kitchen ? (
         <KitchenPanel station={panel} close={() => close(null)} />
       ) : computer ? (

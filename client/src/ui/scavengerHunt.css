@@ -29,6 +29,7 @@
 }
 .hunt-hud header span[data-low="true"], .hunt-countdown { color: #ffcc87; }
 .hunt-countdown, .hunt-complete { margin: 10px 0 0; font-size: 12px; }
+.hunt-trophy { margin: 8px 0 0; color: var(--gold); font-size: 11px; line-height: 1.4; }
 .hunt-clue {
   padding: 10px 0 8px;
   margin-top: 9px;

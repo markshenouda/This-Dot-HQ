@@ -1,9 +1,6 @@
 import * as THREE from "three";
-import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
-import { BASEMENT_FLOOR, type FloorId } from "@shared/constants";
-import { rackById, type MaintenanceState } from "@shared/maintenance";
-import type { OfficeView, PlayerView } from "@shared/protocol";
-import { SOLO_GAMES } from "@shared/soloGames";
+import type { FloorId } from "@shared/constants";
+import type { OfficeView } from "@shared/protocol";
 import { StationActivity } from "./activities/StationActivity";
 import { buildQaDevices } from "./activities/qaDevices";
 
@@ -25,11 +22,13 @@ export class MaintenanceScene {
     }
   }
   update(view: OfficeView, time: number, inspecting: boolean) {
+    const drillRack = view.serverDrill?.phase === "active" ? view.serverDrill.rackId : "";
     for (const rack of view.maintenance.racks) {
       const lamp = this.lights.get(rack.id);
       if (!lamp) continue;
-      lamp.color.set(rack.status === "online" ? "#9feab4" : "#ff806c");
-      if (rack.status === "fault") lamp.color.multiplyScalar(0.85 + Math.sin(time * 0.004) * 0.15);
+      const fault = rack.status !== "online" || rack.id === drillRack;
+      lamp.color.set(fault ? "#ff806c" : "#9feab4");
+      if (fault) lamp.color.multiplyScalar(0.85 + Math.sin(time * 0.004) * 0.15);
     }
     if (!this.preview || !this.devices || !this.display) return;
     this.preview.group.visible = !inspecting;
@@ -56,31 +55,4 @@ export class MaintenanceScene {
     this.display.needsUpdate = true;
   }
   dispose() { this.preview?.dispose(); this.preview = null; }
-}
-
-export class RepairMarker {
-  private group = new THREE.Group();
-  private ring: THREE.Mesh;
-  private label = document.createElement("div");
-  constructor(scene: THREE.Scene) {
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.39, 40), new THREE.MeshBasicMaterial({ color: "#edce8b", transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
-    this.ring.rotation.x = -Math.PI / 2; this.group.add(this.ring);
-    this.label.className = "repair-marker";
-    const caption = new CSS2DObject(this.label); caption.position.y = 0.65; this.group.add(caption);
-    scene.add(this.group); this.group.visible = false;
-  }
-  update(view: OfficeView | null, player: PlayerView | undefined, visible: boolean, time: number) {
-    const task = player?.maintenance;
-    const rack = task && rackById(task.targetRackId);
-    const faulty = view?.maintenance?.racks.find((entry) => entry.id === rack?.id)?.status === "fault";
-    this.group.visible = Boolean(visible && player?.floor === BASEMENT_FLOOR && rack && faulty);
-    if (!this.group.visible || !rack || !task) return;
-    const atPanel = task.inspectedRackId === rack.id, panel = SOLO_GAMES["patch-panel"];
-    this.group.position.set(atPanel ? panel.x : rack.x, 0.03, atPanel ? panel.z : rack.approachZ);
-    this.ring.scale.setScalar(1 + Math.sin(time * 0.004) * 0.08);
-    this.label.textContent = atPanel ? `PATCH PANEL · REPAIR ${rack.label}` : `INSPECT RACK ${rack.label}`;
-  }
-  dispose() {
-    this.group.removeFromParent(); this.label.remove(); this.ring.geometry.dispose(); (this.ring.material as THREE.Material).dispose();
-  }
 }

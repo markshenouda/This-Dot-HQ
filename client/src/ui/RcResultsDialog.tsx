@@ -76,7 +76,7 @@ export function RcResultsDialog() {
   if (!open) return null;
   const winner = results?.standings.find((row) => row.place === 1);
   return (
-    <MatchResultsDialog title="RC leaderboard" game="Group RC Grand Prix" status={results && resultLabels[results.reason]} scored={results?.scored}
+    <MatchResultsDialog title="RC leaderboard" game="Group RC Grand Prix" status={results ? resultLabels[results.reason] : undefined} scored={results?.scored}
       headline={winner ? `${winner.name} wins!` : results ? "No finishers this race" : "No completed races yet"}>
       {results && (
         <div className="rc-result-table-wrap">
@@ -124,7 +124,7 @@ export function ShootoutResultsDialog() {
   const headline = winners.length > 1 ? `${winners.join(" & ")} tie for first` : winners.length === 1 ?
     `${winners[0]} wins!` : results ? "No ranked baskets this round" : "No completed shootouts yet";
   return (
-    <MatchResultsDialog title="Shootout results" game="Basketball Shootout" status={results && shootoutLabels[results.reason]} scored={results?.scored}
+    <MatchResultsDialog title="Shootout results" game="Basketball Shootout" status={results ? shootoutLabels[results.reason] : undefined} scored={results?.scored}
       headline={headline}>
       {results && (
         <div className="rc-result-table-wrap">
@@ -171,7 +171,7 @@ export function SwagResultsDialog() {
   const headline = winners.length > 1 ? `${winners.join(" & ")} tie for first` :
     winners.length === 1 ? `${winners[0]} wins!` : results ? "No finishers this sprint" : "No completed sprints yet";
   return (
-    <MatchResultsDialog title="Swag Sprint results" game="Swag Box Sprint" status={results && swagLabels[results.reason]} scored={results?.scored}
+    <MatchResultsDialog title="Swag Sprint results" game="Swag Box Sprint" status={results ? swagLabels[results.reason] : undefined} scored={results?.scored}
       headline={headline}>
       {results && (
         <div className="rc-result-table-wrap">
@@ -220,7 +220,7 @@ export function HuntResultsDialog() {
   const headline = winners.length > 1 ? `${winners.join(" & ")} tie for first` :
     winners.length === 1 ? `${winners[0]} wins!` : results ? "No clues found this round" : "No completed hunts yet";
   return (
-    <MatchResultsDialog title="Scavenger Hunt results" game={HUNT_TITLE} status={results && huntLabels[results.reason]} scored={results?.scored}
+    <MatchResultsDialog title="Scavenger Hunt results" game={HUNT_TITLE} status={results ? huntLabels[results.reason] : undefined} scored={results?.scored}
       headline={headline}>
       {results && (
         <div className="rc-result-table-wrap">
@@ -241,11 +241,12 @@ export function HuntResultsDialog() {
         </div>
       )}
       {results?.competitive === false && <p className="rc-race-eligibility">Two players must find a clue to earn event coins.</p>}
+      {results?.scored && <p className="rc-race-eligibility">🏆 First place also earns a personal reindeer trophy.</p>}
       <details className="rc-reward-rules">
         <summary>How hunt scores and coins work</summary>
         <p>Most clues found wins. If players find the same number, the earlier last clue breaks the tie.</p>
         <PayoutRanges game={HUNT_ID} />
-        <p>Each clue earns a share of the {EVENT_PERFORMANCE_BONUS}-coin performance bonus.</p>
+        <p>Each clue earns a share of the {EVENT_PERFORMANCE_BONUS}-coin performance bonus. First place in a scored hunt also earns a personal reindeer.</p>
       </details>
     </MatchResultsDialog>
   );
@@ -265,7 +266,7 @@ export function CardEventResultsDialog() {
   if (!open) return null;
   const tables = results?.tables ?? [];
   const hasWinners = tables.some(({ standings }) => standings.some(({ place }) => place === 1));
-  return <MatchResultsDialog title="Dot Bluff results" game={CARD_EVENT_TITLE} status={results && cardEventLabels[results.reason]} scored={results?.scored}
+  return <MatchResultsDialog title="Dot Bluff results" game={CARD_EVENT_TITLE} status={results ? cardEventLabels[results.reason] : undefined} scored={results?.scored}
     headline={hasWinners ? "Table winners" : "No ranked finishers"}>
     {tables.map(({ number, finished, standings }) => {
       const winners = standings.filter((row) => row.place === 1).map(({ name }) => name);
@@ -307,7 +308,7 @@ export function GolfResultsDialog() {
   const winners = results?.standings.filter(({ place }) => place === 1).map(({ name }) => name) ?? [];
   const headline = winners.length ? `${winners.join(" & ")} ${winners.length === 1 ? "wins!" : "tie for first"}` : "No finishers";
   const holes = Array.from({ length: results?.holeCount ?? 0 }, (_, index) => index);
-  return <MatchResultsDialog title="Desk Golf results" game={GOLF_TITLE} status={results && golfLabels[results.reason]} scored={results?.scored} headline={headline}>
+  return <MatchResultsDialog title="Desk Golf results" game={GOLF_TITLE} status={results ? golfLabels[results.reason] : undefined} scored={results?.scored} headline={headline}>
     {results && <div className="rc-result-table-wrap" tabIndex={0} role="region" aria-label="Tournament scorecards">
       <table className="rc-result-table golf-result-table">
         <thead><tr><th scope="col">Place</th><th scope="col">Player</th>

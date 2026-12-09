@@ -33,6 +33,7 @@ export class DanceOff {
     private readonly toast: (id: string, text: string) => void,
     private readonly recordGame: RecordGame,
     private readonly scoreRound: () => boolean,
+    private readonly onWinner: (id: string) => void,
   ) {}
 
   get view(): DanceOffView {
@@ -199,6 +200,8 @@ export class DanceOff {
         if (player.connected && player.floor === DISCO_FLOOR)
           this.toast(id, `${winner.name} wins the dance-off! The disco crown is theirs for two minutes.`);
       }
+      // Scored rounds also mint the winner's permanent unicorn trophy.
+      if (this.round.scored) this.onWinner(winner.id);
     }
   }
 

@@ -22,6 +22,7 @@ export function ScavengerHuntHud({ hunt, player }: { hunt: HuntView; player: Hun
         <span aria-label={`${remaining} remaining`} data-low={seconds <= 30}>{remaining}</span>
       </header>
       {countdown > 0 && <p className="hunt-countdown">Starts in {countdown}</p>}
+      <p className="hunt-trophy">🦌 First place in a scored hunt earns a reindeer.</p>
       {clue ? (
         <div className="hunt-clue">
           <div><strong>Clue {player.solved + 1} of {HUNT_CLUES.length}</strong><span>{floorLabel(clue.floor)}</span></div>

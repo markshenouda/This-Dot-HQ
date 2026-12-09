@@ -1,54 +1,170 @@
-import { rackById, SERVER_RACKS } from "@shared/maintenance";
-import { BASEMENT_FLOOR } from "@shared/constants";
-import { SOLO_GAMES } from "@shared/soloGames";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { IncidentService } from "@shared/incident";
+import {
+  formatDrillClock,
+  serverDrillObjective,
+  serverDrillSteps,
+  type ServerDrillState,
+} from "@shared/serverDrill";
 import { net } from "../game/net";
 import { useGame } from "../store";
-import "./maintenance.css";
+import "./incidentTerminal.css";
 
-export function ServerPanel({ inspect = false }: { inspect?: boolean }) {
-  const view = useGame((state) => state.view);
-  const selfId = useGame((state) => state.selfId);
-  const focused = useGame((state) => state.inspectedRackId);
-  const close = useGame((state) => state.setWorldPanel);
-  const self = view?.players.find((player) => player.id === selfId);
-  if (!view?.maintenance || !self?.maintenance) return null;
-  const { racks, patch } = view.maintenance;
-  if (inspect) {
-    const rack = racks.find((rack) => rack.id === focused), spec = rackById(focused ?? "");
-    if (!rack || !spec) return null;
-    const checked = self.maintenance.inspectedRackId === rack.id;
-    return <div className="server-panel-content">
-      <div className={`rack-readout ${rack.status}`}><span className="rack-status-light" /><div><small>RACK {spec.label}</small><strong>{rack.status === "online" ? "Online · link healthy" : checked ? rack.fault : "Inspecting connection…"}</strong></div></div>
-      <p>{rack.status === "online" ? rack.repairedBy ? `Repaired by ${rack.repairedBy}. All connections are healthy.` : "This rack is running normally." : "The connection needs repatching. Follow the marker to the patch panel in the maintenance area."}</p>
-      <button type="button" className="primary-button maintenance-wide" disabled={rack.status === "fault" && !checked} onClick={() => close(null)}>{rack.status === "fault" ? "Go to patch panel" : "Back to server room"}</button>
-    </div>;
-  }
-  const faulty = racks.filter((rack) => rack.status === "fault");
-  const owner = view.players.find((player) => player.id === patch.ownerId)?.name;
-  return <div className="server-panel-content">
-    <div className="server-overview" role="status"><strong>{racks.length - faulty.length} / {racks.length} online</strong><span>{faulty.length ? `${faulty.length} rack${faulty.length === 1 ? "" : "s"} need inspection` : "All racks are healthy"}</span></div>
-    <p>Choose a rack with a red light. Inspect it in the server hall, then reconnect its cables at the patch panel.</p>
-    <div className="server-rack-grid" aria-label="Server racks">{SERVER_RACKS.map((spec) => {
-      const rack = racks.find((rack) => rack.id === spec.id)!;
-      return <button type="button" className={`server-rack-card ${rack.status}`} key={rack.id} disabled={rack.status === "online"}
-        aria-label={`Rack ${spec.label} · ${rack.status === "fault" ? "needs inspection" : "online"}`} onClick={() => { net.maintenance({ action: "select-rack", rackId: rack.id }); close(null); }}>
-        <span className="rack-status-light" /><strong>{spec.label}</strong><small>{rack.status === "fault" ? "Locate rack →" : "Online"}</small>
-      </button>;
-    })}</div>
-    {owner && <p className="maintenance-note">{owner} is repairing {rackById(patch.rackId)?.label} at the patch panel.</p>}
-    {faulty.length === 0 && <button type="button" className="secondary-button maintenance-wide" onClick={() => net.maintenance({ action: "new-repair-round" })}>Start another repair round</button>}
-    {racks.some((rack) => rack.repairedBy) && <ul className="repair-history" aria-label="Recent repairs">{racks.filter((rack) => rack.repairedBy).sort((a, b) => b.repairedAt - a.repairedAt).slice(0, 3).map((rack) => <li key={rack.id}>Rack {rackById(rack.id)?.label} restored by <strong>{rack.repairedBy}</strong></li>)}</ul>}
-  </div>;
+function duration(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-export function MaintenanceObjective() {
+function DrillCard({ drill, now }: { drill: ServerDrillState; now: number }) {
+  const objective = serverDrillObjective(drill, now);
+  const steps = serverDrillSteps(drill, now);
+  const fakeHealthy = drill.phase === "active" && now < drill.fakeHealthyUntil;
+  return (
+    <section className={`drill-console ${drill.phase}${fakeHealthy ? " is-fake-healthy" : ""}`} aria-label="On Call drill status">
+      <header className="drill-console-head">
+        <span className="drill-console-kicker">ON CALL · B1</span>
+        <strong>{drill.phase === "active" ? formatDrillClock(drill.endsAt - now) : drill.phase === "resolved" ? "STABLE" : "FAILED"}</strong>
+      </header>
+      <h3>{objective.title}</h3>
+      <p>{objective.detail}</p>
+      <ol className="drill-console-steps">
+        {steps.map((step) => (
+          <li key={step.key} className={step.done ? "is-done" : ""}>
+            <i aria-hidden="true" />
+            {step.label}
+          </li>
+        ))}
+      </ol>
+      {fakeHealthy && <div className="drill-fake-health">ALL SERVICES HEALTHY · according to DOT-9</div>}
+      {drill.aiLine && (
+        <div className="drill-ai-line"><span>DOT-9</span>{drill.aiLine}</div>
+      )}
+      {drill.phase === "resolved" && (
+        <div className="drill-console-result">
+          <strong>{drill.score} points</strong>
+          <span>MVP · {drill.mvpName || drill.resolvedBy}</span>
+          <span>{drill.mistakes} {drill.mistakes === 1 ? "mistake" : "mistakes"} · {Math.ceil(drill.durationMs / 1000)}s</span>
+        </div>
+      )}
+      {drill.phase === "failed" && <div className="drill-console-failed">{drill.failedReason}</div>}
+      {drill.phase === "active" && <p className="drill-console-hint">Walk the room. Interact with <kbd>E</kbd>; <kbd>V</kbd> toggles first person.</p>}
+    </section>
+  );
+}
+
+function ServiceChip({ service }: { service: IncidentService }) {
+  return <span className={`incident-service ${service.status}`} title={`${service.name} · ${service.status}`}>
+    <i aria-hidden="true" />{service.name}<strong>{service.status}</strong>
+  </span>;
+}
+
+export function ServerPanel() {
   const view = useGame((state) => state.view);
   const selfId = useGame((state) => state.selfId);
+  const close = useGame((state) => state.setWorldPanel);
+  const incidentState = view?.maintenance.incident;
+  const incident = incidentState?.current;
+  const drill = view?.serverDrill;
+  const recent = incidentState?.recent ?? [];
   const self = view?.players.find((player) => player.id === selfId);
-  const rack = rackById(self?.maintenance?.targetRackId ?? "");
-  if (!self || !rack || view?.maintenance.racks.find((entry) => entry.id === rack.id)?.status !== "fault") return null;
-  const inspected = self.maintenance.inspectedRackId === rack.id;
-  const target = inspected ? SOLO_GAMES["patch-panel"] : { x: rack.x, z: rack.approachZ };
-  const distance = Math.round(Math.hypot(self.x - target.x, self.y - target.z));
-  return <section className="maintenance-objective" aria-label="Server repair task"><span aria-hidden="true">◇</span><div><strong>{inspected ? `Repair rack ${rack.label}` : `Inspect rack ${rack.label}`}</strong><small>{self.floor !== BASEMENT_FLOOR ? "B1 Server Room · take the elevator" : `${distance}m · ${inspected ? "Follow the marker to the patch panel" : `Server hall · row ${rack.label[0]}`}`}</small></div><button type="button" aria-label="Cancel server repair task" onClick={() => net.maintenance({ action: "cancel-job" })}>×</button></section>;
+  const [command, setCommand] = useState("");
+  const [now, setNow] = useState(Date.now());
+  const screen = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (screen.current) screen.current.scrollTop = screen.current.scrollHeight;
+  }, [incident?.terminal.length]);
+  useEffect(() => {
+    input.current?.focus({ preventScroll: true });
+  }, []);
+
+  const send = (value: string) => {
+    const commandLine = value.trim();
+    if (!commandLine || incident?.phase !== "active") return;
+    net.maintenance({ action: "incident-command", command: commandLine });
+    setCommand("");
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    send(command);
+  };
+  const start = () => net.maintenance({ action: "new-incident" });
+
+  if (drill && drill.phase !== "idle") {
+    return <div className="incident-terminal drill-terminal-only">
+      <DrillCard drill={drill} now={now} />
+      <div className="drill-console-footer">
+        <span>The on-call shell is focused on the live drill. Use the room, not the terminal.</span>
+        <button type="button" className="primary-button" onClick={() => close(null)}>Back to the drill</button>
+      </div>
+    </div>;
+  }
+
+  if (!incident) {
+    return <div className="incident-empty">
+      <span className="incident-empty-icon" aria-hidden="true">⌁</span>
+      <h3>On-call terminal</h3>
+      <p>Connect to the B1 incident simulator and diagnose the next production fault.</p>
+      <button type="button" className="primary-button" onClick={start}>Start an incident</button>
+    </div>;
+  }
+
+  const elapsed = Math.max(0, Math.floor(((incident.phase === "resolved" ? incident.resolvedAt : now) - incident.startedAt) / 1000));
+  return <div className="incident-terminal">
+    <header className="incident-header">
+      <div className="incident-alert">
+        <span className={`incident-severity ${incident.phase}`}>{incident.phase === "active" ? "ACTIVE INCIDENT" : "RESOLVED"}</span>
+        <h3>{incident.title}</h3>
+        <p>{incident.summary}</p>
+      </div>
+      <dl className="incident-meta">
+        <div><dt>Rack</dt><dd>{incident.rackLabel}</dd></div>
+        <div><dt>Elapsed</dt><dd>{duration(elapsed)}</dd></div>
+        <div><dt>Commands</dt><dd>{incident.commands}</dd></div>
+        <div><dt>Hints</dt><dd>{incident.hints}</dd></div>
+      </dl>
+    </header>
+
+    <div className="incident-services" aria-label="Service health">
+      {incident.services.map((service) => <ServiceChip key={service.id} service={service} />)}
+    </div>
+
+    <div className="terminal-window">
+      <div className="terminal-titlebar">
+        <span><i /> b1-oncall-01 · secure shell</span>
+        <span>{self?.name ?? "on-call"}@this-dot</span>
+      </div>
+      <div className="terminal-screen" ref={screen} role="log" aria-live="polite" aria-label="Incident terminal output">
+        {incident.terminal.map((line) => <div className={`terminal-line ${line.kind}`} key={line.seq}>{line.text}</div>)}
+        {incident.phase === "active" && <div className="terminal-line system">Investigate, apply a fix, then run healthcheck.</div>}
+      </div>
+      {incident.phase === "active" ? <form className="terminal-input" onSubmit={submit}>
+        <label htmlFor="incident-command">oncall@b1:~$</label>
+        <input id="incident-command" ref={input} value={command} onChange={(event) => setCommand(event.target.value)}
+          maxLength={120} autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+          placeholder="Type a command…" aria-label="Terminal command" />
+        <button type="submit" disabled={!command.trim()}>Run</button>
+      </form> : <div className="incident-resolved">
+        <div><strong>Resolved by {incident.resolvedBy}</strong><span>{duration(Math.ceil(incident.durationMs / 1000))} · {incident.commands} commands · {incident.hints} hints</span></div>
+        <button type="button" className="primary-button" onClick={start}>Next incident</button>
+      </div>}
+    </div>
+
+    <div className="terminal-quick" aria-label="Quick commands">
+      {incident.services.map((service) => <button type="button" key={service.id} disabled={incident.phase !== "active"}
+        onClick={() => send(`logs ${service.id}`)}>logs {service.id}</button>)}
+      {(["status", "metrics", "ps", "hint", "healthcheck"] as const).map((quick) => <button type="button" key={quick}
+        disabled={incident.phase !== "active"} onClick={() => send(quick)}>{quick}</button>)}
+      <button type="button" className="terminal-exit" onClick={() => close(null)}>Leave terminal</button>
+    </div>
+
+    {recent.length > 0 && <details className="incident-history">
+      <summary>Recently resolved</summary>
+      <ul>{recent.map((result) => <li key={result.runId}><span>{result.title}</span><strong>{result.resolvedBy} · {Math.ceil(result.durationMs / 1000)}s</strong></li>)}</ul>
+    </details>}
+  </div>;
 }

@@ -9,8 +9,9 @@ import type { BoardNote, DotAward, PlayerView } from "../../shared/protocol";
 import { createKitchen, type FoodItem } from "../../shared/food";
 import { createMaintenance, createPlayerMaintenance } from "../../shared/maintenance";
 import { createCreature } from "../../shared/creatures";
+import type { PersonalMountState } from "../../shared/personalMounts";
 
-export class PlayerState implements Omit<PlayerView, "id" | "eventCoins" | "eventStandingId"> {
+export class PlayerState implements Omit<PlayerView, "id" | "eventCoins" | "eventStandingId" | "profileId"> {
   name = "Coworker";
   preset: PresetId = "manager";
   appearance: AvatarAppearance | null = null;
@@ -35,7 +36,7 @@ export class OfficeState {
   dots: DotAward[] = [];
   kitchen = createKitchen();
   maintenance = createMaintenance();
-  camel = createCreature("camel");
   unicorn = createCreature("unicorn");
   reindeer = createCreature("reindeer");
+  personalMounts = new Map<string, PersonalMountState>();
 }

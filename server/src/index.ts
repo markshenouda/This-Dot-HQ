@@ -563,6 +563,27 @@ export class EventServer implements DurableObject {
     this.engine.tick();
     let message: string;
     switch (body?.action) {
+      case "start-drill":
+        if (!this.engine.startServerDrill())
+          return json({ error: "A B1 drill is already active." }, 409);
+        message = "B1 drill started. The office has been alerted.";
+        break;
+      case "end-drill":
+        this.engine.endServerDrill();
+        message = "The B1 drill has ended.";
+        break;
+      case "drill-taunt":
+        if (typeof body.text !== "string" || !body.text.trim())
+          return json({ error: "Write a line for DOT-9 first." }, 400);
+        this.engine.tauntServerDrill(body.text);
+        message = "DOT-9 said it.";
+        break;
+      case "drill-extend":
+        if (typeof body.ms !== "number" || !Number.isFinite(body.ms) || body.ms < 5_000 || body.ms > 60_000)
+          return json({ error: "Choose a drill extension between 5 and 60 seconds." }, 400);
+        this.engine.extendServerDrill(body.ms);
+        message = `Drill extended by ${Math.round(body.ms / 1000)} seconds.`;
+        break;
       case "move": {
         if (!isFloorId(body.from) || !isFloorId(body.to) || body.from === body.to ||
           (body.playerId !== undefined && (typeof body.playerId !== "string" || !body.playerId))) {

@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import { Mount3D } from "./Mount3D";
 
-/** The office's one very enthusiastic, slightly uncoordinated company camel. */
+/** The camel model used for personal camels won in Camel Crossing. */
 export class Camel3D extends Mount3D {
-  constructor() {
+  constructor(saddleColor = 0x316f70) {
     super("office-camel", 0.88);
 
     const sand = this.material(0xc99b61);
@@ -11,7 +11,7 @@ export class Camel3D extends Mount3D {
     const muzzle = this.material(0xefd1a0);
     const darkSand = this.material(0x8b623d);
     const hoof = this.material(0x564333);
-    const teal = this.material(0x316f70);
+    const teal = this.material(saddleColor);
     const gold = this.material(0xe2bc69);
     const leather = this.material(0x77503b);
     const cream = this.material(0xfff4d9);

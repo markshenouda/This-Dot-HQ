@@ -4,6 +4,7 @@ import { formatRcTime } from "./rcRace";
 import { formatSwagAccuracy } from "./swagSprint";
 import { HUNT_ID, HUNT_TITLE } from "./scavengerHunt";
 import { GOLF_ID, GOLF_TITLE } from "./deskGolf";
+import type { PersonalMountKind } from "./personalMounts";
 
 export const EVENT_GAMES = {
   "rc-race": "Group RC Grand Prix",
@@ -88,6 +89,8 @@ export interface EventStanding {
   prizeCoins?: number;
   scoredRounds?: number;
   games: Partial<Record<EventGameId, EventGameStanding>>;
+  /** Personal mounts owned by this employee, added by the live office view. */
+  trophies?: PersonalMountKind[];
 }
 
 export function formatEventScore(game: EventGameId, score: number): string {

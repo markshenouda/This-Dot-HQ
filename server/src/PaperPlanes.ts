@@ -16,7 +16,7 @@ interface SavedFlights { flights: Flight[]; lastThrow: Array<[string, number]>; 
 // flights at head height can pass above them, while walls/partitions still block.
 const PROP_HEIGHTS: Partial<Record<PropDef["kind"], number>> = {
   desk: 0.79, chair: 0.9, partition: 1.35, reception: 1.1,
-  "build-console": 1.42, "device-dock": 1.1, "coffee-cart": 1.25,
+  "build-console": 1.42, "copier": 1.42, "device-dock": 1.1, "coffee-cart": 1.25,
   "water-cooler": 1.5, fridge: 1.85, "break-counter": 0.92,
   "break-table": 0.8, "conference-table": 0.81, "coffee-table": 0.5,
   sofa: 0.93, bookshelf: 2.0, filing: 1.4, trash: 0.65,
@@ -29,7 +29,7 @@ const PROP_HEIGHTS: Partial<Record<PropDef["kind"], number>> = {
 
 function blockers(floor: FloorId): Box[] {
   const level = OFFICE_LEVELS[floor];
-  const boxes = level.walls.flatMap((wall): Box[] => {
+  const boxes = level.walls.filter((wall) => !wall.cutaway).flatMap((wall): Box[] => {
     const segmentBox = (from: number, to: number, bottom: number): Box => wall.axis === "x"
       ? { min: { x: from, y: bottom, z: wall.at - wall.thickness / 2 }, max: { x: to, y: wall.height, z: wall.at + wall.thickness / 2 } }
       : { min: { x: wall.at - wall.thickness / 2, y: bottom, z: from }, max: { x: wall.at + wall.thickness / 2, y: wall.height, z: to } };

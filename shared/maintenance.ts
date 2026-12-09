@@ -1,3 +1,5 @@
+import { createIncidentState, type IncidentState } from "./incident";
+
 export const SERVER_RACKS = [-6.52, -3.02].flatMap((z, row) =>
   [-8.58, -6.76, -4.94, -3.12, -1.3, 0.52, 2.34].map((x, slot) => ({
     id: `server-rack-${row}-${slot}`, label: `${row === 0 ? "A" : "B"}${String(slot + 1).padStart(2, "0")}`,
@@ -21,15 +23,19 @@ export interface PlayerMaintenance {
 export interface RackState { id: string; status: "fault" | "online"; fault: string; repairedBy: string; repairedAt: number; }
 export interface MaintenanceState {
   qa: { ownerId: string; runId: string; startedAt: number; deadline: number; batch: number; faults: number[]; choices: number[]; nextAt: number; lastResult: QaResult | null };
+  /** Legacy cable-repair state retained for saved events; new repairs use incidents. */
   patch: { ownerId: string; runId: string; rackId: string; startedAt: number; expiresAt: number; stage: number; connected: number[]; mistakes: number; nextAt: number };
   racks: RackState[];
+  incident: IncidentState;
 }
 export type MaintenancePayload =
   | { action: "start-qa" | "start-repair" | "new-repair-round" | "cancel-job" }
   | { action: "select-rack" | "inspect-rack"; rackId: string }
   | { action: "flag-unit"; runId: string; batch: number; unit: number }
   | { action: "connect-port"; runId: string; stage: number; source: number; destination: number }
-  | { action: "cancel"; game: MaintenanceGame };
+  | { action: "cancel"; game: MaintenanceGame }
+  | { action: "incident-command"; command: string }
+  | { action: "new-incident" };
 export function createPlayerMaintenance(): PlayerMaintenance {
   return { targetRackId: "", inspectedRackId: "", qaResult: null, repairResult: null };
 }
@@ -37,7 +43,8 @@ export function createMaintenance(): MaintenanceState {
   return {
     qa: { ownerId: "", runId: "", startedAt: 0, deadline: 0, batch: 0, faults: [], choices: [], nextAt: 0, lastResult: null },
     patch: { ownerId: "", runId: "", rackId: "", startedAt: 0, expiresAt: 0, stage: 0, connected: [], mistakes: 0, nextAt: 0 },
-    racks: SERVER_RACKS.map((rack, index) => ({ id: rack.id, status: [2, 8, 12].includes(index) ? "fault" : "online", fault: RACK_FAULTS[index % RACK_FAULTS.length], repairedBy: "", repairedAt: 0 })),
+    racks: SERVER_RACKS.map((rack) => ({ id: rack.id, status: "online", fault: "", repairedBy: "", repairedAt: 0 })),
+    incident: createIncidentState(),
   };
 }
 export function rackById(id: string) { return SERVER_RACKS.find((rack) => rack.id === id); }

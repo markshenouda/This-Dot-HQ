@@ -28,6 +28,7 @@ export class ScavengerHunt {
     private place: (id: string, floor: FloorId, atStart?: boolean) => void,
     private profileForPlayer: (id: string) => string | undefined,
     private recordGame: RecordGame,
+    private onWinner: (id: string) => void,
   ) {}
 
   start(players: ReadonlyMap<string, PlayerState>, scored: boolean, now = Date.now()): boolean {
@@ -120,7 +121,11 @@ export class ScavengerHunt {
       }))) : null;
     this.lastResults = { id: hunt.id, reason, competitive, scored: awards?.scored ?? false, clueCount: HUNT_CLUES.length,
       standings: standings.map((row) => ({ ...row, coins: awards?.coins.get(row.id) ?? 0 })) };
+    const trophyWinners = competitive && awards?.scored
+      ? standings.filter((row) => row.place === 1).map((row) => row.id)
+      : [];
     for (const hunter of ranked) if (!hunter.left) this.place(hunter.id, hunter.returnFloor);
+    for (const id of trophyWinners) this.onWinner(id);
   }
 
   get deadline(): number { return this.active?.endsAt ?? 0; }

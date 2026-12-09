@@ -146,7 +146,7 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
     <header className="dance-heading"><div><span className="dance-eyebrow">{round.scored ? "SCORED DANCE-OFF" : "PRACTICE DANCE-OFF"}</span><h2>The floor is yours</h2></div>
       <span className="dance-countdown" aria-label={`Starts in ${seconds(round.startsAt - now)} seconds`}>{seconds(round.startsAt - now)}<small>seconds</small></span>
     </header>
-    <p>Each arrow performs a different dance move. Match the beat to win a crown for 2 minutes.</p>
+    <p>Each arrow performs a different dance move. Match the beat to win a crown for 2 minutes. Scored rounds also award a personal unicorn to the winner.</p>
     <div className="dance-join-row"><span role="status">{dancers.length} {dancers.length === 1 ? "dancer" : "dancers"} ready{joined ? " · You're in!" : " · Everyone here can join"}</span>
       {joined ? <button type="button" className="dance-secondary" onClick={() => net.danceOff({ action: "leave" })}>Leave round</button> :
         <button type="button" className="dance-primary" disabled={!canJoin || !net.connected} onClick={start}>Join dance-off</button>}
@@ -160,7 +160,7 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
     return <section className="dance-lobby dance-results" aria-label="Dance-off results">
       <header className="dance-heading"><div><span className="dance-eyebrow">{round.scored ? "SCORED ROUND RESULTS" : "DANCE-OFF RESULTS"}</span>
         <h2 role="status">{winner ? `♛ ${winner.name} takes the crown!` : "One more groove?"}</h2></div></header>
-      <p>{winner ? "The disco crown is theirs for 2 minutes. Everyone can see it!" : "No scored steps this round. The crown is waiting for its next dancer."}</p>
+      <p>{winner ? `The disco crown is theirs for 2 minutes. Everyone can see it!${round.scored ? " This scored win also earns a unicorn trophy for a first-time winner." : ""}` : "No scored steps this round. The crown is waiting for its next dancer."}</p>
       <Leaderboard participants={round.participants} selfId={selfId} winnerId={round.winnerId} />
       <span className="dance-note">Next round available in {seconds(round.resultsUntil - now)}s</span>
     </section>;

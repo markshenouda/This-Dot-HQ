@@ -11,6 +11,7 @@ import type {
 import type { EmoteId } from "@shared/constants";
 import type { FoodPayload } from "@shared/food";
 import type { MaintenancePayload } from "@shared/maintenance";
+import type { ServerDrillAction } from "@shared/serverDrill";
 import type { CardGameAction } from "@shared/cardGames";
 import type { PaperPlaneThrowPayload } from "@shared/paperPlanes";
 import type { DanceOffAction } from "@shared/danceOff";
@@ -20,6 +21,7 @@ import { SHOOTOUT_ID, type ShootoutAction } from "@shared/basketball";
 import { GROUP_SWAG_PANEL, type GroupSwagAction } from "@shared/swagSprint";
 import { HUNT_ID, type HuntAction } from "@shared/scavengerHunt";
 import { GROUP_GOLF_PANEL, type GroupGolfAction } from "@shared/deskGolf";
+import type { PersonalMountAction, PersonalMountKind } from "@shared/personalMounts";
 import { bus } from "./bus";
 
 class NetClient {
@@ -281,8 +283,27 @@ class NetClient {
     this.send(GROUP_GOLF_PANEL, payload);
     return true;
   }
+  personalMount(payload: PersonalMountAction) {
+    if (!this.connected) {
+      bus.emit("toast", { text: "Reconnecting. Your mount will be ready in a moment.", tone: "warn" });
+      return;
+    }
+    this.send("personal-mount", payload);
+  }
+  claimCamel(score: number, crossings: number) {
+    this.personalMount({ action: "claim", kind: "camel", score, crossings });
+  }
+  callMount(kind: PersonalMountKind) {
+    this.personalMount({ action: "call", kind });
+  }
+  callCamel() {
+    this.callMount("camel");
+  }
   maintenance(payload: MaintenancePayload) {
     this.send("maintenance", payload);
+  }
+  serverDrill(payload: ServerDrillAction) {
+    this.send("server-drill", payload);
   }
   cards(payload: CardGameAction) {
     if (!this.connected) {

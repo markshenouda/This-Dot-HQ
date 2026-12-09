@@ -520,3 +520,98 @@
   padding-block: 4px 10px;
   font-size: 13px;
 }
+
+/* On Call director panel */
+.admin-drill-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(250px, 0.65fr);
+  gap: 24px;
+  padding-top: 16px;
+}
+.admin-drill-status h3 { margin: 0 0 5px; font-size: 18px; color: var(--admin-text); }
+.admin-drill-status > p { margin: 0; color: var(--admin-muted); font-size: 13px; line-height: 1.5; }
+.admin-drill-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 7px;
+  margin: 13px 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-drill-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--admin-line);
+  border-radius: 999px;
+  color: var(--admin-muted);
+  font-size: 11px;
+}
+.admin-drill-steps li i {
+  width: 7px;
+  height: 7px;
+  border: 1px solid #607174;
+  border-radius: 50%;
+}
+.admin-drill-steps li.is-done {
+  border-color: #4f7e63;
+  background: #1b3327;
+  color: #a9dfb8;
+}
+.admin-drill-steps li.is-done i { border-color: #79c88c; background: #79c88c; }
+.admin-drill-ai {
+  display: flex;
+  gap: 9px;
+  margin: 0 0 13px;
+  padding: 9px 11px;
+  border-left: 2px solid var(--admin-accent);
+  background: #241f13;
+  color: #e9d7aa;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.admin-drill-ai span {
+  flex: none;
+  color: var(--admin-accent);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+.admin-drill-log {
+  display: grid;
+  gap: 4px;
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 10px 11px;
+  border: 1px solid var(--admin-line);
+  border-radius: 8px;
+  background: #0f1a1e;
+}
+.admin-drill-log p { color: #b8c7c5; font-size: 11px; line-height: 1.45; }
+.admin-drill-log p span { display: inline-block; min-width: 74px; color: #e8cc91; font-weight: 700; }
+.admin-drill-controls form { display: grid; gap: 7px; }
+.admin-drill-controls form label {
+  color: var(--admin-muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.admin-drill-controls form input { width: 100%; }
+.admin-drill-controls form button { width: 100%; }
+.admin-drill-buttons { display: flex; gap: 8px; margin-top: 10px; }
+.admin-drill-buttons button { flex: 1; }
+.admin-drill-note { margin: 12px 0 0 !important; color: var(--admin-muted); font-size: 11px; line-height: 1.5; }
+.admin-drill-note kbd {
+  padding: 1px 4px;
+  border: 1px solid #4d5d60;
+  border-radius: 4px;
+  background: #0f1a1e;
+  color: #e8cc91;
+  font: 700 10px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media (max-width: 900px) {
+  .admin-drill-body { grid-template-columns: 1fr; }
+}
+.admin-drill .admin-race-controls button { white-space: nowrap; }

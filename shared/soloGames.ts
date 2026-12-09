@@ -1,5 +1,6 @@
 import type { FloorId } from "./constants";
 import { CUP_CATCH } from "./cupCatch";
+import { FIREWALL_FLOOR } from "./firewallFloor";
 
 export const COFFEE_CORNER = { x: 7.3, z: 4.2, width: 1.05, depth: 0.62, topY: 0.92 } as const;
 
@@ -37,7 +38,13 @@ export const SOLO_GAMES = {
   "sticker-flick": { title: "Sticker Flick", sign: "STICKER FLICK", floor: 2, x: 10.07, z: -5.48 },
   "find-bug": { title: "Find the Bug", sign: "FIND THE BUG", floor: 2, x: -6.67, z: -5.10 },
   "rc-race": { title: "Office RC Grand Prix", sign: "RC GRAND PRIX", floor: 1, x: 1.81, z: -1.35 },
-  "patch-panel": { title: "Patch Panel", sign: "PATCH PANEL", floor: 0, x: 3.65, z: 2.85 },
+  "firewall-floor": {
+    title: FIREWALL_FLOOR.title,
+    sign: FIREWALL_FLOOR.sign,
+    floor: 0,
+    x: FIREWALL_FLOOR.x,
+    z: FIREWALL_FLOOR.z,
+  },
 } as const satisfies Record<string, SoloStation>;
 
 export type SoloGameId = keyof typeof SOLO_GAMES;
@@ -69,7 +76,16 @@ export const ACTIVITY_MOUNTS: Record<StationGameId, ActivityMount> = {
   "sticker-flick": { x: 10.04, z: -6.20, height: 0.87, width: 1.20, depth: 0.60, bench: true, focus: [0, 0.29, 0] },
   "find-bug": { x: -6.83, z: -5.92, height: 0.87, width: 1.30, depth: 0.58, bench: true, focus: [0, 0.23, 0], framingAspect: 1.65 },
   "rc-race": { x: 2.10, z: -2.32, height: 0, width: 1.72, depth: 1.22 },
-  "patch-panel": { x: 3.62, z: 2.02, height: 0.89, width: 1.31, depth: 0.57, bench: true, focus: [0, 0.33, 0], framingAspect: 1.65 },
+  "firewall-floor": {
+    x: FIREWALL_FLOOR.x,
+    z: FIREWALL_FLOOR.z,
+    height: 0.02,
+    width: FIREWALL_FLOOR.columns * FIREWALL_FLOOR.tile,
+    depth: FIREWALL_FLOOR.rows * FIREWALL_FLOOR.tile,
+    eye: [0, 4.25, 4.75],
+    focus: [0, 0, -0.25],
+    framingAspect: 1.0,
+  },
 };
 
 export function isSoloGame(id: string | null): id is SoloGameId {

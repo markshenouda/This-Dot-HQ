@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { isHolidaySweater, isHolidayTop, type HolidayTop } from "@shared/avatar";
 import type { Direction, EmoteId } from "@shared/constants";
-import type { CreatureId } from "@shared/creatures";
+import type { MountKind } from "@shared/creatures";
 import { DANCE_OFF, type DanceDirection } from "@shared/danceOff";
 import type { PhotoReaction } from "@shared/photoBooth";
 import { EMOTE_EMOJI } from "../emotes";
@@ -30,7 +30,7 @@ const RIDING_POSES = {
   reindeer: { hipAngle: 0.94, skirtWidth: 0.90 },
   unicorn: { hipAngle: 1.09, skirtWidth: 0.96 },
   camel: { hipAngle: 1.22, skirtWidth: 1 },
-} satisfies Record<CreatureId, { hipAngle: number; skirtWidth: number }>;
+} satisfies Record<MountKind, { hipAngle: number; skirtWidth: number }>;
 
 function angleForDirection(direction: Direction): number {
   if (direction === "up") return UP;
@@ -353,7 +353,7 @@ export class Avatar3D {
     return this.currentAngle;
   }
 
-  setRiding(mount: CreatureId | null): void {
+  setRiding(mount: MountKind | null): void {
     // The server places the rider at the saddle immediately, so seat them in the same frame.
     if (mount && !this.riding) this.rideAmount = 1;
     this.riding = mount !== null;

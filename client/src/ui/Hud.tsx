@@ -18,15 +18,17 @@ import { RosterPanel } from "./RosterPanel";
 import { Toasts } from "./Toasts";
 import { WorldPanel } from "./WorldPanel";
 import { CarriedFood } from "./KitchenPanel";
-import { MaintenanceObjective } from "./ServerPanel";
 import { DoorIcon, MenuIcon } from "./icons";
 import { PresetPortrait } from "./Portrait";
 import { net } from "../game/net";
 import { ridingCreature } from "@shared/creatures";
+import { personalMountLabel } from "@shared/personalMounts";
+import { MountHud } from "./MountHud";
 import { PaperPlaneHud, PaperPlaneHitFeedback } from "./PaperPlaneHud";
 import { DanceOffHud } from "./DanceOffHud";
 import { EventCoinBadge } from "./EventLeaderboard";
 import { ScavengerHuntHud } from "./ScavengerHuntHud";
+import { ServerDrillHud } from "./ServerDrillHud";
 
 const SoloGameHud = lazy(() =>
   import("./solo/SoloGameHud").then((module) => ({
@@ -60,10 +62,12 @@ export function Hud() {
   const hunt = view?.hunt;
   const hunter = hunt?.players.find((player) => player.id === selfId);
   const mount = ridingCreature(view, selfId);
+  const personalMount = view?.personalMounts?.find((mount) => mount.riderId === selfId);
   const dancePlaying = view?.danceOff?.phase === "dancing" && Boolean(view.danceOff.participants.some((player) => player.id === selfId && !player.forfeited));
   const floor = self?.floor ?? GROUND_FLOOR;
   const location = `${floorLabel(floor)} · ${OFFICE_LEVELS[floor].name}`;
   const locationName = floor === GROUND_FLOOR ? "Reception" : OFFICE_LEVELS[floor].name;
+  const drillShowing = Boolean(view?.serverDrill && view.serverDrill.phase !== "idle");
   const modalOpen = Boolean(
     emoteWheel || rosterOpen || elevatorOpen || worldPanel || leaveOpen || scoreboard,
   );
@@ -149,7 +153,7 @@ export function Hud() {
     <div className={`hud${touch ? " is-touch" : ""}`}>
       {showHud && (
         <>
-          {!dancePlaying && <section className="hud-status" aria-label="Player status">
+          {!dancePlaying && !drillShowing && <section className="hud-status" aria-label="Player status">
             {self && <PresetPortrait preset={self.preset} appearance={self.appearance} name={self.name} className="hud-avatar" />}
             <div className="hud-identity">
               <strong className="hud-player-name">{self?.name ?? "Your office"}</strong>
@@ -157,6 +161,7 @@ export function Hud() {
                 <span className="floor-code">{floor === BASEMENT_FLOOR ? floorCode(floor) : `${floorCode(floor)}F`}</span>{" "}
                 <span className="floor-name">{locationName}</span>
               </div>
+              <MountHud />
             </div>
           </section>}
 
@@ -193,16 +198,21 @@ export function Hud() {
               Hop off the {mount}
             </button>
           )}
+          {personalMount && prompt.id !== `mount:${personalMount.kind}:${personalMount.ownerId}:dismount` && (
+            <button type="button" className="prompt-pill" onClick={() => net.interact(`mount:${personalMount.kind}:${personalMount.ownerId}:dismount`)}>
+              Hop off {personalMountLabel(personalMount.ownerName, personalMount.kind)}
+            </button>
+          )}
         </div>
       )}
 
       <Toasts />
       <PaperPlaneHitFeedback />
+      <ServerDrillHud />
       {hunt && hunter && !modalOpen && <ScavengerHuntHud hunt={hunt} player={hunter} />}
       <DanceOffHud blocked={modalOpen || Boolean(hunter)} />
       {showHud && !modalOpen && !dancePlaying && !hunter && <PaperPlaneHud />}
       {showHud && !modalOpen && !paperPlaneMode && !dancePlaying && <CarriedFood />}
-      {showHud && !modalOpen && !hunter && <MaintenanceObjective />}
       {!dancePlaying && <Joystick />}
       {!dancePlaying && <TouchControls />}
       <RosterPanel />

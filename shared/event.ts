@@ -6,6 +6,7 @@ import type { GroupSwagResults, GroupSwagSummary } from "./swagSprint";
 import { HUNT_ID, type HuntResults, type HuntSummary } from "./scavengerHunt";
 import { CARD_GAMES, type CardEventResults, type CardEventView } from "./cardGames";
 import { GOLF_ID, type GroupGolfResults, type GroupGolfSummary } from "./deskGolf";
+import type { ServerDrillState } from "./serverDrill";
 
 export const EVENT_NAME = "This Dot HQ";
 export const RECONNECT_MS = 20_000;
@@ -52,6 +53,7 @@ export interface EventStats {
   peak: number;
   players: AdminPlayer[];
   hostedLobby: HostedGameLobby | null;
+  serverDrill: ServerDrillState;
   rcRace: GroupRcSummary | null;
   rcResults: RcRaceResults | null;
   shootout: ShootoutSummary | null;
@@ -70,6 +72,10 @@ export interface EventStats {
 }
 
 export type AdminAction =
+  | { action: "start-drill" }
+  | { action: "end-drill" }
+  | { action: "drill-taunt"; text: string }
+  | { action: "drill-extend"; ms: number }
   | { action: "move"; from: FloorId; to: FloorId; playerId?: string }
   | { action: "prepare-game"; game: HostedGameId; scored?: boolean }
   | { action: "start-game" | "cancel-game"; lobbyId: string }

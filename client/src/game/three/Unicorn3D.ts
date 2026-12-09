@@ -5,13 +5,14 @@ import { Mount3D } from "./Mount3D";
 export class Unicorn3D extends Mount3D {
   private readonly mane = new THREE.Group();
 
-  constructor() {
+  constructor(saddleColor = 0xa78ace) {
     super("office-unicorn");
 
     const pearl = this.material(0xf4eee8);
     const cream = this.material(0xfffaf0);
     const rose = this.material(0xe5bacd);
     const lavender = this.material(0xa78ace);
+    const saddle = this.material(saddleColor);
     const lilac = this.material(0xcdb4e6);
     const turquoise = this.material(0x87d0ce);
     const pink = this.material(0xe7a7c2);
@@ -112,10 +113,10 @@ export class Unicorn3D extends Mount3D {
 
     // The same 1.55 m seat height lets the mounts share the avatar's riding pose.
     this.box(this.body, gold, [0, 1.405, -0.01], [0.77, 0.065, 0.62]);
-    this.box(this.body, lavender, [0, 1.455, -0.01], [0.72, 0.065, 0.56]);
+    this.box(this.body, saddle, [0, 1.455, -0.01], [0.72, 0.065, 0.56]);
     this.ellipsoid(this.body, violet, [0, 1.51, 0.01], [0.25, 0.07, 0.25]);
     for (const side of [-1, 1]) {
-      this.box(this.body, lavender, [side * 0.374, 1.22, -0.01], [0.04, 0.34, 0.56]);
+      this.box(this.body, saddle, [side * 0.374, 1.22, -0.01], [0.04, 0.34, 0.56]);
       this.box(this.body, gold, [side * 0.397, 1.065, -0.01], [0.022, 0.04, 0.57]);
       const emblem = this.mesh(this.body, new THREE.OctahedronGeometry(0.085), gold);
       emblem.position.set(side * 0.402, 1.24, -0.06);

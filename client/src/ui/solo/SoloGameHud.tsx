@@ -4,11 +4,13 @@ import { DESK_GOLF, SOLO_GAMES, type SoloGameId, type StationGameId } from "@sha
 import { SWAG_CATALOG, SWAG_SPRINT, formatSwagAccuracy, type SwagRound } from "@shared/swagSprint";
 import { formatRcTime } from "@shared/rcRace";
 import { GOLF_MAX_STROKES, GOLF_POWER, GOLF_TITLE } from "@shared/deskGolf";
+import { FIREWALL_FLOOR } from "@shared/firewallFloor";
 import { bus } from "../../game/bus";
 import { net } from "../../game/net";
 import { useGame } from "../../store";
 import { JoystickPad } from "../Joystick";
 import { EventCoinBadge } from "../EventLeaderboard";
+import "../maintenance.css";
 import "./soloGames.css";
 
 function GolfHud({ touch, group }: { touch: boolean; group: boolean }) {
@@ -172,7 +174,7 @@ function ActivityHud({ id, touch, group = false }: { id: StationGameId; touch: b
   ) : null;
 
   const sendKey = (key: string, down: boolean) => bus.emit("activity", { action: "key", key, down });
-  const reticle = id === "find-bug" || id === "patch-panel";
+  const reticle = id === "find-bug";
   const catchControls = id === "cup-catch" && !round.finished;
   const rcRace = id === "rc-race";
   const showJoystick = touch && (catchControls || (rcRace && round.driving));
@@ -180,6 +182,8 @@ function ActivityHud({ id, touch, group = false }: { id: StationGameId; touch: b
     : showJoystick && round.countdown && round.countdown !== "GO!" ? "Up to accelerate · Left or right to steer · Down to brake or reverse"
     : round.hint;
   const lives = round.lives;
+  const firewall = id === "firewall-floor";
+  const lifeTotal = firewall ? FIREWALL_FLOOR.shields : CUP_CATCH.hearts;
   const timeLeft = round.raceTimeLeft;
   const clock = timeLeft === undefined ? null :
     `${Math.floor(timeLeft / 60)}:${String(timeLeft % 60).padStart(2, "0")}`;
@@ -199,10 +203,10 @@ function ActivityHud({ id, touch, group = false }: { id: StationGameId; touch: b
             </span>
           )}
           {lives !== undefined && (
-            <div className="activity-hearts" role="img" aria-label={`${lives} of ${CUP_CATCH.hearts} hearts remaining`}>
-              {Array.from({ length: CUP_CATCH.hearts }, (_, index) => (
+            <div className="activity-hearts" role="img" aria-label={`${lives} of ${lifeTotal} ${firewall ? "shields" : "hearts"} remaining`}>
+              {Array.from({ length: lifeTotal }, (_, index) => (
                 <span key={index} aria-hidden="true" className={index < lives ? undefined : "is-empty"}>
-                  {index < lives ? "♥" : "♡"}
+                  {firewall ? (index < lives ? "◆" : "◇") : (index < lives ? "♥" : "♡")}
                 </span>
               ))}
             </div>
@@ -222,10 +226,6 @@ function ActivityHud({ id, touch, group = false }: { id: StationGameId; touch: b
       {round.countdown && <div className="activity-countdown" aria-live="assertive">{round.countdown}</div>}
       <div className="basketball-actions">
         {!round.finished && round.inspection && <div className="maintenance-game-controls" role="group" aria-label="QA devices"><div className="maintenance-control-row">{[1, 2, 3].map((unit) => <button type="button" key={unit} disabled={round.busy} onClick={() => choose(String(unit))}>Flag unit {unit}</button>)}</div></div>}
-        {!round.finished && round.repair && <div className="maintenance-game-controls" role="group" aria-label="Patch panel controls">
-          <div className="maintenance-control-row"><span>Source</span>{["A", "B", "C", "D"].map((letter, index) => <button type="button" key={letter} aria-label={`Source ${letter}`} aria-pressed={round.repair?.source === index} disabled={round.busy || round.repair?.connected.includes(index)} onClick={() => choose(String(index + 1))}>{letter}</button>)}</div>
-          <div className="maintenance-control-row"><span>Destination</span>{["A", "B", "C", "D"].map((letter, index) => <button type="button" key={letter} aria-label={`Destination ${letter}`} disabled={round.busy || round.repair?.source === -1 || round.repair?.connected.includes(index)} onClick={() => choose(letter.toLowerCase())}>{letter}</button>)}</div>
-        </div>}
         {round.feedback && <span className="basketball-feedback" role="status">{round.feedback}</span>}
         <div className="golf-controls">
           {round.power !== undefined && !round.finished && (

@@ -3,18 +3,21 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { BASEMENT_FLOOR, DISCO_FLOOR, GROUND_FLOOR, floorCode, type FloorId } from "@shared/constants";
 import { CARD_TABLE, ELEVATOR, OFFICE_LEVELS, wallSegments, type FloorDef, type PropDef, type WallRun } from "@shared/world";
+import { FIREWALL_FLOOR, firewallTilePosition } from "@shared/firewallFloor";
 import { SWAG_ITEMS, type SwagItemId } from "@shared/activities";
 import { BASKETBALL } from "@shared/basketball";
 import { CUP_CATCH } from "@shared/cupCatch";
 import { COFFEE_CORNER, DESK_GOLF, SOLO_GAMES } from "@shared/soloGames";
 import { loadCardArtwork } from "./cardArtwork";
 import { CRT_HEIGHT, CRT_WIDTH } from "../computerView";
+import { COPIER_SCREEN_HEIGHT, COPIER_SCREEN_WIDTH } from "../copierView";
 import { makeBasementFloor, makeLinoFloor, makeRugTexture, type OfficeMaterials } from "./officeAssets";
 import { KitchenScene } from "./KitchenScene";
 import { MaintenanceScene } from "./MaintenanceScene";
 import { DiscoScene, discoMaterials } from "./DiscoScene";
-import { rackById } from "@shared/maintenance";
+import { rackById, SERVER_RACKS } from "@shared/maintenance";
 import { PHOTO_BOOTH } from "@shared/photoBooth";
+import { DRILL_RACK_ID } from "@shared/serverDrill";
 
 const EVENT_LABELS: Record<string, string> = {
   "poster-bullpen": "PROJECT DESKS",
@@ -31,12 +34,21 @@ export interface ComputerScreen {
   right: THREE.Vector3;
 }
 
+/** The copier's control-panel display, used to dock the Paper Jam game. */
+export interface CopierScreen {
+  mesh: THREE.Mesh;
+  center: THREE.Vector3;
+  normal: THREE.Vector3;
+  right: THREE.Vector3;
+}
+
 export interface OfficeBuild {
   group: THREE.Group;
   dispose(): void;
   shadowLight: THREE.DirectionalLight;
   occluders: THREE.Mesh[];
   computerScreens: ReadonlyMap<string, ComputerScreen>;
+  copierScreen: CopierScreen | null;
   elevatorDoor: THREE.Mesh | null;
   photoBooth: THREE.Group | null;
   kitchen: KitchenScene | null;
@@ -46,6 +58,8 @@ export interface OfficeBuild {
   /** Idle deck and felt, replaced by the interactive board while seated. */
   cardTableDisplay: THREE.Group | null;
   rcPitMount: THREE.Group | null;
+  /** Hinged doors for the drill rack, keyed by rack id. */
+  serverDoors: ReadonlyMap<string, THREE.Group>;
   maintenance: MaintenanceScene;
   disco: DiscoScene | null;
   /** Placard label faces, faded when they cover the local player. */
@@ -156,6 +170,59 @@ const sphere = (
   shadow = true,
 ) => addMesh(parent, new THREE.SphereGeometry(radius, 16, 12), material, x, y, z, shadow);
 
+function buildCutawayWall(
+  group: THREE.Group,
+  mats: OfficeMaterials,
+  wall: WallRun,
+  basement: boolean,
+): void {
+  const alongX = wall.axis === "x";
+  // The backdrop faces the centre of the office. A plane is used instead of a
+  // box so the exterior side is a backface and never shows in the diorama view.
+  const inward = wall.at >= 0 ? -1 : 1;
+  const face = wall.at + (inward * wall.thickness) / 2;
+  const rotationY = alongX
+    ? (inward > 0 ? 0 : Math.PI)
+    : (inward > 0 ? Math.PI / 2 : -Math.PI / 2);
+  const surface = basement ? mats.basementWall : mats.wall;
+  const plane = (
+    length: number,
+    height: number,
+    material: Material,
+    along: number,
+    y: number,
+    inset: number,
+  ) => {
+    const position = face + inward * inset;
+    return addMesh(
+      group,
+      new THREE.PlaneGeometry(length, height),
+      material,
+      alongX ? along : position,
+      y,
+      alongX ? position : along,
+      false,
+      0,
+      rotationY,
+    );
+  };
+
+  for (const segment of wallSegments(wall)) {
+    const length = segment.end - segment.start;
+    if (length <= 0.01) continue;
+    const mid = (segment.start + segment.end) / 2;
+    plane(length, wall.height, surface, mid, wall.height / 2, 0);
+    if (!basement) {
+      if (wall.style === "wall") {
+        plane(length - 0.015, 0.68, mats.wallSage, mid, 0.437, 0.008);
+        plane(length - 0.015, 0.032, mats.wallWarm, mid, 0.79, 0.016);
+      }
+      plane(length - 0.015, 0.10, mats.trim, mid, 0.05, 0.012);
+      plane(length, 0.033, mats.wallWarm, mid, wall.height - 0.0165, 0.012);
+    }
+  }
+}
+
 function buildWalls(
   group: THREE.Group,
   mats: OfficeMaterials,
@@ -164,6 +231,10 @@ function buildWalls(
   basement: boolean,
 ): void {
   for (const wall of walls) {
+    if (wall.cutaway) {
+      buildCutawayWall(group, mats, wall, basement);
+      continue;
+    }
     const alongX = wall.axis === "x";
     const wallPiece = (
       w: number, h: number, d: number, material: Material,
@@ -281,6 +352,29 @@ function buildFloor(group: THREE.Group, mats: OfficeMaterials, surfaces: readonl
     );
     plane.receiveShadow = true;
   }
+}
+
+/**
+ * The roof is a single downward-facing plane. From the diorama camera above
+ * the office it is a backface and is culled, keeping the dollhouse view open;
+ * first-person cameras inside the office still see a finished ceiling.
+ */
+function buildCeiling(group: THREE.Group, mats: OfficeMaterials, basement: boolean): void {
+  const ceiling = addMesh(
+    group,
+    new THREE.PlaneGeometry(21.8, 16.8),
+    basement ? mats.darkMetal : mats.ceiling,
+    0,
+    2.8,
+    -0.5,
+    false,
+    Math.PI / 2,
+  );
+  // Repeat the wall texture at roughly one-metre tiles instead of stretching
+  // it once across the whole floor plate.
+  const uv = ceiling.geometry.getAttribute("uv") as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) * 7, uv.getY(i) * 9.6);
+  uv.needsUpdate = true;
 }
 
 /** A CRT and keyboard with the working side facing local -Z. */
@@ -550,6 +644,128 @@ function buildModernMonitor(parent: THREE.Group, mats: OfficeMaterials, x: numbe
   box(parent, 0.06, 0.18, 0.057, mats.metal, x, top + 0.12, z);
   rounded(parent, 0.81, 0.48, 0.065, 0.025, mats.black, x, top + 0.4, z);
   addMesh(parent, new THREE.PlaneGeometry(0.76, 0.41), mats.screenTexture, x, top + 0.41, z + 0.036, false);
+}
+
+function copierDisplayTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 144;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = "#0c1712";
+    context.fillRect(0, 0, 256, 144);
+    context.fillStyle = "#163328";
+    context.fillRect(0, 0, 256, 38);
+    context.fillStyle = "#b6e5af";
+    context.font = "700 21px 'Courier New', monospace";
+    context.textAlign = "left";
+    context.textBaseline = "middle";
+    context.fillText("PAPER JAM", 14, 20);
+    context.fillStyle = "#6ea583";
+    context.font = "10px 'Courier New', monospace";
+    context.fillText("COPY DEPT. 001", 160, 20);
+    context.strokeStyle = "#376b50";
+    context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(30, 82);
+    context.lineTo(226, 82);
+    context.stroke();
+    for (const x of [76, 132, 188]) {
+      context.fillStyle = "#7b9c8b";
+      context.beginPath();
+      context.arc(x, 67, 8, 0, Math.PI * 2);
+      context.fill();
+      context.beginPath();
+      context.arc(x, 97, 8, 0, Math.PI * 2);
+      context.fill();
+      context.fillStyle = "#2a4538";
+      context.beginPath();
+      context.arc(x, 67, 3, 0, Math.PI * 2);
+      context.fill();
+      context.beginPath();
+      context.arc(x, 97, 3, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.fillStyle = "#f2ecd8";
+    context.fillRect(48, 74, 34, 22);
+    context.fillStyle = "#a49f8d";
+    context.fillRect(54, 80, 20, 2);
+    context.fillRect(54, 86, 16, 2);
+    context.fillStyle = "#79bd90";
+    context.font = "11px 'Courier New', monospace";
+    context.fillText("PRESS START", 90, 128);
+    context.fillStyle = "#c9dba9";
+    context.beginPath();
+    context.arc(222, 126, 5, 0, Math.PI * 2);
+    context.fill();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function buildCopier(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
+  const g = new THREE.Group();
+  g.position.set(prop.x, 0, prop.z);
+  g.rotation.y = prop.rotation ?? 0;
+  group.add(g);
+
+  // Plinth and enamel body.
+  rounded(g, 0.98, 0.1, 0.76, 0.026, mats.darkMetal, 0, 0.055, 0.02);
+  rounded(g, 1.0, 0.74, 0.78, 0.036, mats.white, 0, 0.47, 0);
+  rounded(g, 0.99, 0.29, 0.77, 0.025, mats.darkMetal, 0, 0.89, -0.008);
+  rounded(g, 1.01, 0.135, 0.79, 0.032, mats.white, 0, 1.06, 0);
+
+  // Scanner lid, glass strip and a warm little status glow.
+  box(g, 0.86, 0.011, 0.62, mats.screen, 0, 1.132, -0.045, false);
+  box(g, 0.9, 0.026, 0.66, mats.frame, 0, 1.118, -0.045);
+  box(g, 0.7, 0.014, 0.04, mats.serverLed, -0.03, 1.139, 0.285, false);
+
+  // Paper output tray with a fresh copy waiting on it.
+  rounded(g, 0.69, 0.07, 0.45, 0.022, mats.darkMetal, -0.04, 1.158, -0.115, true, -0.055);
+  box(g, 0.58, 0.007, 0.34, mats.paper, -0.04, 1.204, -0.075, false, -0.055);
+  box(g, 0.22, 0.02, 0.03, mats.darkMetal, -0.04, 1.176, 0.105);
+
+  // Front paper drawers.
+  for (let i = 0; i < 3; i += 1) {
+    const y = 0.255 + i * 0.172;
+    rounded(g, 0.86, 0.145, 0.038, 0.012, mats.paper, 0, y, 0.382, false);
+    box(g, 0.23, 0.027, 0.026, mats.darkMetal, 0, y + 0.034, 0.402);
+    box(g, 0.6, 0.008, 0.012, mats.darkMetal, 0, y - 0.045, 0.402, false);
+  }
+
+  // Control panel, angled toward whoever is standing at the machine.
+  const control = new THREE.Group();
+  control.position.set(0.265, 1.136, 0.238);
+  control.rotation.x = 0.46;
+  g.add(control);
+  rounded(control, 0.48, 0.036, 0.3, 0.02, mats.darkMetal, 0, 0, 0);
+  rounded(control, 0.39, 0.008, 0.2, 0.008, mats.black, -0.035, 0.022, -0.006);
+  const display = addMesh(control, new THREE.PlaneGeometry(COPIER_SCREEN_WIDTH, COPIER_SCREEN_HEIGHT), new THREE.MeshBasicMaterial({
+    map: copierDisplayTexture(), toneMapped: false,
+  }), -0.035, 0.0275, -0.006, false, -Math.PI / 2);
+  display.userData.copierScreen = true;
+  cyl(control, 0.026, 0.026, 0.016, mats.plant, 0.18, 0.026, 0.078, false, 14);
+  cyl(control, 0.021, 0.021, 0.014, mats.brandRed, 0.18, 0.026, 0.012, false, 12);
+  box(control, 0.035, 0.009, 0.025, mats.white, 0.18, 0.026, -0.05, false);
+  box(control, 0.035, 0.009, 0.025, mats.white, 0.18, 0.026, -0.098, false);
+
+  // Front badge, vents and status lamps.
+  addMesh(g, new THREE.PlaneGeometry(0.52, 0.12), placardMaterial("COPIER"), 0, 0.92, 0.393, false);
+  for (let i = 0; i < 5; i += 1) {
+    box(g, 0.42, 0.008, 0.012, mats.black, 0, 0.13 + i * 0.02, 0.397, false);
+  }
+  for (const [x, material] of [[-0.4, mats.serverLed], [-0.33, mats.amberLed], [-0.26, mats.brandRed]] as const) {
+    cyl(g, 0.013, 0.013, 0.01, material, x, 0.76, 0.397, false, 10, Math.PI / 2);
+  }
+
+  // Side vents and a service hatch keep the silhouette from reading as a plain box.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 4; i += 1) {
+      box(g, 0.012, 0.012, 0.29, mats.black, side * 0.506, 0.31 + i * 0.047, 0.02, false);
+    }
+  }
+  rounded(g, 0.05, 0.34, 0.44, 0.016, mats.darkMetal, 0.503, 0.54, -0.06, false);
 }
 
 function buildCiConsole(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
@@ -1434,6 +1650,36 @@ function buildCoolingUnit(group: THREE.Group, prop: PropDef, mats: OfficeMateria
   box(unit, 0.031, 0.025, 0.015, mats.serverLed, w / 2 - 0.27, 2.03, front + 0.031, false);
 }
 
+function buildBreakerPanel(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
+  const panel = new THREE.Group();
+  panel.position.set(prop.x, 0, prop.z);
+  group.add(panel);
+  const w = prop.w ?? 0.62;
+  const d = prop.d ?? 0.52;
+  const h = prop.h ?? 1.82;
+  rounded(panel, w, h, d, 0.02, mats.frame, 0, h / 2, 0);
+  box(panel, w - 0.08, h - 0.18, 0.03, mats.darkMetal, 0, h / 2 + 0.01, d / 2 + 0.014);
+  // Branch breakers: circuit 4 is the amber one on the second row.
+  for (let row = 0; row < 4; row += 1) {
+    for (let col = 0; col < 2; col += 1) {
+      const y = 0.64 + row * 0.16;
+      const circuit4 = row === 1 && col === 0;
+      box(panel, 0.075, 0.105, 0.04, circuit4 ? mats.amberLed : mats.metal,
+        col ? 0.13 : -0.13, y, d / 2 + 0.045);
+      if (circuit4) {
+        addMesh(panel, new THREE.PlaneGeometry(0.075, 0.04), placardMaterial("4"),
+          col ? 0.13 : -0.13, y + 0.085, d / 2 + 0.072, false);
+      }
+    }
+  }
+  // Main breaker: a red lever inside a dark surround.
+  box(panel, 0.24, 0.19, 0.035, mats.black, 0, 1.43, d / 2 + 0.034);
+  box(panel, 0.15, 0.11, 0.06, mats.red, 0, 1.43, d / 2 + 0.064);
+  box(panel, 0.045, 0.17, 0.035, mats.metal, 0, 1.43, d / 2 + 0.092);
+  box(panel, 0.018, 0.09, 0.012, mats.red, 0.1, 1.43, d / 2 + 0.052);
+  addMesh(panel, new THREE.PlaneGeometry(0.36, 0.09), placardMaterial("POWER"), 0, 1.66, d / 2 + 0.038, false);
+}
+
 function buildServerConsole(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
   const console = new THREE.Group();
   console.position.set(prop.x, 0, prop.z);
@@ -1469,6 +1715,10 @@ function addBasementFixtures(group: THREE.Group, mats: OfficeMaterials): void {
   }
 }
 
+/**
+ * The maintenance bay keeps the data hall cold, but the elevator/console/
+ * workbench side gets warm practicals so it still feels like This Dot.
+ */
 function buildBasketball(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
   const court = new THREE.Group();
   court.position.set(prop.x, 0, prop.z);
@@ -1780,6 +2030,35 @@ function buildRcPit(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): T
   return carMount;
 }
 
+function buildFirewallFloor(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
+  const floor = new THREE.Group();
+  floor.position.set(prop.x, 0, prop.z);
+  group.add(floor);
+  const width = FIREWALL_FLOOR.columns * FIREWALL_FLOOR.tile;
+  const depth = FIREWALL_FLOOR.rows * FIREWALL_FLOOR.tile;
+
+  box(floor, width + 0.24, 0.035, depth + 0.24, mats.darkMetal, 0, 0.0175, 0);
+  for (let row = 0; row < FIREWALL_FLOOR.rows; row++) {
+    for (let column = 0; column < FIREWALL_FLOOR.columns; column++) {
+      const { x, z } = firewallTilePosition(column, row);
+      const tile = box(floor, FIREWALL_FLOOR.tile - FIREWALL_FLOOR.gap, 0.018,
+        FIREWALL_FLOOR.tile - FIREWALL_FLOOR.gap, mats.pitMat, x, 0.043, z, false);
+      tile.receiveShadow = true;
+      if ((row + column) % 2 === 0) {
+        box(floor, 0.14, 0.004, 0.012, mats.serverLed, x, 0.054, z, false);
+        box(floor, 0.012, 0.004, 0.11, mats.serverLed, x + 0.065, 0.054, z - 0.047, false);
+      }
+    }
+  }
+  for (const side of [-1, 1]) {
+    box(floor, width + 0.28, 0.07, 0.07, mats.frame, 0, 0.045, side * (depth / 2 + 0.105));
+    box(floor, 0.07, 0.07, depth + 0.16, mats.frame, side * (width / 2 + 0.105), 0.045, 0);
+    box(floor, 0.045, 0.012, depth + 0.08, mats.serverLed,
+      side * (width / 2 + 0.067), 0.085, 0, false);
+  }
+  box(floor, width + 0.12, 0.012, 0.035, mats.serverLed, 0, 0.083, -depth / 2 - 0.055, false);
+}
+
 function buildPhotoBooth(parent: THREE.Group, prop: PropDef): THREE.Group {
   const booth = new THREE.Group();
   booth.name = prop.id;
@@ -1835,6 +2114,9 @@ function buildProp(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): vo
       break;
     case "build-console":
       buildCiConsole(group, prop, mats);
+      break;
+    case "copier":
+      buildCopier(group, prop, mats);
       break;
     case "device-dock":
       buildDeviceDock(group, prop, mats);
@@ -1945,6 +2227,12 @@ function buildProp(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): vo
       break;
     case "server-console":
       buildServerConsole(group, prop, mats);
+      break;
+    case "breaker-panel":
+      buildBreakerPanel(group, prop, mats);
+      break;
+    case "firewall-floor":
+      buildFirewallFloor(group, prop, mats);
       break;
     default:
       break;
@@ -2076,6 +2364,7 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
   group.name = `office-floor-${floor}`;
   const occluders: THREE.Mesh[] = [];
   const computerScreens = new Map<string, ComputerScreen>();
+  let copierScreenMesh: THREE.Mesh | null = null;
   const placards: Array<THREE.Mesh | THREE.Sprite> = [];
   let elevatorDoor: THREE.Mesh | null = null;
   let photoBooth: THREE.Group | null = null;
@@ -2089,6 +2378,7 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
 
   buildGround(group);
   buildFloor(group, mats, level.surfaces, basement);
+  buildCeiling(group, mats, basement);
   buildWalls(group, mats, level.walls, occluders, basement);
   const furniture = new THREE.Group();
   for (const entry of level.props) {
@@ -2126,7 +2416,47 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
     }
   }
   if (basement) addBasementFixtures(furniture, mats);
-  batchFurniture(furniture, new Set([...computerScreens.values()].map(({ mesh }) => mesh)));
+  furniture.traverse((child) => {
+    if (child instanceof THREE.Mesh && child.userData.copierScreen === true) copierScreenMesh = child;
+  });
+  let copierScreen: CopierScreen | null = null;
+  if (copierScreenMesh) {
+    const mesh = copierScreenMesh as THREE.Mesh;
+    mesh.updateWorldMatrix(true, false);
+    copierScreen = {
+      mesh,
+      center: mesh.getWorldPosition(new THREE.Vector3()),
+      normal: new THREE.Vector3(0, 0, 1).transformDirection(mesh.matrixWorld),
+      right: new THREE.Vector3(1, 0, 0).transformDirection(mesh.matrixWorld),
+    };
+  }
+  const keepWhole = new Set([...computerScreens.values()].map(({ mesh }) => mesh));
+  if (copierScreen) keepWhole.add(copierScreen.mesh);
+  batchFurniture(furniture, keepWhole);
+  // The drill rack gets a real hinged door. It is added after batching so the
+  // door can swing independently of the merged rack shell.
+  const serverDoors = new Map<string, THREE.Group>();
+  if (basement) {
+    const rack = SERVER_RACKS.find((entry) => entry.id === DRILL_RACK_ID);
+    if (rack) {
+      const pivot = new THREE.Group();
+      pivot.position.set(rack.x - 0.46, 0, rack.z + 0.56);
+      const door = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.88, 0.028), mats.darkMetal);
+      door.position.set(0.46, 1.08, 0);
+      door.castShadow = true;
+      pivot.add(door);
+      for (let slot = 0; slot < 5; slot += 1) {
+        const vent = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.018, 0.034), mats.black);
+        vent.position.set(0.46, 1.5 - slot * 0.16, 0.006);
+        pivot.add(vent);
+      }
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.15, 0.04), mats.metal);
+      handle.position.set(0.85, 1.06, 0.04);
+      pivot.add(handle);
+      group.add(pivot);
+      serverDoors.set(rack.id, pivot);
+    }
+  }
   group.add(furniture);
   const cardTableDisplay = floor === CARD_TABLE.floor ? buildCardTableDisplay(group, mats) : null;
   group.traverse((child) => {
@@ -2147,8 +2477,8 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
   const shadowLight = disco?.shadowLight ?? addLights(group, basement);
 
   return {
-    group, shadowLight, occluders, computerScreens, elevatorDoor, photoBooth, placards,
-    kitchen, shuffleboardSign, golfSign, cardTableDisplay, rcPitMount, maintenance, disco,
+    group, shadowLight, occluders, computerScreens, copierScreen, elevatorDoor, photoBooth, placards,
+    kitchen, shuffleboardSign, golfSign, cardTableDisplay, rcPitMount, serverDoors, maintenance, disco,
     dispose() {
       group.removeFromParent();
       kitchen?.dispose();

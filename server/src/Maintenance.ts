@@ -1,9 +1,10 @@
 import { createMaintenance, MAINTENANCE_STEP_MS, QA_LIMIT_MS, rackById, type MaintenancePayload, type MaintenanceGame } from "../../shared/maintenance";
 import { BASEMENT_FLOOR } from "../../shared/constants";
+import { ensureIncident, runIncidentCommand, startIncident } from "../../shared/incident";
 import { distance, stationById } from "../../shared/world";
 import type { OfficeState, PlayerState } from "./state";
 
-/** Validates each inspection and cable connection before changing shared equipment. */
+/** Shared QA bench and the B1 on-call incident simulator. */
 export class Maintenance {
   constructor(private state: OfficeState, private tell: (id: string, text: string) => void) {}
   handle(id: string, payload: MaintenancePayload) {
@@ -14,6 +15,21 @@ export class Maintenance {
       this.release(id, "patch-panel"); player.maintenance.targetRackId = ""; player.maintenance.inspectedRackId = ""; return;
     }
     if (player.seatId || player.drinking || player.eatingUntil || player.usingComputer) return;
+    if (payload.action === "incident-command" || payload.action === "new-incident") {
+      if (!this.near(player, "server-console", BASEMENT_FLOOR)) return;
+      const incident = this.state.maintenance.incident;
+      if (payload.action === "new-incident") {
+        if (incident.current?.phase === "active") {
+          this.tell(id, "Resolve the active incident first, or keep investigating.");
+          return;
+        }
+        startIncident(incident, Date.now());
+      } else {
+        runIncidentCommand(incident, payload.command, player.name, Date.now());
+      }
+      this.syncRacks();
+      return;
+    }
     const now = Date.now(), { qa, patch, racks } = this.state.maintenance;
     switch (payload.action) {
       case "start-qa":
@@ -85,8 +101,25 @@ export class Maintenance {
     }
     if ((!game || game === "patch-panel") && this.state.maintenance.patch.ownerId === id) this.state.maintenance.patch = createMaintenance().patch;
   }
+  private syncRacks() {
+    const incident = this.state.maintenance.incident.current;
+    const activeRack = incident?.phase === "active" ? incident.rackId : "";
+    for (const rack of this.state.maintenance.racks) {
+      rack.status = rack.id === activeRack ? "fault" : "online";
+      rack.fault = rack.status === "fault" ? incident?.title ?? "Service incident" : "";
+      if (rack.status === "fault") {
+        rack.repairedBy = "";
+        rack.repairedAt = 0;
+      } else if (incident?.phase === "resolved" && incident.rackId === rack.id && incident.resolvedAt !== rack.repairedAt) {
+        rack.repairedBy = incident.resolvedBy;
+        rack.repairedAt = incident.resolvedAt;
+      }
+    }
+  }
   tick(now: number) {
     const { qa, patch } = this.state.maintenance;
+    ensureIncident(this.state.maintenance.incident, now);
+    this.syncRacks();
     if (qa.ownerId) {
       if (now >= qa.deadline || qa.nextAt && now >= qa.nextAt && qa.batch === 4) this.finishQa(now, now >= qa.deadline && qa.choices.length < 5);
       else if (qa.nextAt && now >= qa.nextAt) { qa.batch++; qa.nextAt = 0; }
@@ -119,7 +152,7 @@ export class Maintenance {
     this.state.maintenance.patch = createMaintenance().patch;
   }
   get deadlines(): number[] {
-    const { qa, patch } = this.state.maintenance;
-    return [qa.deadline, qa.nextAt, patch.expiresAt, patch.nextAt].filter((at) => at > 0);
+    const { qa, patch, incident } = this.state.maintenance;
+    return [qa.deadline, qa.nextAt, patch.expiresAt, patch.nextAt, incident.nextIncidentAt].filter((at) => at > 0);
   }
 }

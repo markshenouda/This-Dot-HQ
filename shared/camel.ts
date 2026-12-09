@@ -1,6 +1,6 @@
 import { DISCO_FLOOR, type Direction, type FloorId } from "./constants";
 
-/** One office camel, shared by every participant. Network y maps to scene z. */
+/** Movement shape shared by the office mounts. Network y maps to scene z. */
 export interface CamelState {
   floor: FloorId;
   x: number;
@@ -17,13 +17,3 @@ export const CAMEL = {
   speed: 3.4,
   interactRadius: 1.8,
 } as const;
-
-export function createCamel(): CamelState {
-  return {
-    floor: CAMEL.homeFloor,
-    x: CAMEL.homeX,
-    y: CAMEL.homeZ,
-    dir: "left",
-    riderId: "",
-  };
-}

@@ -6,7 +6,8 @@ import { ComputerNotepad } from "./computer/ComputerNotepad";
 import { DotNet } from "./computer/DotNet";
 import { DotPaint } from "./computer/DotPaint";
 import { OfficeRadio } from "./computer/OfficeRadio";
-import { DotArcade } from "./computer/DotArcade";
+import { SnakeGame } from "./computer/SnakeGame";
+import { CamelCrossing } from "./computer/CamelCrossing";
 import { DeskPlant } from "./computer/DeskPlant";
 import { FileCabinet } from "./computer/FileCabinet";
 import type { DesktopFile } from "./computer/desktopFiles";
@@ -22,6 +23,7 @@ const APPS = {
   photos: { title: "Photo Booth", detail: "Make a little memory" },
   radio: { title: "Office Radio", detail: "A soundtrack for your desk" },
   arcade: { title: "Dot Arcade", detail: "One more little round" },
+  camel: { title: "Camel Crossing", detail: "Hop the office to the cooler" },
   plant: { title: "My Desk Plant", detail: "A little growing company" },
   files: { title: "File Cabinet", detail: "Your little collection" },
 } as const;
@@ -46,9 +48,9 @@ function readDesktop(key: string): DesktopState {
     active: "dotnet", running: ["dotnet"], wallpaper: "evergreen",
     windows: Object.fromEntries(APP_IDS.map((app, index) => [app, {
       x: 194 + index % 3 * 14, y: 28 + index % 3 * 18,
-      width: app === "notes" ? 610 : 660,
-      height: app === "notes" ? 410 : app === "dotnet" ? 450 : 490,
-      minimized: false, maximized: false,
+      width: app === "notes" ? 610 : app === "camel" ? 820 : 660,
+      height: app === "notes" ? 410 : app === "dotnet" ? 450 : app === "camel" ? 680 : 490,
+      minimized: false, maximized: app === "camel",
     }])) as Record<AppId, AppWindow>,
   };
   try {
@@ -83,6 +85,7 @@ function AppIcon({ app, size = 20 }: { app: AppId; size?: number }) {
     photos: "M3 7h5l2-3h4l2 3h5v13H3V7Zm13 6a4 4 0 1 0-8 0 4 4 0 0 0 8 0Z",
     radio: "M4 8h16v12H4V8Zm1-3 12-3M7 12h4M7 16h4M18 14a2 2 0 1 0-4 0 2 2 0 0 0 4 0Z",
     arcade: "M4 15h16v6H4v-6Zm8 0V7m3-3a3 3 0 1 0-6 0 3 3 0 0 0 6 0ZM7 18h2m7 0h1",
+    camel: "M3 17v-4c0-1.7 1.3-3 3-3h1c1-2.4 2.7-4 4.5-4 1.6 0 2.7 1.2 3.5 3.5h3c1.7 0 3 1.3 3 3V17M5 17v2.5M9 17v2.5M14 17v2.5M18 17v2.5M20 13V9c0-.8.5-1.5 1.3-1.5H22.5M21 7.5V9M3 13 1.5 15",
     plant: "M7 15h10l-1 7H8l-1-7Zm5 0V7m0 5C5 12 4 7 5 5c5 0 7 4 7 7Zm0-3c6 0 7-4 7-6-5 0-7 3-7 6Z",
     files: "M3 6h7l2 3h9v12H3V6Zm1 6h16M6 3h12v6",
   };
@@ -140,7 +143,14 @@ export function ComputerDesktop({ player, close }: { player: PlayerView; close: 
     if (app === "paint") setDrawingRequest(request?.drawing ? { ...request.drawing } : null);
     setDesktop((state) => ({
       ...state, active: app, running: [...state.running.filter((entry) => entry !== app), app],
-      windows: { ...state.windows, [app]: { ...state.windows[app], minimized: false } },
+      windows: {
+        ...state.windows,
+        [app]: {
+          ...state.windows[app],
+          minimized: false,
+          ...(app === "camel" ? { maximized: true } : {}),
+        },
+      },
     }));
     setLauncherOpen(false);
   }
@@ -225,7 +235,8 @@ export function ComputerDesktop({ player, close }: { player: PlayerView; close: 
               {app === "paint" && <DotPaint playerName={player.name} request={drawingRequest} useWallpaper={(image) => setDesktop((state) => ({ ...state, customWallpaper: image }))} />}
               {app === "photos" && <PhotoBooth player={player} />}
               {app === "radio" && <OfficeRadio playerName={player.name} />}
-              {app === "arcade" && <DotArcade playerName={player.name} foreground={desktop.active === app && !window.minimized} />}
+              {app === "arcade" && <SnakeGame playerName={player.name} foreground={desktop.active === app && !window.minimized} />}
+              {app === "camel" && <CamelCrossing playerName={player.name} foreground={desktop.active === app && !window.minimized} />}
               {app === "plant" && <DeskPlant playerName={player.name} />}
               {app === "files" && <FileCabinet playerName={player.name} openDrawing={(file) => launch("paint", { drawing: file })} openNote={(id) => launch("notes", { note: id })} />}
               </Suspense>

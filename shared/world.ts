@@ -4,6 +4,7 @@ import { ACTIVITY_MOUNTS, COFFEE_CORNER, DESK_GOLF, SOLO_GAME_IDS, SOLO_GAMES } 
 import { CUP_CATCH } from "./cupCatch";
 import { SERVER_RACKS } from "./maintenance";
 import { PHOTO_BOOTH } from "./photoBooth";
+import { DRILL_BREAKER } from "./serverDrill";
 
 /** Shared geometry and seats for the first-person card games. */
 export const CARD_TABLE = {
@@ -27,8 +28,10 @@ export function isCardTableSeat(id: string): boolean {
  * The 3D This Dot HQ floor plan, in meters.
  *
  * x runs west -> east. z runs north -> south. The camera lives south of the
- * office, so the south side is open like a dollhouse cutaway. The network
- * protocol names the depth axis "y"; the Three.js renderer maps y -> z.
+ * office, so the south side is a dollhouse cutaway: the fourth wall is drawn
+ * as a single inward-facing plane, visible from inside but culled from the
+ * camera side. The network protocol names the depth axis "y"; the Three.js
+ * renderer maps y -> z.
  *
  * This file is the single source of truth for the office shell, furniture,
  * collision, stations, spawns and cast. The server validates against the same
@@ -64,6 +67,12 @@ export interface WallRun {
   style: "wall" | "glass" | "half";
   doors?: Array<[number, number]>;
   windows?: Array<[number, number]>;
+  /**
+   * Backdrop wall for the dollhouse cutaway: rendered as a single plane that
+   * faces the room, so it is visible from inside and culled from the camera
+   * side. It has no thickness and is excluded from collision.
+   */
+  cutaway?: boolean;
 }
 
 export type PropKind =
@@ -72,6 +81,7 @@ export type PropKind =
   | "chair"
   | "partition"
   | "build-console"
+  | "copier"
   | "device-dock"
   | "coffee-cart"
   | "water-cooler"
@@ -112,6 +122,8 @@ export type PropKind =
   | "server-rack"
   | "cooling-unit"
   | "server-console"
+  | "breaker-panel"
+  | "firewall-floor"
   | "photo-booth"
   | "placard";
 
@@ -182,6 +194,17 @@ const SHELL: WallRun[] = [
     ],
   },
   { id: "outer-west", axis: "z", at: -11, from: -9, to: 7.9, height: 2.8, thickness: 0.2, style: "wall" },
+  {
+    id: "outer-south",
+    axis: "x",
+    at: 8,
+    from: -11,
+    to: 11,
+    height: 2.8,
+    thickness: 0.2,
+    style: "wall",
+    cutaway: true,
+  },
   {
     id: "outer-east",
     axis: "z",
@@ -276,15 +299,15 @@ const SALES_PROPS: PropDef[] = [
   { id: "bullpen-plant", kind: "plant", x: -10.2, z: 4.35, solid: false },
   { id: "bullpen-trash", kind: "trash", x: -1.25, z: 1.25, solid: false },
 
-  // ---- water / coffee / build console --------------------------------
+  // ---- water / coffee / copier ---------------------------------------
   { id: "water-cooler", kind: "water-cooler", variant: "cup-catch", x: CUP_CATCH.x, z: CUP_CATCH.z,
     solid: { w: CUP_CATCH.width, d: CUP_CATCH.depth } },
   { id: "coffee-cart", kind: "coffee-cart", x: COFFEE_CORNER.x, z: COFFEE_CORNER.z,
     w: COFFEE_CORNER.width, d: COFFEE_CORNER.depth, solid: { w: COFFEE_CORNER.width, d: COFFEE_CORNER.depth } },
-  { id: "build-console", kind: "build-console", x: 10.05, z: 0, solid: { w: 1.0, d: 0.8 } },
+  { id: "copier", kind: "copier", x: 10.05, z: 0, rotation: -Math.PI / 2, solid: { w: 0.82, d: 1.02 } },
   { id: "device-dock", kind: "device-dock", x: 10.0, z: -1.1, solid: { w: 0.7, d: 0.6 } },
   { id: "device-case", kind: "hardware-case", x: 9.3, z: -1.9, solid: { w: 0.55, d: 0.45 } },
-  { id: "build-console-plant", kind: "plant", x: 10.3, z: -2.75, solid: false },
+  { id: "copier-plant", kind: "plant", x: 10.3, z: -2.75, solid: false },
 
   // ---- break room -----------------------------------------------------
   { id: "break-counter", kind: "break-counter", x: 8.35, z: -8.28, w: 3.5, d: 0.65, solid: { w: 3.5, d: 0.65 } },
@@ -304,6 +327,7 @@ const BASE_STATIONS: StationDef[] = [
   { id: "reception-phone", label: "Answer the reception phone", shortLabel: "Reception phone", x: 3.05, z: 7.3, radius: 1.1, network: true, icon: "phone" },
   { id: "desk-phone", label: "Answer the desk phone", shortLabel: "Desk phone", x: -3.8, z: 4.42, radius: 1.1, network: true, icon: "phone" },
   { id: "whiteboard", label: "Write on the whiteboard", shortLabel: "Whiteboard", x: -9.62, z: -0.62, radius: 1.12, network: false, icon: "whiteboard" },
+  { id: "copier", label: "Play Paper Jam on the copier", shortLabel: "Paper Jam", x: 8.95, z: 0.05, radius: 1.28, network: false, icon: "game" },
   { id: "vending", label: "Use vending machine", shortLabel: "Vending machine", x: 9.47, z: -5.85, radius: 1.05, network: false, icon: "snack" },
   { id: "fridge", label: "Open the fridge", shortLabel: "Fridge", x: 9.45, z: -7.08, radius: 0.95, network: false, icon: "lunch" },
   { id: "microwave", label: "Use microwave", shortLabel: "Microwave", x: 7.42, z: -7.54, radius: 1.05, network: false, icon: "lunch" },
@@ -550,6 +574,8 @@ const BASEMENT_PROPS: PropDef[] = [
   { id: "backup-power", kind: "server-rack", label: "UPS", x: 5.73, z: -7.81, w: 1.02, d: 1.12, solid: { w: 1.02, d: 1.12 } },
   { id: "server-console", kind: "server-console", x: 5.55, z: 2.52, w: 2.65, d: 0.9, solid: { w: 2.65, d: 0.9 } },
   { id: "server-console-chair", kind: "chair", x: 7.32, z: 2.75, variant: "gray", solid: { w: 0.58, d: 0.58 } },
+  { id: "breaker-panel", kind: "breaker-panel", x: DRILL_BREAKER.x, z: DRILL_BREAKER.z, w: 0.62, d: 0.52, h: 1.82,
+    label: "POWER", solid: { w: 0.62, d: 0.52 } },
   { id: "server-spares", kind: "hardware-shelf", x: -9.94, z: 2.24, w: 2.28, d: 0.64, h: 2.1, rotation: Math.PI / 2, solid: { w: 0.64, d: 2.28 } },
   { id: "server-workbench", kind: "tech-bench", x: -6.63, z: 2.41, w: 2.65, d: 0.94, solid: { w: 2.65, d: 0.94 } },
   { id: "server-workbench-chair", kind: "chair", x: -5.25, z: 3.37, variant: "gray", solid: { w: 0.58, d: 0.58 } },
@@ -598,13 +624,17 @@ const MANAGEMENT_STATIONS = new Set(["michael-office", "conference"]);
 function soloStations(floor: FloorId): StationDef[] {
   return SOLO_GAME_IDS.filter((id) => SOLO_GAMES[id].floor === floor && id !== "find-bug").map((id) => {
     const { title, x, z } = SOLO_GAMES[id];
-    return { id, label: id === "patch-panel" ? "Use patch panel" : `Play ${title}`, shortLabel: title, x, z, radius: 1.8, network: false, icon: "game" };
+    return { id, label: `Play ${title}`, shortLabel: title, x, z, radius: 1.8, network: false, icon: "game" };
   });
 }
 
 function soloProps(floor: FloorId): PropDef[] {
   return SOLO_GAME_IDS.filter((id) => SOLO_GAMES[id].floor === floor).flatMap((id) => {
     if (id === "cup-catch") return [];
+    if (id === "firewall-floor") {
+      const game = SOLO_GAMES[id];
+      return [{ id, kind: "firewall-floor", x: game.x, z: game.z, solid: false }];
+    }
     if (id === "coffee-pour") {
       return [{ id: `${id}-sign`, kind: "placard", variant: "post", label: SOLO_GAMES[id].sign,
         x: COFFEE_CORNER.x, z: COFFEE_CORNER.z - COFFEE_CORNER.depth / 2 - 0.08,
@@ -635,7 +665,7 @@ function soloProps(floor: FloorId): PropDef[] {
 export const OFFICE_LEVELS: Record<FloorId, OfficeLevel> = {
   [DISCO_FLOOR]: {
     name: "Hump Day Disco",
-    description: "A secret dance floor with a camel, a unicorn and Santa’s reindeer",
+    description: "A secret dance floor with a unicorn and Santa’s reindeer",
     surfaces: [{ ...MAIN_SURFACE, material: "wood" }],
     walls: SHELL.map((wall) => ({ ...wall, windows: undefined })),
     props: [...DISCO_PROPS, ...ELEVATOR_PROPS],
@@ -648,14 +678,13 @@ export const OFFICE_LEVELS: Record<FloorId, OfficeLevel> = {
     walls: BASEMENT_WALLS,
     props: [...BASEMENT_PROPS, ...ELEVATOR_PROPS, ...soloProps(0)],
     stations: [
-      { id: "server-console", label: "Run server diagnostics", shortLabel: "Server console", x: 5.55, z: 3.65, radius: 1.23, network: false, icon: "computer" },
-      ...SERVER_RACKS.map((rack): StationDef => ({ id: rack.id, label: `Inspect rack ${rack.label}`, shortLabel: `Rack ${rack.label}`, x: rack.x, z: rack.approachZ, radius: 0.9, network: false, icon: "computer" })),
+      { id: "server-console", label: "Use the on-call terminal", shortLabel: "On-call terminal", x: 5.55, z: 3.65, radius: 1.23, network: false, icon: "computer" },
       ELEVATOR_STATION, ...soloStations(0),
     ],
   },
   1: {
     name: "Project Desks & Reception",
-    description: "Reception, project desks, build console and coffee",
+    description: "Reception, project desks, copier and coffee",
     surfaces: [MAIN_SURFACE, BREAK_SURFACE],
     walls: [...SHELL, ...SALES_WALLS],
     props: [...SALES_PROPS, ...deskRow(["north-sales", "north-support", "north-accounts"], [-7.8, -3.8, 0.2], -6.4), ...deskRow(["inside-sales", "inside-support"], [-7.8, -3.8], -3.35), ...ELEVATOR_PROPS, ...soloProps(1)],
@@ -771,7 +800,7 @@ export function wallSegments(wall: WallRun): WallSegment[] {
 }
 
 function wallSolids(walls: readonly WallRun[]): Rect[] {
-  return walls.flatMap((wall) =>
+  return walls.filter((wall) => !wall.cutaway).flatMap((wall) =>
     wallSegments(wall).map((segment) =>
       wall.axis === "x"
         ? {
@@ -893,7 +922,7 @@ export function nearestSeat(x: number, z: number, floor: FloorId): { seat: SeatD
   return best;
 }
 
-/** A camera ray should be blocked by solid walls, never by glass. */
+/** A camera ray should be blocked by solid walls, never by glass or the cutaway backdrop. */
 export function cameraWallRuns(floor: FloorId = GROUND_FLOOR): WallRun[] {
-  return OFFICE_LEVELS[floor].walls.filter((wall) => wall.style !== "glass");
+  return OFFICE_LEVELS[floor].walls.filter((wall) => wall.style !== "glass" && !wall.cutaway);
 }

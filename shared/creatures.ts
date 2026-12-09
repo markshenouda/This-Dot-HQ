@@ -1,12 +1,14 @@
 import { CAMEL, type CamelState } from "./camel";
 
-export const CREATURE_IDS = ["camel", "unicorn", "reindeer"] as const;
+/** Shared company mounts. Personal mounts are a separate, owner-bound collection. */
+export const CREATURE_IDS = ["unicorn", "reindeer"] as const;
 export type CreatureId = (typeof CREATURE_IDS)[number];
 export type CreatureState = CamelState;
+/** Visual riding poses include camels even though the shared camel is retired. */
+export type MountKind = CreatureId | "camel";
 
 /** Shared movement and parking rules for the office mounts. */
 export const CREATURES = {
-  camel: { ...CAMEL, label: "Office camel" },
   unicorn: {
     ...CAMEL,
     homeX: 4.2,

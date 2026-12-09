@@ -128,7 +128,7 @@ the wrong person's appearance or silently change who is playing.
 
 Walk up to activity stations for individual rounds: shuffleboard, Cup
 Catch, Coffee Corner Pour-Off, Swag Box Sprint, Sticker Flick, Find the Bug,
-Office RC Grand Prix, Patch Panel, basketball and Desk Golf. The Floor 3 card
+Office RC Grand Prix, Firewall Floor, basketball and Desk Golf. The Floor 3 card
 table offers **Dot Clash** and **Dot Bluff**. Sit in any of its eight chairs,
 or use **Game menu → Card table** to travel to a free seat. Sitting switches
 to a first-person view of the actual table. Choose the game and mode by
@@ -137,6 +137,12 @@ live in the 3D scene. Multiplayer uses the office's shared game lobbies.
 Most other activities are individual simulations; their balls, cars and scores
 are local. Card games, QA inspection and server repair share their progress
 with the office.
+
+The first-floor copier hosts **Paper Jam**, a one-button game from inside the
+machine. The camera pushes in on the copier and the game runs on its control
+panel. Tap or press **Space** to ride the air jets between the rollers; each
+clean pass prints another page, and a jam ends the job. Best copy counts are
+saved per employee in this browser.
 
 **Dot Clash** supports 2–4 players. Choose different creature families, then
 secretly lock an attack, guard, charge, or family special each round. Charge
@@ -179,14 +185,35 @@ the on-screen buttons, or pressing **1–3**. Five batches produce a recorded
 inspection result; the bench shows who checked it and whether it is verified
 or needs review. One coworker uses the bench at a time.
 
-In B1, **Run server diagnostics** lists the live health of all fourteen racks.
-Select a faulty rack and follow its marker into the server hall. Inspect the
-rack, then follow the marker to the patch panel. Complete three panels by
-matching source and destination ports; use the physical ports, the on-screen
-controls, or **1–4** for sources and **A–D** for destinations. Completing all
-twelve connections restores the rack's lights to green for everyone and logs
-the repair in the console. Leaving a repair keeps the fault available to try
-again. Once all racks are healthy, the console can start another repair round.
+B1 is the building's server room: a gray anti-static floor, two rows of racks,
+cooling units, the on-call console, spares shelves and a maintenance workbench.
+Placards label **SERVER ROOM**, **COOLING & POWER**, **MAINTENANCE** and
+**SPARES**; a power cabinet sits between the console and the elevator. The
+faulty rack light turns red while an incident is active. Its **Firewall Floor** is a 60-second
+reaction game: memorize the flashing safe route, then tap or use the arrow keys
+and Space to cross it one row at a time. Cleared boards add time and points;
+three breaches end the run.
+
+**Use the on-call terminal** to diagnose the shared production incident. The
+simulator has five randomized failure modes: a bad release, a full disk, an
+invalid database port, an oversized connection pool, and a runaway worker.
+Investigate with `status`, `logs`, `metrics`, `ps`, and `cat`; apply a fix with
+`rollback`, `set`, `restart`, `clean`, or `kill`; then run `healthcheck`. The
+rack and server room stay red until the actual underlying problem is fixed.
+Hints are available in the terminal, and resolved incidents are recorded for
+everyone in the office. A new incident can be started from the same screen.
+
+The admin dashboard also hosts **On Call · B1**, a three-minute physical drill.
+Starting it broadcasts a backup call and turns the faulty rack light red. Entering B1
+automatically switches to eye-level first person; **V** toggles the view, **E**
+interacts, and dragging looks around. Find rack B05, open its door, isolate
+circuit 4 at the power cabinet, swap the failed drive from the west spare
+shelf, wait for the rebuild, arm the console key, then have a second player
+flip the main breaker within five seconds. DOT-9 taunts the room, fakes one
+green healthcheck, and can be voiced live by the admin. The result records
+time, points, mistakes and an MVP. Players can still use the practice terminal
+when no drill is running. On phones the joystick moves, dragging looks, and the
+touch action button uses the current prompt.
 
 Swag Box Sprint opens at the Swag Store counter in first person. Fulfill ten
 orders by clicking supply boxes, return an item by clicking it on the desk,
@@ -195,9 +222,14 @@ and **Space**. Results combine item accuracy and a speed bonus.
 
 ## Office and controls
 
-The **office camel, unicorn and Santa’s reindeer** start together near the elevator on secret
-**Floor 9 — Hump Day Disco**. Inside the elevator, press **9** on your keyboard
-to reach the disco. Only public floors appear on the panel and in the directory.
+The **office unicorn and Santa’s reindeer** start together near the elevator on secret
+**Floor 9 — Hump Day Disco**. They remain shared loaners that anyone can ride.
+Personal mounts won in Camel Crossing, a scored Dance-off, or a scored Scavenger Hunt
+appear beside their owner on the floor where they were won and stay there; they do not
+follow you between floors. They are yours permanently. After two minutes without a
+ride or recall, a personal mount hides to keep the office from getting crowded; its
+HUD card shows **Away** with a **Recall** button. Inside the elevator, press **9** on your
+keyboard to reach the disco. Only public floors appear on the panel and in the directory.
 An original funky disco loop plays for everyone on Floor 9, with the groove
 aligned to the shared server clock. It stops when you leave the floor or office,
 and pauses while the tab is hidden. Rejoining picks up the current beat. If the
@@ -211,15 +243,22 @@ performs a shared move: **← Shuffle**, **↓ Dip**, **↑ Disco point**, **→
 Off-beat presses still animate; matching the cue on time earns points.
 Coworkers see the dancers and live leaderboard. The server awards points for
 accuracy; the winner wears a shared golden disco crown for two minutes, including
-when visiting other floors. Leaving the floor or disconnecting forfeits the round.
+when visiting other floors. A scored Dance-off also earns the winner a permanent
+personal unicorn. Leaving the floor or disconnecting forfeits the round.
 
-Walk up to a creature and press **E**, click its **Hop on** prompt, or use the
+Walk up to the unicorn or reindeer and press **E**, click its **Hop on** prompt, or use the
 mobile action button. Ride with the usual movement controls and choose **Hop off**
-to park it. Three coworkers can ride together, one per creature. The camel paces,
-the pastel-maned unicorn trots, and the reindeer prances with a red nose and
-a collar of gold bells. Each can take the elevator with its rider. Hop off before
-using other activities, and put away any food before mounting. Each creature stays
-where it is parked and returns to its own Floor 9 spot when its rider disconnects.
+to park it. One coworker per shared mount. The pastel-maned unicorn trots, and the
+reindeer prances with a red nose and a collar of gold bells. Each can take the
+elevator with its rider. Personal mounts pace on the floor where they appeared and
+are rideable only by that owner. Each HUD card shows the time left before that mount
+hides, or **Away** with a **Recall** button. Riding or recalling refreshes the
+two-minute timer; the mount is yours permanently. Win a scored Dance-off to earn a
+personal unicorn, or finish first in a scored Scavenger Hunt to earn a personal
+reindeer. Hop off before using other activities, and put away any food before
+mounting. The shared unicorn and reindeer stay where they are parked and return to
+their own Floor 9 spots when their rider disconnects. A personal mount stays where
+it was left and does not follow you between floors.
 
 Four floors offer project desks, reception, QA, the Swag Store, conference
 space, a lounge and a basement server room. Use the elevator to travel.
@@ -274,7 +313,7 @@ filters, a four-floor building directory, and announcements from the shared
 whiteboard. Post announcements at the physical whiteboard; DotNet displays
 them throughout the office.
 
-Six more programs live in the desktop and launcher:
+Seven more programs live in the desktop and launcher:
 
 - **Dot Paint**: a 32×32 pixel canvas, pen/fill/eraser, undo, saved drawings,
   PNG export, and custom desktop wallpaper. The current canvas is kept as a draft.
@@ -283,8 +322,18 @@ Six more programs live in the desktop and launcher:
 - **Office Radio**: three original stations synthesized with Web Audio. Play
   starts audio explicitly; volume, mute, and station controls are personal.
   Playback continues while minimized and stops when the radio or computer closes.
-- **Dot Arcade**: Snake with keyboard/touch controls and a saved personal high
-  score. Games pause when hidden or when you switch apps.
+- **Dot Arcade**: Snake, with keyboard/touch controls and a saved personal high
+  score.
+- **Camel Crossing**: its own arcade app. Cross twelve lanes of office
+  traffic and reach the water cooler three times in one run to win a personal
+  camel. It is a solo desktop game, so anyone can play it at any computer without
+  a host, lobby or scoring toggle. Hydration drains while you cross, so waiting is not free. Coffee adds
+  three seconds, and every third cup adds a heart. Rolling chairs, catering
+  carts, RC cars, mail bins and a floor-cleaning robot get faster and denser
+  each stage; a hit resets your flow multiplier. The camel appears beside you on
+  that floor and is yours permanently. Ride or recall it within two minutes to
+  keep it visible. After that it hides to keep the office uncrowded, and the HUD
+  card can recall it again. Games pause when hidden or when you switch apps.
 - **My Desk Plant**: name a plant, choose a pot, and water it every ten minutes.
   Care and time grow it through four stages; it never wilts while you are away.
 - **File Cabinet**: search your notes, drawings, and photos; reopen notes and

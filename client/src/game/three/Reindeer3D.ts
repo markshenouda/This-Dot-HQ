@@ -4,14 +4,14 @@ import { Mount3D } from "./Mount3D";
 export class Reindeer3D extends Mount3D {
   override readonly labelHeight = 2.95;
 
-  constructor() {
+  constructor(saddleColor = 0x215646) {
     super("office-reindeer");
     const chestnut = this.material(0x995837);
     const cinnamon = this.material(0xc58250);
     const cream = this.material(0xffe6bb);
     const dark = this.material(0x41312e);
     const antler = this.material(0xe3b880);
-    const evergreen = this.material(0x215646);
+    const saddle = this.material(saddleColor);
     const cranberry = this.material(0xaa2636);
     const brass = this.material(0xf1be56, { metalness: 0.38, roughness: 0.38 });
     const ruby = this.material(0xff3545, { emissive: 0xfd132a, emissiveIntensity: 0.9, roughness: 0.32 });
@@ -87,10 +87,10 @@ export class Reindeer3D extends Mount3D {
       this.segment(rack, antler, fork, [0.12, 0.49, 0.12], 0.035, 0.009);
     }
 
-    this.box(this.body, evergreen, [0, 1.42, -0.06], [0.68, 0.08, 0.58]);
+    this.box(this.body, saddle, [0, 1.42, -0.06], [0.68, 0.08, 0.58]);
     this.ellipsoid(this.body, dark, [0, 1.49, -0.04], [0.25, 0.075, 0.23]);
     for (const side of [-1, 1]) {
-      this.box(this.body, evergreen, [side * 0.34, 1.28, -0.06], [0.044, 0.31, 0.58]);
+      this.box(this.body, saddle, [side * 0.34, 1.28, -0.06], [0.044, 0.31, 0.58]);
       this.box(this.body, cranberry, [side * 0.35, 1.14, -0.06], [0.048, 0.061, 0.58]);
       for (const z of [-0.21, -0.06, 0.09]) {
         const diamond = this.box(this.body, cream, [side * 0.366, 1.27, z], [0.012, 0.063, 0.063]);

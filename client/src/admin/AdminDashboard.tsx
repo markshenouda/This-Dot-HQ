@@ -9,6 +9,7 @@ import { HUNT_CLUES, HUNT_ID, HUNT_ROUND_MS, HUNT_TITLE } from "@shared/scavenge
 import { CARD_EVENT_DURATION_MS, CARD_EVENT_TITLE } from "@shared/cardGames";
 import { GOLF_ID, GOLF_ROUND_MS, GOLF_TITLE } from "@shared/deskGolf";
 import { DESK_GOLF } from "@shared/soloGames";
+import { formatDrillClock, serverDrillObjective, serverDrillSteps } from "@shared/serverDrill";
 import { EventLeaderboard, EventScoringTable } from "../ui/EventLeaderboard";
 import "./admin.css";
 
@@ -58,7 +59,8 @@ export default function AdminDashboard() {
   const [filter, setFilter] = useState("all");
   const [from, setFrom] = useState<FloorId | "">("");
   const [to, setTo] = useState<FloorId | "">("");
-  const [feedback, setFeedback] = useState<{ section: "move" | "games" | "scoring"; text: string; failed?: boolean } | null>(null);
+  const [feedback, setFeedback] = useState<{ section: "move" | "games" | "scoring" | "drill"; text: string; failed?: boolean } | null>(null);
+  const [drillTaunt, setDrillTaunt] = useState("");
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -137,7 +139,8 @@ export default function AdminDashboard() {
   };
 
   const runAction = async (action: AdminAction) => {
-    const section = action.action === "move" ? "move" : action.action === "score-next" ? "scoring" : "games";
+    const section = action.action === "move" ? "move" : action.action === "score-next" ? "scoring" :
+      action.action.startsWith("drill-") || action.action.endsWith("-drill") ? "drill" : "games";
     setBusy(true);
     setFeedback(null);
     try {
@@ -252,6 +255,9 @@ export default function AdminDashboard() {
   const golf = stats.groupGolf;
   const golfWinners = stats.golfResults?.standings.filter(({ place }) => place === 1) ?? [];
   const lobby = stats.hostedLobby;
+  const drill = stats.serverDrill;
+  const drillObjective = serverDrillObjective(drill, Date.now());
+  const drillSteps = serverDrillSteps(drill, Date.now());
   const canPrepareGame = !busy && !lobby && !race && !shootout && !swagSprint && !hunt && !cardEvent && !golf;
   const onSourceFloor = stats.players.filter((player) => player.floor === from).length;
   const gameSetup = (game: HostedGameId) => {
@@ -289,6 +295,7 @@ export default function AdminDashboard() {
         </div>
         <nav aria-label="Dashboard">
           <a href="#overview">Overview</a>
+          <a href="#on-call">On Call</a>
           <a href="#group-games">Group games</a>
           <a href="#event-standings">Leaderboard</a>
           <a href="#players">Players</a>
@@ -327,6 +334,87 @@ export default function AdminDashboard() {
               <p>{card.note}</p>
             </article>
           ))}
+        </section>
+        <section className="admin-panel admin-drill" id="on-call" aria-label="On Call B1 drill">
+          <div className="admin-panel-head admin-group-game">
+            <div>
+              <h2>On Call · B1</h2>
+              <p>A physical co-op drill in B1. DOT-9 breaks production, rack B05 turns red,
+                and the team has three minutes to repair it and restart the server room.</p>
+              {drill.phase !== "idle" && (
+                <p>
+                  {drillObjective.title} · {drill.mistakes} {drill.mistakes === 1 ? "mistake" : "mistakes"}
+                  {drill.phase !== "active" ? ` · ${drill.score} points` : ""}
+                  {drill.mvpName && drill.phase !== "active" ? ` · MVP ${drill.mvpName}` : ""}
+                </p>
+              )}
+            </div>
+            <div className="admin-race-controls">
+              {drill.phase === "active" ? (
+                <>
+                  <span className="admin-player-status" role="status">
+                    Live · {formatDrillClock(drill.endsAt - Date.now())} left
+                  </span>
+                  <button type="button" className="admin-secondary" disabled={busy}
+                    onClick={() => void runAction({ action: "end-drill" })}>End drill</button>
+                </>
+              ) : (
+                <button type="button" disabled={busy}
+                  onClick={() => void runAction({ action: "start-drill" })}>
+                  {drill.phase === "idle" ? "Start B1 drill" : "Run another drill"}
+                </button>
+              )}
+            </div>
+          </div>
+          {drill.phase !== "idle" && (
+            <div className="admin-drill-body">
+              <div className="admin-drill-status">
+                <h3>{drillObjective.title}</h3>
+                <p>{drillObjective.detail}</p>
+                <ol className="admin-drill-steps">
+                  {drillSteps.map((step) => (
+                    <li key={step.key} className={step.done ? "is-done" : ""}>
+                      <i aria-hidden="true" />{step.label}
+                    </li>
+                  ))}
+                </ol>
+                {drill.aiLine && <blockquote className="admin-drill-ai"><span>DOT-9</span>{drill.aiLine}</blockquote>}
+                <div className="admin-drill-log" aria-live="polite">
+                  {drill.log.slice(-6).reverse().map((entry, index) => (
+                    <p key={`${entry.at}-${index}`}><span>{entry.actor}</span>{entry.text}</p>
+                  ))}
+                </div>
+              </div>
+              <div className="admin-drill-controls">
+                <form onSubmit={(event) => {
+                  event.preventDefault();
+                  const text = drillTaunt.trim();
+                  if (!text) return;
+                  setDrillTaunt("");
+                  void runAction({ action: "drill-taunt", text });
+                }}>
+                  <label htmlFor="drill-taunt">Speak as DOT-9</label>
+                  <input id="drill-taunt" value={drillTaunt} maxLength={120}
+                    placeholder="I've already fixed it. Trust me."
+                    onChange={(event) => setDrillTaunt(event.target.value)} />
+                  <button type="submit" disabled={busy || !drillTaunt.trim()}>Send taunt</button>
+                </form>
+                {drill.phase === "active" && (
+                  <div className="admin-drill-buttons">
+                    <button type="button" className="admin-secondary" disabled={busy}
+                      onClick={() => void runAction({ action: "drill-extend", ms: 30_000 })}>+30 seconds</button>
+                  </div>
+                )}
+                <p className="admin-drill-note">
+                  Walk to B1 with the team, or use the People list below to move players there.
+                  Players interact with <kbd>E</kbd>; <kbd>V</kbd> toggles first person.
+                </p>
+              </div>
+            </div>
+          )}
+          {feedback?.section === "drill" && (
+            <p className="admin-action-feedback" data-failed={feedback.failed} role={feedback.failed ? "alert" : "status"}>{feedback.text}</p>
+          )}
         </section>
         <section className="admin-panel admin-race" id="group-games" aria-label="Group games">
           <label className="admin-practice-toggle">
@@ -393,7 +481,7 @@ export default function AdminDashboard() {
           <div className="admin-panel-head admin-group-game">
             <div>
               <h2>{HUNT_TITLE}</h2>
-              <p>{HUNT_CLUES.length} shared clues across the office floors in {HUNT_ROUND_MS / 60_000} minutes.</p>
+              <p>{HUNT_CLUES.length} shared clues across the office floors in {HUNT_ROUND_MS / 60_000} minutes. A scored hunt awards a personal reindeer to the winner.</p>
               {stats.huntResults && <p>{topHunters.length
                 ? `Last top score · ${topHunters.map((row) => row.name).join(", ")} · ${topHunters[0].solved} ${topHunters[0].solved === 1 ? "clue" : "clues"}`
                 : "No clues found in the last hunt."}</p>}
@@ -450,7 +538,7 @@ export default function AdminDashboard() {
           <div className="admin-panel-head">
             <div>
               <h2 id="event-standings-title">Event leaderboard</h2>
-              <p>Ranked by prize coins from scored multiplayer rounds. Hosted games switch to practice once their scored rounds are complete.</p>
+              <p>Ranked by prize coins from scored multiplayer rounds. Hosted games switch to practice once their scored rounds are complete. Scored Dance-offs and Scavenger Hunts award personal trophy mounts.</p>
             </div>
           </div>
           <EventLeaderboard standings={stats.eventStandings ?? []} />

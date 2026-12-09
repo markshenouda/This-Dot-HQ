@@ -67,6 +67,7 @@
   cursor: pointer;
 }
 .event-board button small { color: var(--admin-muted, var(--ink-dim)); }
+.event-trophies { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; font-size: 13px; line-height: 1; }
 .event-board :is(td, th):last-child { text-align: right; }
 .event-board tr[data-leading="true"] td:last-child {
   color: var(--admin-accent, var(--gold));

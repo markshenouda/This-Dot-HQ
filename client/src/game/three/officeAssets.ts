@@ -397,6 +397,7 @@ export interface OfficeMaterials {
   darkMetal: THREE.MeshStandardMaterial;
   black: THREE.MeshStandardMaterial;
   stage: THREE.MeshBasicMaterial;
+  ceiling: THREE.MeshBasicMaterial;
   paper: THREE.MeshStandardMaterial;
   fabricGray: THREE.MeshStandardMaterial;
   fabricTeal: THREE.MeshStandardMaterial;
@@ -494,6 +495,7 @@ export async function loadOfficeMaterials(onTextureLoaded?: () => void): Promise
     darkMetal: standard({ color: 0x3b4342, roughness: 0.45, metalness: 0.55 }),
     black: standard({ color: 0x181b19, roughness: 0.55 }),
     stage: new THREE.MeshBasicMaterial({ color: 0x0b0c09 }),
+    ceiling: new THREE.MeshBasicMaterial({ map: wall, color: 0xd9d0bf }),
     paper: standard({ color: 0xf1e8d6, roughness: 0.9 }),
     fabricGray: standard({ map: fabric, color: 0x858279, roughness: 0.95 }),
     fabricTeal: standard({ map: fabric, color: 0x507b76, roughness: 0.92 }),

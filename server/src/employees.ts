@@ -87,7 +87,7 @@ export const EMPLOYEES: readonly EmployeeProfile[] = [
     glasses: true, accessory: "cap", accessoryColor: "navy",
   }),
   employee("victor", "Victor", "15", {
-    skin: "deep", hairColor: "black", hairStyle: "quiff", outfit: "blue", outfitStyle: "buttonDown", detailColor: "white",
+    skin: "warmBrown", hairColor: "black", hairStyle: "quiff", outfit: "blue", outfitStyle: "buttonDown", detailColor: "white",
   }, { hairStyle: "short", outfitStyle: "sweater", detailColor: "cream" }),
   employee("elliott", "Elliott", "02", {
     skin: "fair", hairColor: "brown", hairStyle: "quiff", outfit: "blue",

@@ -11,7 +11,7 @@ function foodFor(snake: Point[]): Point {
 }
 function fresh(): Round { const snake = [{ x: 8, y: 9 }, { x: 7, y: 9 }, { x: 6, y: 9 }]; return { snake, food: foodFor(snake), direction: { x: 1, y: 0 }, score: 0, status: "ready" }; }
 
-export function DotArcade({ playerName, foreground }: { playerName: string; foreground: boolean }) {
+export function SnakeGame({ playerName, foreground }: { playerName: string; foreground: boolean }) {
   const touch = useGame((state) => state.touchMode);
   const key = `clocked-in:branch-os:snake:${playerName.toLowerCase()}`;
   const [round, setRound] = useState<Round>(fresh), [best, setBest] = useState(() => { try { return Math.max(0, Number(localStorage.getItem(key)) || 0); } catch { return 0; } }), [saved, setSaved] = useState(true);

@@ -2,9 +2,11 @@ import type { Direction, EmoteId, FloorId, PresetId } from "./constants";
 import type { AvatarAppearance } from "./avatar";
 import type { FoodItem, FoodPayload, KitchenState } from "./food";
 import type { MaintenancePayload, MaintenanceState, PlayerMaintenance } from "./maintenance";
+import type { ServerDrillAction, ServerDrillState } from "./serverDrill";
 import type { CardEventResults, CardEventView, CardGameAction, CardGamesView } from "./cardGames";
 import type { GroupGolfAction, GroupGolfResults, GroupGolfView } from "./deskGolf";
 import type { CreatureId, CreatureState } from "./creatures";
+import type { PersonalMountAction, PersonalMountState } from "./personalMounts";
 import type { PaperPlaneImpact, PaperPlaneThrowPayload, PaperPlaneView } from "./paperPlanes";
 import type { DanceOffAction, DanceOffView } from "./danceOff";
 import type { GroupPhoto, PhotoBoothAction, PhotoBoothView } from "./photoBooth";
@@ -24,6 +26,8 @@ export interface PlayerView {
   relocationId?: number;
   eventCoins: number;
   eventStandingId?: string;
+  /** Stable employee profile ID, used by personal camels and access checks. */
+  profileId?: string;
   x: number;
   y: number;
   dir: Direction;
@@ -40,10 +44,12 @@ export interface PlayerView {
 export interface OfficeView extends Record<CreatureId, CreatureState> {
   serverTime: number;
   players: PlayerView[];
+  personalMounts: PersonalMountState[];
   board: BoardNote[];
   dots: DotAward[];
   kitchen: KitchenState;
   maintenance: MaintenanceState;
+  serverDrill: ServerDrillState;
   paperPlanes: PaperPlaneView[];
   danceOff: DanceOffView;
   photoBooth: PhotoBoothView;
@@ -174,6 +180,7 @@ export interface ClientMessages {
   computer: ComputerPayload;
   food: FoodPayload;
   maintenance: MaintenancePayload;
+  "server-drill": ServerDrillAction;
   cards: CardGameAction;
   elevator: ElevatorPayload;
   "plane:throw": PaperPlaneThrowPayload;
@@ -184,6 +191,7 @@ export interface ClientMessages {
   "group-swag-sprint": GroupSwagAction;
   "scavenger-hunt": HuntAction;
   "group-desk-golf": GroupGolfAction;
+  "personal-mount": PersonalMountAction;
 }
 
 /**

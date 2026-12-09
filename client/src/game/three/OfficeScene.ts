@@ -22,12 +22,18 @@ import { ScavengerMarker } from "./ScavengerMarker";
 import { DESK_GOLF, SOLO_GAMES, isSoloGame, type StationGameId } from "@shared/soloGames";
 import { isKitchenStation } from "@shared/food";
 import { isMaintenanceGame, rackById } from "@shared/maintenance";
-import { RepairMarker } from "./MaintenanceScene";
+import {
+  DRILL_BREAKER,
+  DRILL_CONSOLE,
+  DRILL_SPARES,
+  serverDrillObjective,
+} from "@shared/serverDrill";
 import { unlockKitchenAudio } from "../kitchenAudio";
 import { PaperPlaneAudio } from "../paperPlaneAudio";
 import { DiscoAudio } from "../discoAudio";
 import type { DanceMove } from "@shared/danceOff";
 import {
+  BASEMENT_FLOOR,
   DISCO_FLOOR,
   GROUND_FLOOR,
   PLAYER_RADIUS,
@@ -45,6 +51,7 @@ import type {
 import { useGame, type Prompt } from "../../store";
 import { bus } from "../bus";
 import { canAlignMonitor, CRT_WIDTH, monitorWidthInPixels } from "../computerView";
+import { canAlignCopier, COPIER_SCREEN_WIDTH, copierWidthInPixels } from "../copierView";
 import { inputState } from "../input";
 import { net } from "../net";
 import { Avatar3D } from "./Avatar3D";
@@ -52,7 +59,16 @@ import { Camel3D } from "./Camel3D";
 import { Unicorn3D } from "./Unicorn3D";
 import { Reindeer3D } from "./Reindeer3D";
 import type { Mount3D } from "./Mount3D";
-import { CREATURE_IDS, CREATURES, ridingCreature, type CreatureId } from "@shared/creatures";
+import { CREATURE_IDS, CREATURES, ridingCreature, type CreatureId, type MountKind } from "@shared/creatures";
+import {
+  PERSONAL_MOUNT_MOVEMENT,
+  isPersonalMountVisible,
+  personalMountKey,
+  personalMountLabel,
+  personalMountPose,
+  type PersonalMountKind,
+  type PersonalMountState,
+} from "@shared/personalMounts";
 import { PAPER_PLANE } from "@shared/paperPlanes";
 import { PaperPlanes3D } from "./PaperPlanes3D";
 import { BasketballGame } from "./BasketballGame";
@@ -64,11 +80,19 @@ import { StationActivity, type BuildActivity } from "./activities/StationActivit
 import { groupSwagSprint } from "./activities/SwagSprint";
 import { buildRcCar, loadRcCar, RC_PLAYER_PAINT } from "./rcCar";
 import { lookForPlayer } from "./avatarConfigs";
-import { buildOffice, type ComputerScreen, type OfficeBuild } from "./buildOffice";
+import { buildOffice, type ComputerScreen, type CopierScreen, type OfficeBuild } from "./buildOffice";
 import { drawBoardNotes, type OfficeMaterials } from "./officeAssets";
 import { loadStartupAssets, STARTUP_STEPS, type StartupProgress } from "../startupAssets";
 
-const MOUNT_MODELS = { camel: Camel3D, unicorn: Unicorn3D, reindeer: Reindeer3D } satisfies Record<CreatureId, new () => Mount3D>;
+const MOUNT_MODELS = { unicorn: Unicorn3D, reindeer: Reindeer3D } satisfies Record<CreatureId, new () => Mount3D>;
+/** Keep a busy floor affordable by rendering the nearest personal mounts, owner first. */
+const MAX_PERSONAL_MOUNTS_PER_FLOOR = 10;
+
+function personalMountModel(kind: PersonalMountKind, saddle: number): Mount3D {
+  if (kind === "unicorn") return new Unicorn3D(saddle);
+  if (kind === "reindeer") return new Reindeer3D(saddle);
+  return new Camel3D(saddle);
+}
 
 const CAMERA = {
   minPitch: 0.46,
@@ -195,7 +219,9 @@ export class OfficeScene {
   private readonly playerNdc = new THREE.Vector3();
   private local: Avatar3D | null = null;
   private readonly creatures = new Map<CreatureId, { model: Mount3D; label: CSS2DObject }>();
+  private readonly personalMounts = new Map<string, { model: Mount3D; label: CSS2DObject }>();
   private localRiding: CreatureId | null = null;
+  private localPersonalMount: { kind: PersonalMountKind; ownerId: string } | null = null;
   private localDancing = false;
   private predictedDanceMove: DanceMove | null = null;
   private danceDockHeight = 0;
@@ -220,7 +246,6 @@ export class OfficeScene {
   private relocationId = 0;
   private rcRaceLoad: symbol | null = null;
   private readonly requestedRcPits = new WeakSet<THREE.Group>();
-  private repairMarker: RepairMarker | null = null;
   private huntMarker: ScavengerMarker | null = null;
   private readonly remotes = new Map<string, RemoteEntry>();
   private syncedPlayers: OfficeView | null = null;
@@ -239,6 +264,12 @@ export class OfficeScene {
   private cameraYaw = 0;
   private cameraPitch = GAME_PITCH;
   private cameraDistance = GAME_DISTANCE;
+  private fpPitch = 0;
+  private fpLight: THREE.SpotLight | null = null;
+  private fpLightTarget: THREE.Object3D | null = null;
+  private autoDrillRunId = "";
+  private holdTimer: number | undefined;
+  private holdTarget: string | null = null;
   private previewTime = 0;
   private dragging = false;
   private dragTravel = 0;
@@ -356,7 +387,6 @@ export class OfficeScene {
     this.offs.length = 0;
     this.closeFirstPersonGame();
     this.closeCardTable();
-    this.repairMarker?.dispose(); this.repairMarker = null;
     this.huntMarker?.dispose(); this.huntMarker = null;
     this.elevatorCabin?.dispose();
     this.elevatorCabin = null;
@@ -369,6 +399,8 @@ export class OfficeScene {
     this.local = null;
     for (const { model } of this.creatures.values()) model.destroy();
     this.creatures.clear();
+    for (const { model } of this.personalMounts.values()) model.destroy();
+    this.personalMounts.clear();
     for (const entry of this.remotes.values()) entry.avatar.destroy();
     this.remotes.clear();
 
@@ -409,6 +441,11 @@ export class OfficeScene {
     if (!this.running) return;
     this.discoAudio.update();
     const view = net.latest, state = useGame.getState();
+    const drill = view?.serverDrill;
+    if (drill?.phase === "active" && this.floor === BASEMENT_FLOOR && drill.runId !== this.autoDrillRunId) {
+      this.autoDrillRunId = drill.runId;
+      if (!state.firstPerson) useGame.setState({ firstPerson: true });
+    }
     const race = view?.rcRace;
     if (state.worldPanel === GROUP_RC_PANEL && this.floor === RC_FLOOR && race &&
       this.rcRaceSession !== race.id && race.racers.some((car) => car.id === net.selfId && !car.retired)) {
@@ -440,16 +477,21 @@ export class OfficeScene {
     }
     if (view?.maintenance) {
       this.currentOffice?.maintenance.update(view, time, state.worldPanel === "find-bug");
-      this.repairMarker ??= new RepairMarker(this.scene);
     }
-    this.repairMarker?.update(view, view?.players.find((player) => player.id === net.selfId), state.screen === "game" && !state.worldPanel && !state.elevatorOpen, time);
+    const drillDoor = drill ? this.currentOffice?.serverDoors.get(drill.rackId) : undefined;
+    if (drillDoor) {
+      const target = drill?.phase === "active" && drill.doorOpen ? -1.82 : 0;
+      drillDoor.rotation.y += (target - drillDoor.rotation.y) * Math.min(1, dt * 7);
+    }
     const kitchen = net.latest?.kitchen;
     if (kitchen) this.currentOffice?.kitchen?.update(kitchen, dt, time, Math.hypot(this.localX - 8.3, this.localZ + 6.8) < 5, net.serverNow());
     this.currentOffice?.disco?.update(net.serverNow());
     this.updateCreatures(dt, time);
     this.updateLocal(dt, time);
     this.updateRemotes(dt, time);
+    this.updatePersonalMounts(dt, time);
     this.positionCreatures();
+    this.positionPersonalMounts();
     this.updatePaperPlanes(dt, time);
     this.updateHuntMarker(time);
     this.updatePrompt(time);
@@ -605,7 +647,7 @@ export class OfficeScene {
       entry.avatar.setDrinking(player.drinking);
       entry.avatar.setUsingComputer(player.usingComputer);
       entry.avatar.setFood(player.food, player.eatingUntil);
-      entry.avatar.setRiding(ridingCreature(view, player.id));
+      entry.avatar.setRiding(this.mountKindFor(player.id));
       entry.dancing = player.connected && player.floor === DISCO_FLOOR && dancers.has(player.id);
       const danceMove = dance?.participants.find((participant) => participant.id === player.id)?.lastMove;
       entry.avatar.setDiscoDance(entry.dancing ? dance!.startsAt : null, serverTime, danceMove);
@@ -648,8 +690,15 @@ export class OfficeScene {
     }
     const eating = Boolean(self.eatingUntil);
     const riding = ridingCreature(view, selfId);
+    const personalMount = (view.personalMounts ?? []).find((mount) => mount.riderId === selfId);
+    const mountKind: MountKind | null = riding ?? personalMount?.kind ?? null;
+    const personalKey = personalMount ? personalMountKey(personalMount.kind, personalMount.ownerId) : null;
+    const localPersonalKey = this.localPersonalMount
+      ? personalMountKey(this.localPersonalMount.kind, this.localPersonalMount.ownerId) : null;
     const dancing = self.connected && self.floor === DISCO_FLOOR && dancers.has(selfId);
-    const poseChanged = self.seatId !== this.localSeatId || self.drinking !== this.localDrinking || eating !== this.localEating || riding !== this.localRiding || dancing !== this.localDancing;
+    const poseChanged = self.seatId !== this.localSeatId || self.drinking !== this.localDrinking || eating !== this.localEating ||
+      mountKind !== (this.localRiding ?? this.localPersonalMount?.kind ?? null) ||
+      personalKey !== localPersonalKey || dancing !== this.localDancing;
     if (fresh || floorChanged || poseChanged || relocated) {
       this.localX = this.lastSentX = self.x;
       this.localZ = this.lastSentZ = self.y;
@@ -673,9 +722,10 @@ export class OfficeScene {
     this.localDrinking = self.drinking;
     this.localEating = eating;
     this.localRiding = riding;
+    this.localPersonalMount = personalMount ? { kind: personalMount.kind, ownerId: personalMount.ownerId } : null;
     if (!dancing || !this.localDancing) this.predictedDanceMove = null;
     this.localDancing = dancing;
-    this.local.setRiding(riding);
+    this.local.setRiding(mountKind);
     this.local.setDiscoDance(dancing ? dance!.startsAt : null, serverTime,
       this.predictedDanceMove ?? dance?.participants.find((participant) => participant.id === selfId)?.lastMove);
     this.local.setDiscoCrown(selfId === crownId, serverTime);
@@ -690,6 +740,41 @@ export class OfficeScene {
     }
   }
 
+  private mountKindFor(playerId: string): MountKind | null {
+    const shared = ridingCreature(net.latest, playerId);
+    if (shared) return shared;
+    return net.latest?.personalMounts?.find((mount) => mount.riderId === playerId)?.kind ?? null;
+  }
+
+  private get localMountKind(): MountKind | null {
+    return this.localRiding ?? this.localPersonalMount?.kind ?? null;
+  }
+
+  private localPersonalMountState(): PersonalMountState | undefined {
+    if (!this.localPersonalMount) return undefined;
+    const key = personalMountKey(this.localPersonalMount.kind, this.localPersonalMount.ownerId);
+    return net.latest?.personalMounts?.find((mount) =>
+      personalMountKey(mount.kind, mount.ownerId) === key);
+  }
+
+  private localMountName(): string {
+    if (this.localRiding) return `the ${this.localRiding}`;
+    const mount = this.localPersonalMountState();
+    return mount ? personalMountLabel(mount.ownerName, mount.kind) : "your mount";
+  }
+
+  private mountedSpeed(): number {
+    if (this.localRiding) return CREATURES[this.localRiding].speed;
+    if (this.localPersonalMount) return PERSONAL_MOUNT_MOVEMENT[this.localPersonalMount.kind].speed;
+    return PLAYER_SPEED;
+  }
+
+  private mountedRadius(): number {
+    if (this.localRiding) return CREATURES[this.localRiding].radius;
+    if (this.localPersonalMount) return PERSONAL_MOUNT_MOVEMENT[this.localPersonalMount.kind].radius;
+    return PLAYER_RADIUS;
+  }
+
   private clearPlayers(): void {
     this.local?.destroy();
     this.local = null;
@@ -698,6 +783,7 @@ export class OfficeScene {
     this.localDrinking = false;
     this.localEating = false;
     this.localRiding = null;
+    this.localPersonalMount = null;
     this.localDancing = false;
     this.predictedDanceMove = null;
     this.danceDockHeight = 0;
@@ -758,10 +844,91 @@ export class OfficeScene {
     }
   }
 
+  private updatePersonalMounts(dt: number, time: number): void {
+    const view = net.latest;
+    const visible = new Set<string>();
+    if (view && useGame.getState().screen === "game") {
+      const myProfileId = view.players.find((player) => player.id === net.selfId)?.profileId;
+      const now = net.serverNow();
+      const onFloor = (view.personalMounts ?? [])
+        .filter((mount) => mount.floor === this.floor && isPersonalMountVisible(mount, now));
+      const mountPosition = (mount: (typeof onFloor)[number]) => {
+        const rider = mount.riderId ? this.avatarForSession(mount.riderId) : null;
+        if (rider) return { x: rider.x, y: rider.z };
+        const pose = personalMountPose(mount, now);
+        return { x: pose.x, y: pose.y };
+      };
+      onFloor.sort((a, b) => {
+        const own = Number(b.ownerId === myProfileId) - Number(a.ownerId === myProfileId);
+        if (own) return own;
+        const aPose = mountPosition(a);
+        const bPose = mountPosition(b);
+        return distance(this.localX, this.localZ, aPose.x, aPose.y) -
+          distance(this.localX, this.localZ, bPose.x, bPose.y);
+      });
+      for (const mount of onFloor.slice(0, MAX_PERSONAL_MOUNTS_PER_FLOOR)) {
+        const key = personalMountKey(mount.kind, mount.ownerId);
+        visible.add(key);
+        let entry = this.personalMounts.get(key);
+        if (!entry) {
+          const model = personalMountModel(mount.kind, mount.saddle);
+          const element = document.createElement("div");
+          element.className = "scene-name";
+          const label = new CSS2DObject(element);
+          label.position.set(0, model.labelHeight, 0);
+          model.root.add(label);
+          // Personal mounts can be numerous. Keep their silhouettes but leave
+          // the shadow map to the shared mounts and the rider's own mount.
+          model.root.traverse((child) => {
+            if (child instanceof THREE.Mesh) child.castShadow = false;
+          });
+          this.scene.add(model.root);
+          entry = { model, label };
+          this.personalMounts.set(key, entry);
+        }
+        const labelText = personalMountLabel(mount.ownerName, mount.kind);
+        if (entry.label.element.textContent !== labelText) entry.label.element.textContent = labelText;
+        entry.model.root.visible = true;
+        const rider = mount.riderId ? this.avatarForSession(mount.riderId) : null;
+        const pose = personalMountPose(mount, now);
+        const labelDistance = distance(this.localX, this.localZ,
+          rider?.x ?? pose.x, rider?.z ?? pose.y);
+        entry.label.visible = !mount.riderId && (mount.ownerId === myProfileId || labelDistance < 7);
+        const moving = mount.riderId === net.selfId ? this.localMoving :
+          mount.riderId ? Boolean(this.remotes.get(mount.riderId)?.moving) : pose.moving;
+        entry.model.tick(dt, time, moving);
+        if (mount.riderId) this.avatarForSession(mount.riderId)?.setRideMotion(entry.model.riderBob, entry.model.riderRoll);
+      }
+    }
+    for (const [key, entry] of this.personalMounts) {
+      if (!visible.has(key)) entry.model.root.visible = false;
+    }
+  }
+
+  private positionPersonalMounts(): void {
+    const now = net.serverNow();
+    for (const [key, { model }] of this.personalMounts) {
+      if (!model.root.visible) continue;
+      const mount = net.latest?.personalMounts?.find((entry) =>
+        personalMountKey(entry.kind, entry.ownerId) === key);
+      if (!mount || mount.floor !== this.floor) continue;
+      const rider = mount.riderId ? this.avatarForSession(mount.riderId) : null;
+      if (rider) {
+        model.setPosition(rider.x, rider.z);
+        model.setAngle(rider.facingAngle);
+        model.root.visible = rider.root.visible;
+      } else {
+        const pose = personalMountPose(mount, now);
+        model.setPosition(pose.x, pose.y);
+        model.setAngle(pose.angle);
+      }
+    }
+  }
+
   private updatePaperPlanes(dt: number, time: number): void {
     const state = useGame.getState();
     const self = net.latest?.players.find((player) => player.id === net.selfId);
-    if (state.paperPlaneMode && (!net.connected || !self?.connected || this.localSeatId || this.localRiding || this.localDancing ||
+    if (state.paperPlaneMode && (!net.connected || !self?.connected || this.localSeatId || this.localMountKind || this.localDancing ||
       this.localDrinking || this.localEating || self.food || state.worldPanel || state.elevatorOpen || state.emoteWheel || state.rosterOpen)) {
       state.setPaperPlaneMode(false);
     }
@@ -778,7 +945,7 @@ export class OfficeScene {
     if (state.screen !== "game" || !this.local || !net.connected || this.activeHunt() || this.localDancing || state.worldPanel ||
       state.elevatorOpen || state.emoteWheel || state.rosterOpen) return;
     const self = net.latest?.players.find((player) => player.id === net.selfId);
-    if (!self?.connected || this.localSeatId || this.localRiding || this.localDrinking || this.localEating || self.food) {
+    if (!self?.connected || this.localSeatId || this.localMountKind || this.localDrinking || this.localEating || self.food) {
       state.addToast("Stand up with empty hands to fold a paper airplane.");
       return;
     }
@@ -793,7 +960,7 @@ export class OfficeScene {
     const self = view?.players.find((player) => player.id === net.selfId);
     const target = view?.players.find((player) => player.id === targetId);
     if (!self?.connected || !target?.connected || targetId === net.selfId || target.floor !== this.floor) return;
-    if (this.localSeatId || this.localRiding || this.localDrinking || this.localEating || self.food) return;
+    if (this.localSeatId || this.localMountKind || this.localDrinking || this.localEating || self.food) return;
     const dx = target.x - self.x;
     const dz = target.y - self.y;
     const range = Math.hypot(dx, dz);
@@ -873,12 +1040,13 @@ export class OfficeScene {
       if (len > 0.001) {
         const nx = moveX / len;
         const nz = moveZ / len;
+        const speed = this.mountedSpeed();
         const next = slideMove(
           this.localX,
           this.localZ,
-          this.localX + nx * (this.localRiding ? CREATURES[this.localRiding].speed : PLAYER_SPEED) * dt,
-          this.localZ + nz * (this.localRiding ? CREATURES[this.localRiding].speed : PLAYER_SPEED) * dt,
-          this.localRiding ? CREATURES[this.localRiding].radius : PLAYER_RADIUS,
+          this.localX + nx * speed * dt,
+          this.localZ + nz * speed * dt,
+          this.mountedRadius(),
           this.floor,
         );
         this.localX = next.x;
@@ -1043,7 +1211,56 @@ export class OfficeScene {
     }
   }
 
+  private drillInteraction(): { id: string; label: string } | null {
+    const drill = net.latest?.serverDrill;
+    if (!drill || drill.phase !== "active" || this.floor !== BASEMENT_FLOOR || !this.local) return null;
+    const now = net.serverNow();
+    const near = (point: { x: number; z: number; radius: number }) =>
+      distance(this.localX, this.localZ, point.x, point.z) <= point.radius;
+    const rack = rackById(drill.rackId);
+    const atRack = rack && this.localZ > rack.z &&
+      distance(this.localX, this.localZ, rack.x, rack.approachZ) <= 1.85;
+    if (atRack) {
+      if (!drill.doorOpen) return { id: "drill-open-rack", label: `Open rack ${drill.rackLabel}` };
+      if (!drill.drivePulled) {
+        return drill.breakerOff
+          ? { id: "drill-pull-drive", label: "Pull the failed drive" }
+          : { id: "drill-need-power", label: "Cut circuit 4 first" };
+      }
+      if (!drill.driveInserted) {
+        if (!drill.spareTaken) return { id: "drill-need-spare", label: "Find the 2TB cold spare" };
+        return drill.breakerOff
+          ? { id: "drill-insert-drive", label: "Insert the cold spare" }
+          : { id: "drill-need-power", label: "Cut circuit 4 first" };
+      }
+      return {
+        id: now >= drill.rebuildDoneAt ? "drill-rack-ready" : "drill-rack-rebuilding",
+        label: now >= drill.rebuildDoneAt ? `${drill.rackLabel} is green` : `${drill.rackLabel} rebuilding`,
+      };
+    }
+    if (this.localZ > DRILL_BREAKER.z + 0.1 && near(DRILL_BREAKER)) {
+      if (!drill.breakerOff) return { id: "drill-breaker", label: "Cut circuit 4" };
+      if (drill.resetKeyAt) return { id: "drill-main", label: "Flip the main breaker" };
+      return { id: "drill-breaker-isolated", label: "Circuit 4 isolated" };
+    }
+    if (this.localZ > DRILL_CONSOLE.z - 0.5 && near(DRILL_CONSOLE)) {
+      if (drill.driveInserted && now >= drill.rebuildDoneAt && !drill.resetKeyAt) {
+        return { id: "drill-reset", label: "Hold E · arm the restart" };
+      }
+      if (drill.resetKeyAt) return { id: "drill-reset-armed", label: "Restart armed" };
+      return { id: "drill-terminal", label: "Use the on-call terminal" };
+    }
+    if (near(DRILL_SPARES) && drill.drivePulled && !drill.spareTaken) {
+      return { id: "drill-spare", label: "Take the 2TB cold spare" };
+    }
+    return null;
+  }
+
   private interactionChoice(): InteractionChoice | null {
+    if (this.firstPersonActive()) {
+      const drill = this.drillInteraction();
+      if (drill) return { id: drill.id, kind: "station", label: drill.label, icon: "computer", network: false };
+    }
     const hunt = this.activeHunt();
     if (hunt) {
       const now = net.serverNow();
@@ -1055,12 +1272,22 @@ export class OfficeScene {
       const elevator = nearestStation(this.localX, this.localZ, this.floor, (station) => station.id === "elevator");
       return elevator ? { id: "elevator", kind: "station", label: elevator.station.label, icon: "elevator", network: false } : null;
     }
-    if (this.localRiding) {
+    if (this.localMountKind) {
       const station = nearestStation(this.localX, this.localZ, this.floor);
       if (station?.station.id === "elevator") {
-        return { id: "elevator", kind: "station", label: `Take the elevator with your ${this.localRiding}`, icon: "elevator", network: false };
+        return { id: "elevator", kind: "station", label: `Take the elevator with ${this.localMountName()}`, icon: "elevator", network: false };
       }
-      return { id: `${this.localRiding}:dismount`, kind: "station", label: `Hop off the ${this.localRiding}`, icon: this.localRiding, network: true };
+      const personal = this.localPersonalMount;
+      const id = personal
+        ? `mount:${personal.kind}:${personal.ownerId}:dismount`
+        : `${this.localRiding}:dismount`;
+      return {
+        id,
+        kind: "station",
+        label: `Hop off ${this.localMountName()}`,
+        icon: personal?.kind ?? this.localRiding!,
+        network: true,
+      };
     }
     if (this.localSeatId) {
       if (isCardTableSeat(this.localSeatId)) {
@@ -1085,11 +1312,6 @@ export class OfficeScene {
           distance: station.distance,
         }
       : null;
-    if (stationChoice?.id === "patch-panel") {
-      const task = view?.players.find((player) => player.id === net.selfId)?.maintenance;
-      const rack = task && rackById(task.targetRackId);
-      if (rack && task.inspectedRackId === rack.id) stationChoice.label = `Repair rack ${rack.label}`;
-    }
     if (stationChoice?.id === "elevator") return stationChoice;
     let nearestCreature: { id: CreatureId; distance: number; occupied: boolean } | null = null;
     for (const id of CREATURE_IDS) {
@@ -1102,6 +1324,31 @@ export class OfficeScene {
         (nearestCreature.occupied === occupied && gap < nearestCreature.distance))) {
         nearestCreature = { id, distance: gap, occupied };
       }
+    }
+    const self = view?.players.find((player) => player.id === net.selfId);
+    let nearestPersonal: { kind: PersonalMountKind; ownerId: string; name: string; distance: number } | null = null;
+    if (self?.profileId) {
+      const now = net.serverNow();
+      for (const mount of view?.personalMounts ?? []) {
+        if (mount.floor !== this.floor || mount.ownerId !== self.profileId || mount.riderId ||
+          !isPersonalMountVisible(mount, now)) continue;
+        const pose = personalMountPose(mount, now);
+        const gap = distance(this.localX, this.localZ, pose.x, pose.y);
+        if (gap <= PERSONAL_MOUNT_MOVEMENT[mount.kind].interactRadius &&
+          (!nearestPersonal || gap < nearestPersonal.distance)) {
+          nearestPersonal = { kind: mount.kind, ownerId: mount.ownerId, name: mount.ownerName, distance: gap };
+        }
+      }
+    }
+    if (nearestPersonal && nearestPersonal.distance <= Math.min(station?.distance ?? Infinity, seat?.distance ?? Infinity) &&
+      (!nearestCreature || nearestPersonal.distance <= nearestCreature.distance)) {
+      return {
+        id: `mount:${nearestPersonal.kind}:${nearestPersonal.ownerId}:mount`,
+        kind: "station",
+        label: `Hop on ${personalMountLabel(nearestPersonal.name, nearestPersonal.kind)}`,
+        icon: nearestPersonal.kind,
+        network: true,
+      };
     }
     if (nearestCreature && nearestCreature.distance <= Math.min(station?.distance ?? Infinity, seat?.distance ?? Infinity)) {
       const id = nearestCreature.id;
@@ -1154,6 +1401,10 @@ export class OfficeScene {
 
   private localInteraction(stationId: string): void {
     if (!this.local) return;
+    if (stationId.startsWith("drill-")) {
+      this.drillInteractionAction(stationId);
+      return;
+    }
     if (stationId === HUNT_ID) {
       const hunt = this.activeHunt();
       if (hunt?.clue) {
@@ -1169,17 +1420,8 @@ export class OfficeScene {
       else net.interact("card-table");
       return;
     }
-    const self = net.latest?.players.find((player) => player.id === net.selfId);
     if (stationId === "server-console") {
       this.keys.clear(); useGame.getState().setWorldPanel("server-console"); return;
-    }
-    if (rackById(stationId)) {
-      this.keys.clear(); useGame.setState({ inspectedRackId: stationId });
-      net.maintenance({ action: "inspect-rack", rackId: stationId });
-      useGame.getState().setWorldPanel("rack-inspection"); return;
-    }
-    if (stationId === "patch-panel" && (!self?.maintenance.targetRackId || self.maintenance.inspectedRackId !== self.maintenance.targetRackId)) {
-      useGame.getState().addToast("Choose a faulty rack at the server console and inspect it first."); return;
     }
     if (isMaintenanceGame(stationId)) {
       const ownerId = stationId === "find-bug" ? net.latest?.maintenance.qa.ownerId : net.latest?.maintenance.patch.ownerId;
@@ -1212,6 +1454,12 @@ export class OfficeScene {
     }
     if (stationId === "whiteboard" || stationId === "dots" || stationId === "computer") {
       useGame.getState().setWorldPanel(stationId);
+      return;
+    }
+    if (stationId === "copier") {
+      this.keys.clear();
+      this.dragging = false;
+      useGame.getState().setWorldPanel("copier");
       return;
     }
     if (stationId === PHOTO_BOOTH.id) {
@@ -1253,6 +1501,62 @@ export class OfficeScene {
         5200,
       );
     }
+  }
+
+  private drillInteractionAction(id: string): void {
+    const state = useGame.getState();
+    switch (id) {
+      case "drill-open-rack": net.serverDrill({ action: "open-rack" }); return;
+      case "drill-pull-drive": net.serverDrill({ action: "pull-drive" }); return;
+      case "drill-spare": net.serverDrill({ action: "take-spare" }); return;
+      case "drill-insert-drive": net.serverDrill({ action: "insert-drive" }); return;
+      case "drill-breaker": net.serverDrill({ action: "breaker" }); return;
+      case "drill-main": net.serverDrill({ action: "main-breaker" }); return;
+      case "drill-reset":
+        if (state.touchMode) net.serverDrill({ action: "reset-arm" });
+        else this.startHold("drill-reset");
+        return;
+      case "drill-terminal":
+        this.keys.clear();
+        this.dragging = false;
+        state.setWorldPanel("server-console");
+        return;
+      case "drill-need-power":
+        state.addToast("Cut circuit 4 at the power panel first.", "warn");
+        return;
+      case "drill-need-spare":
+        state.addToast("The cold spares are on the west shelf.", "warn");
+        return;
+      case "drill-reset-armed":
+        state.addToast("Restart armed. Flip the main breaker within five seconds.", "warn");
+        return;
+      case "drill-rack-rebuilding":
+        state.addToast("The array is rebuilding. Watch the amber light.", "info");
+        return;
+      case "drill-rack-ready":
+        state.addToast("The rack is green. Arm the restart at the console.", "success");
+        return;
+      case "drill-breaker-isolated":
+        state.addToast("Circuit 4 is isolated. Pull the failed drive.", "info");
+        return;
+    }
+  }
+
+  private startHold(id: string): void {
+    this.cancelHold();
+    this.holdTarget = id;
+    this.holdTimer = window.setTimeout(() => {
+      if (this.holdTarget !== id) return;
+      this.holdTarget = null;
+      this.holdTimer = undefined;
+      net.serverDrill({ action: "reset-arm" });
+    }, 1_050);
+  }
+
+  private cancelHold(): void {
+    if (this.holdTimer !== undefined) window.clearTimeout(this.holdTimer);
+    this.holdTimer = undefined;
+    this.holdTarget = null;
   }
 
   private beginStationActivity(stationId: StationGameId, build: BuildActivity): void {
@@ -1340,8 +1644,20 @@ export class OfficeScene {
     useGame.setState({ cardTableControls: [], cardTableStatus: "Choose a game on the table." });
   }
 
+  private firstPersonActive(): boolean {
+    const state = useGame.getState();
+    if (!state.firstPerson || this.floor !== BASEMENT_FLOOR || !this.local) return false;
+    if (state.elevatorOpen || state.worldPanel || state.scoreboard || state.emoteWheel || state.rosterOpen || state.paperPlaneMode) return false;
+    if (this.localSeatId || this.localDrinking || this.localEating || this.localDancing) return false;
+    if (this.localMountKind) return false;
+    if (this.basketball || this.golf || this.stationActivity || this.cardTable) return false;
+    return true;
+  }
+
   private updateCamera(dt: number): void {
     const state = useGame.getState();
+    const fpActive = this.firstPersonActive();
+    if (!fpActive) this.disableFpLight();
     const danceStage = this.localDancing && this.danceDockHeight > 0 &&
       !state.worldPanel && !state.elevatorOpen && !state.emoteWheel && !state.rosterOpen;
     const width = Math.max(1, this.container.clientWidth);
@@ -1354,11 +1670,12 @@ export class OfficeScene {
       if (!view?.enabled || view.offsetY !== dockHeight / 2 || view.fullWidth !== width || view.fullHeight !== height)
         this.camera.setViewOffset(width, height, 0, dockHeight / 2, width, height);
     } else if (this.camera.view?.enabled) this.camera.clearViewOffset();
-    const fov = isKitchenStation(state.worldPanel) && this.container.clientHeight > this.container.clientWidth ? 65 : 42;
+    const fov = fpActive ? 68 : isKitchenStation(state.worldPanel) && this.container.clientHeight > this.container.clientWidth ? 65 : 42;
     const atCardEvent = state.worldPanel === CARD_EVENT_PANEL;
     const atCardTable = state.worldPanel === "card-table";
     if (!atCardTable && !atCardEvent && this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     const inGame = state.screen === "game" && Boolean(this.local);
+    const copierScreenRef = this.currentOffice?.copierScreen;
     const shuffleboardSign = this.currentOffice?.shuffleboardSign;
     if (shuffleboardSign) shuffleboardSign.visible = !(inGame && state.worldPanel === "fridge");
     const golfSign = this.currentOffice?.golfSign;
@@ -1424,6 +1741,24 @@ export class OfficeScene {
       this.currentOffice.kitchen.frameCamera(this.camera, state.worldPanel, this.container.clientWidth, this.container.clientHeight);
       return;
     }
+    if (inGame && state.worldPanel === "copier" && this.floor === GROUND_FLOOR) {
+      // Paper Jam plays on the copier's own display: line the camera up with
+      // the control-panel screen so the HTML game docks over it exactly.
+      if (this.local) this.local.root.visible = false;
+      this.labelRenderer.domElement.style.visibility = "hidden";
+      if (copierScreenRef && canAlignCopier()) {
+        this.updateCopierCamera(copierScreenRef, dt);
+      } else {
+        if (state.copierViewReady) useGame.setState({ copierViewReady: false });
+        const portrait = this.container.clientHeight > this.container.clientWidth;
+        const focus = new THREE.Vector3(9.82, 0.72, 0.06);
+        focus.addScaledVector(new THREE.Vector3(0.5, 0, 0.86).normalize(), portrait ? 0 : 0.9);
+        const offset = new THREE.Vector3(-1.8, 1.15, 1.1);
+        if (portrait) offset.multiplyScalar(1.28);
+        this.easeCamera(focus, focus.clone().add(offset), dt, 7.5);
+      }
+      return;
+    }
     if (!firstPerson && !state.elevatorOpen) this.labelRenderer.domElement.style.visibility = "";
     if (inGame && this.localComputerScreen) {
       const focusScreen = state.worldPanel === "computer";
@@ -1433,11 +1768,17 @@ export class OfficeScene {
       this.updateComputerCamera(this.localComputerScreen, focusScreen, dt);
       return;
     }
+    if (fpActive && this.local) {
+      this.local.root.visible = false;
+      this.labelRenderer.domElement.style.visibility = "hidden";
+      this.frameFirstPerson(dt);
+      return;
+    }
     if (this.local) this.local.root.visible = true;
     const target = new THREE.Vector3();
 
     if (inGame) {
-      target.set(this.localX, this.localRiding ? 1.85 : this.localSeatId ? 1.03 : 1.22, this.localZ);
+      target.set(this.localX, this.localMountKind ? 1.85 : this.localSeatId ? 1.03 : 1.22, this.localZ);
     } else {
       const t = this.previewTime;
       target.set(0.25, 1.18, 2.35 + Math.sin(t * 0.07) * 0.25);
@@ -1495,6 +1836,62 @@ export class OfficeScene {
     }
 
     this.easeCamera(desiredTarget, desiredPosition, dt);
+  }
+
+  private frameFirstPerson(dt: number): void {
+    const time = performance.now();
+    const bob = this.localMoving ? Math.sin(time * 0.011) * 0.018 : 0;
+    const eye = new THREE.Vector3(this.localX, 1.58 + bob, this.localZ);
+    const dir = new THREE.Vector3(
+      -Math.sin(this.cameraYaw) * Math.cos(this.fpPitch),
+      Math.sin(this.fpPitch),
+      -Math.cos(this.cameraYaw) * Math.cos(this.fpPitch),
+    );
+    this.camera.position.lerp(eye, 1 - Math.exp(-dt * 14));
+    this.camera.lookAt(this.camera.position.clone().add(dir));
+    this.ensureFpLight();
+    if (this.fpLight && this.fpLightTarget) {
+      this.fpLight.position.copy(this.camera.position);
+      this.fpLightTarget.position.copy(this.camera.position).add(dir.clone().multiplyScalar(4));
+      this.fpLightTarget.updateMatrixWorld();
+    }
+  }
+
+  private ensureFpLight(): void {
+    if (this.fpLight) {
+      this.fpLight.visible = true;
+      return;
+    }
+    const light = new THREE.SpotLight(0xcfeaff, 5, 9, Math.PI / 8, 0.8, 1.1);
+    light.castShadow = false;
+    this.fpLightTarget = new THREE.Object3D();
+    this.scene.add(light, this.fpLightTarget);
+    light.target = this.fpLightTarget;
+    this.fpLight = light;
+  }
+
+  private disableFpLight(): void {
+    if (this.fpLight) this.fpLight.visible = false;
+  }
+
+  private updateCopierCamera(screen: CopierScreen, dt: number): void {
+    const target = screen.center.clone();
+    const width = Math.max(1, copierWidthInPixels(this.container.clientWidth));
+    const halfFov = THREE.MathUtils.degToRad(this.camera.fov * 0.5);
+    // Match the copier display to the HTML surface that overlays it.
+    const cameraDistance = COPIER_SCREEN_WIDTH * this.container.clientHeight / (2 * Math.tan(halfFov) * width);
+    const position = screen.center.clone().addScaledVector(screen.normal, cameraDistance);
+
+    this.easeCamera(target, position, dt, 13);
+    const ready = this.camera.position.distanceToSquared(position) < 0.000025 &&
+      this.cameraTargetState.target.distanceToSquared(target) < 0.000025;
+    if (ready) {
+      this.cameraTargetState.position.copy(position);
+      this.cameraTargetState.target.copy(target);
+      this.camera.position.copy(position);
+      this.camera.lookAt(target);
+    }
+    if (useGame.getState().copierViewReady !== ready) useGame.setState({ copierViewReady: ready });
   }
 
   private updateComputerCamera(screen: ComputerScreen, focusScreen: boolean, dt: number): void {
@@ -1697,7 +2094,7 @@ export class OfficeScene {
     this.offs.push(
       bus.on("correction", (payload: CorrectionPayload) => {
         if (!this.local || this.localSeatId || this.localDrinking || this.floor !== payload.floor) return;
-        if (distance(this.localX, this.localZ, payload.x, payload.y) > (this.localRiding ? 0.025 : 0.7)) {
+        if (distance(this.localX, this.localZ, payload.x, payload.y) > (this.localMountKind ? 0.025 : 0.7)) {
           this.localX = payload.x;
           this.localZ = payload.y;
           this.local.setPosition(payload.x, payload.y);
@@ -1770,6 +2167,11 @@ export class OfficeScene {
       useGame.getState().setPaperPlaneMode(false);
       return;
     }
+    if (key === "escape" && this.firstPersonActive()) {
+      event.preventDefault();
+      useGame.getState().setFirstPerson(false);
+      return;
+    }
     const target = event.target as HTMLElement | null;
     if (target && (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -1778,6 +2180,17 @@ export class OfficeScene {
       event.preventDefault();
       this.togglePaperPlanes();
       return;
+    }
+    if (key === "v" && !event.repeat) {
+      const state = useGame.getState();
+      const canUseView = state.screen === "game" && !state.worldPanel && !state.elevatorOpen &&
+        !state.emoteWheel && !state.rosterOpen && !state.scoreboard &&
+        !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement);
+      if (this.floor === BASEMENT_FLOOR && canUseView) {
+        event.preventDefault();
+        state.setFirstPerson(!state.firstPerson);
+        return;
+      }
     }
     if (key === "f" && !event.repeat) {
       const state = useGame.getState();
@@ -1836,11 +2249,13 @@ export class OfficeScene {
 
   private onKeyUp = (event: KeyboardEvent): void => {
     const key = event.key.toLowerCase();
+    if (key === "e") this.cancelHold();
     this.keys.delete(key);
     this.stationActivity?.key(key, false);
   };
 
   private onBlur = (): void => {
+    this.cancelHold();
     for (const key of this.keys) this.stationActivity?.key(key, false);
     if (this.dragging) this.stationActivity?.pointer("cancel", this.camera, 0, 0);
     this.keys.clear();
@@ -1895,6 +2310,13 @@ export class OfficeScene {
         const point = this.pointerNdc(event);
         this.stationActivity.pointer("move", this.camera, point.x, point.y);
       } else if (this.dragTravel > 5) this.stationActivity.aim(-dx * 0.004, -dy * 0.004);
+      return;
+    }
+    if (this.firstPersonActive()) {
+      this.cameraYaw -= dx * 0.0045;
+      if (this.cameraYaw > Math.PI) this.cameraYaw -= Math.PI * 2;
+      if (this.cameraYaw < -Math.PI) this.cameraYaw += Math.PI * 2;
+      this.fpPitch = THREE.MathUtils.clamp(this.fpPitch - dy * 0.0035, -1.15, 1.15);
       return;
     }
     this.cameraYaw = THREE.MathUtils.clamp(
@@ -1954,6 +2376,10 @@ export class OfficeScene {
 
   private onCanvasClick = (event: MouseEvent): void => {
     if (net.latest?.hostedLobby || event.button !== 0 || this.dragTravel > 5) return;
+    if (this.firstPersonActive()) {
+      this.tryInteract();
+      return;
+    }
     if (useGame.getState().paperPlaneMode) {
       const targetId = this.paperPlaneTarget(event);
       if (targetId) this.throwPaperPlaneAt(targetId);
@@ -1985,7 +2411,7 @@ export class OfficeScene {
   };
 
   private onWheel = (event: WheelEvent): void => {
-    if (useGame.getState().screen !== "game" || this.localComputerScreen) return;
+    if (useGame.getState().screen !== "game" || this.localComputerScreen || this.firstPersonActive()) return;
     event.preventDefault();
     if (this.cardTable || this.basketball || this.golf || this.stationActivity) return;
     this.cameraDistance = THREE.MathUtils.clamp(

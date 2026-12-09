@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { EVENT_GAMES, EVENT_GAME_IDS, EVENT_SCORED_ROUNDS, EVENT_TOTAL_COIN_BUDGET, LOCAL_SCORED_GAMES,
   eventGameCoinBudget, eventRoundCoinRange, formatEventScore, type EventScoring, type EventStanding, type LocalScoredGame } from "@shared/eventStandings";
 import { rcPlace } from "@shared/rcRace";
+import { PERSONAL_MOUNTS } from "@shared/personalMounts";
 import { selectSelf, useGame } from "../store";
 import { CloseIcon, CoinIcon } from "./icons";
 import "./eventLeaderboard.css";
@@ -56,6 +57,7 @@ export function EventScoringTable({ scoring, onScoreNext, busy }: {
   return <details className="event-scoring">
     <summary>Scoring and round limits</summary>
     <p>Each player can earn up to {EVENT_TOTAL_COIN_BUDGET} prize coins across the event. The placement ranges include the performance bonus for one scored round.</p>
+    <p>Scored Dance-offs also award the winner a personal unicorn. Scored Scavenger Hunts award a personal reindeer to first place.</p>
     <div className="event-board-scroll" tabIndex={0} role="region" aria-label="Multiplayer payout table">
       <table className="event-board event-scoring-table">
         <thead><tr><th scope="col">Game</th><th scope="col">Rounds scored</th><th scope="col">Game cap</th><th scope="col">1st</th>
@@ -98,6 +100,15 @@ export function EventLeaderboard({ standings, self }: { standings: EventStanding
                     onClick={() => setExpanded(expanded === player.id ? null : player.id)}>
                     {player.name}{player.id === self && <small> You</small>}
                   </button>
+                  {player.trophies?.length ? (
+                    <span className="event-trophies" aria-label={`Mounts owned: ${player.trophies.join(", ")}`}>
+                      {player.trophies.map((kind) => (
+                        <span key={kind} title={`Owns a ${kind}`} aria-label={`Owns a ${kind}`}>
+                          {PERSONAL_MOUNTS[kind].icon}
+                        </span>
+                      ))}
+                    </span>
+                  ) : null}
                 </th>
                 <td>{player.scoredRounds ?? 0}</td>
                 <td>{(player.prizeCoins ?? 0).toLocaleString()}</td>
