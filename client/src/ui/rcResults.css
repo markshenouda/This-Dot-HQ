@@ -7,6 +7,7 @@
   padding: 20px clamp(14px, 4vw, 28px) 24px;
 }
 .card-event-result h3 { margin: 0 0 9px; font-size: 0.9rem; }
+.card-event-result .rc-result-table-wrap { max-height: min(46vh, 430px); overflow-y: auto; }
 
 .rc-results-summary {
   display: flex;

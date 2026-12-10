@@ -86,7 +86,7 @@ export function App() {
           </Suspense>
         </SceneBoundary>
       )}
-      {hostedLobby ? <HostedGameWaiting title={EVENT_GAMES[hostedLobby.game]} /> :
+      {hostedLobby ? <HostedGameWaiting title={hostedLobby.title ?? EVENT_GAMES[hostedLobby.game]} /> :
         screen === "lobby" ? <Lobby restoringSession={restoringSession} /> : bootPhase === "ready" ? <Hud /> : (
         <div className="lobby is-office-entry"><SystemLogin onPower={powerOn} requireActivation={false} /></div>
       )}

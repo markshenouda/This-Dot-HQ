@@ -265,10 +265,44 @@ export function CardEventResultsDialog() {
   const selfId = useGame((state) => state.selfId);
   if (!open) return null;
   const tables = results?.tables ?? [];
+  const longTable = results?.format === "long-table";
+  const title = results?.title ?? CARD_EVENT_TITLE;
   const hasWinners = tables.some(({ standings }) => standings.some(({ place }) => place === 1));
-  return <MatchResultsDialog title="Dot Bluff results" game={CARD_EVENT_TITLE} status={results ? cardEventLabels[results.reason] : undefined} scored={results?.scored}
-    headline={hasWinners ? "Table winners" : "No ranked finishers"}>
-    {tables.map(({ number, finished, standings }) => {
+  const longWinners = longTable ? (tables[0]?.standings ?? []).filter((row) => row.place === 1).map(({ name }) => name) : [];
+  const longWinnerLabel = longWinners.length > 4
+    ? `${longWinners.slice(0, 3).join(", ")} + ${longWinners.length - 3} more`
+    : longWinners.join(" & ");
+  const status = results
+    ? results.reason === "not-enough-players" && longTable
+      ? "The Long Table needs three online players"
+      : cardEventLabels[results.reason]
+    : undefined;
+  return <MatchResultsDialog title={longTable ? "The Long Table results" : "Dot Bluff results"} game={title} status={status} scored={results?.scored}
+    headline={hasWinners
+      ? longTable
+        ? `${longWinnerLabel} ${longWinners.length === 1 ? "wins" : "win"} The Long Table`
+        : "Table winners"
+      : "No ranked finishers"}>
+    {longTable ? tables.map(({ finished, standings }) => {
+      const winners = standings.filter((row) => row.place === 1).map(({ name }) => name);
+      const winnerLabel = winners.length > 4
+        ? `${winners.slice(0, 3).join(", ")} + ${winners.length - 3} more`
+        : winners.join(" & ");
+      return <section key="long-table" className="card-event-result" aria-label="The Long Table results">
+        <h3>Final standings{winners.length ? ` · ${winnerLabel}` : finished ? " · No ranked finishers" : " · Time limit"}</h3>
+        <div className="rc-result-table-wrap">
+          <table className="rc-result-table" aria-label="The Long Table standings">
+            <thead><tr><th scope="col">Place</th><th scope="col">Player</th><th scope="col">Points</th><th scope="col">Coins</th></tr></thead>
+            <tbody>{standings.map(({ id, name, score, place, coins, left }) =>
+              <tr key={id} className={place === 1 ? "is-winner" : undefined}>
+                <td>{place ? rcPlace(place) : "—"}</td>
+                <th scope="row">{name}{id === selfId && <small>You</small>}{left && <small>Left event</small>}</th>
+                <td>{score}</td><td>{coins ? `+${coins}` : "0"}</td>
+              </tr>)}</tbody>
+          </table>
+        </div>
+      </section>;
+    }) : tables.map(({ number, finished, standings }) => {
       const winners = standings.filter((row) => row.place === 1).map(({ name }) => name);
       return <section key={number} className="card-event-result" aria-label={`Table ${number} results`}>
         <h3>Table {number}{winners.length ? ` · ${winners.join(" & ")}` : finished ? " · No ranked finishers" : " · Ended early"}</h3>
@@ -286,9 +320,9 @@ export function CardEventResultsDialog() {
       </section>;
     })}
     <details className="rc-reward-rules">
-      <summary>How Dot Bluff coins work</summary>
+      <summary>How {longTable ? "The Long Table" : "Dot Bluff"} coins work</summary>
       <PayoutRanges game="dot-bluff" />
-      <p>Up to {EVENT_SCORED_ROUNDS["dot-bluff"]} matches count. The winner of each table earns the full first-place award. Other bonuses depend on points relative to the table winner.</p>
+      <p>Up to {EVENT_SCORED_ROUNDS["dot-bluff"]} {longTable ? "Long Table rounds" : "matches"} count. The winner earns the full first-place award. Other bonuses depend on points relative to the winner.</p>
     </details>
   </MatchResultsDialog>;
 }

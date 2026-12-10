@@ -9,7 +9,7 @@ import { GROUP_SWAG_PANEL } from "@shared/swagSprint";
 import { canAlignMonitor, CRT_HEIGHT, CRT_WIDTH, monitorLayoutWidth, subscribeMonitorViewport } from "../game/computerView";
 import { canAlignCopier, COPIER_SCREEN_HEIGHT, COPIER_SCREEN_WIDTH, copierLayoutWidth, subscribeCopierViewport } from "../game/copierView";
 import { net } from "../game/net";
-import { CARD_EVENT_PANEL } from "@shared/cardGames";
+import { CARD_EVENT_PANEL, CARD_LONG_TABLE_PANEL } from "@shared/cardGames";
 import { GROUP_GOLF_PANEL } from "@shared/deskGolf";
 import { useGame } from "../store";
 import { ComputerDesktop } from "./ComputerDesktop";
@@ -50,7 +50,7 @@ function GameMenu({ onLeave }: { onLeave: () => void }) {
       action: () => setScoreboard("hunt"),
     }] : []),
     ...(cardEventResults ? [{
-      name: "Dot Bluff results", detail: "See the latest This.Cards table standings.", Icon: CoinIcon,
+      name: "This.Cards results", detail: "See the latest table or Long Table standings.", Icon: CoinIcon,
       action: () => setScoreboard("card-event"),
     }] : []),
     ...(golfResults ? [{
@@ -105,7 +105,8 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
     if (panel && dialog.current && !dialog.current.open) dialog.current.showModal();
   }, [panel]);
 
-  if (!panel || panel === "basketball" || panel === SHOOTOUT_ID || panel === GROUP_RC_PANEL || panel === GROUP_SWAG_PANEL || panel === "card-table" || panel === CARD_EVENT_PANEL ||
+  if (!panel || panel === "basketball" || panel === SHOOTOUT_ID || panel === GROUP_RC_PANEL || panel === GROUP_SWAG_PANEL || panel === "card-table" ||
+    panel === CARD_EVENT_PANEL || panel === CARD_LONG_TABLE_PANEL ||
     panel === GROUP_GOLF_PANEL || panel === PHOTO_BOOTH.id || isSoloGame(panel)) return null;
   const whiteboard = panel === "whiteboard";
   const computer = panel === "computer";

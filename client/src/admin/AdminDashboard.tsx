@@ -6,7 +6,7 @@ import { RC_ROUND_MS } from "@shared/rcRace";
 import { BASKETBALL, SHOOTOUT_ID, SHOOTOUT_ROUND_MS } from "@shared/basketball";
 import { SWAG_ROUND_MS, SWAG_SPRINT, formatSwagAccuracy } from "@shared/swagSprint";
 import { HUNT_CLUES, HUNT_ID, HUNT_ROUND_MS, HUNT_TITLE } from "@shared/scavengerHunt";
-import { CARD_EVENT_DURATION_MS, CARD_EVENT_TITLE } from "@shared/cardGames";
+import { CARD_EVENT_DURATION_MS, LONG_TABLE_DURATION_MS } from "@shared/cardGames";
 import { GOLF_ID, GOLF_ROUND_MS, GOLF_TITLE } from "@shared/deskGolf";
 import { DESK_GOLF } from "@shared/soloGames";
 import { formatDrillClock, serverDrillObjective, serverDrillSteps } from "@shared/serverDrill";
@@ -252,6 +252,10 @@ export default function AdminDashboard() {
   const topHunters = stats.huntResults?.standings.filter((row) => row.place === 1) ?? [];
   const cardEvent = stats.cardEvent;
   const cardWinners = stats.cardEventResults?.tables.flatMap(({ standings }) => standings.filter((row) => row.place === 1));
+  const cardWinnerNames = cardWinners?.map(({ name }) => name) ?? [];
+  const cardWinnerLabel = cardWinnerNames.length > 4
+    ? `${cardWinnerNames.slice(0, 3).join(", ")} + ${cardWinnerNames.length - 3} more`
+    : cardWinnerNames.join(", ");
   const golf = stats.groupGolf;
   const golfWinners = stats.golfResults?.standings.filter(({ place }) => place === 1) ?? [];
   const lobby = stats.hostedLobby;
@@ -270,12 +274,27 @@ export default function AdminDashboard() {
     return (
       <div className="admin-race-controls">
         <span className="admin-player-status" role="status">
-          Waiting for host · {stats.online} online{!enoughPlayers && ` · ${minimum} required`} · {lobby.scored ? "Scored" : "Practice"}
+          {lobby.title ?? EVENT_GAMES[game]} · {stats.online} online{!enoughPlayers && ` · ${minimum} required`} · {lobby.scored ? "Scored" : "Practice"}
         </span>
         <button type="button" disabled={busy || !enoughPlayers}
           onClick={() => void runAction({ action: "start-game", lobbyId: lobby.id })}>Start game</button>
         <button type="button" className="admin-secondary" disabled={busy}
           onClick={() => void runAction({ action: "cancel-game", lobbyId: lobby.id })}>Cancel waiting room</button>
+      </div>
+    );
+  };
+  const cardEventSetup = () => {
+    if (lobby?.game === "dot-bluff") return gameSetup("dot-bluff");
+    return (
+      <div className="admin-race-controls">
+        <button type="button" disabled={!canPrepareGame}
+          onClick={() => void runAction({ action: "prepare-game", game: "dot-bluff", scored: !practice, format: "tables" })}>
+          Prepare Dot Bluff
+        </button>
+        <button type="button" disabled={!canPrepareGame}
+          onClick={() => void runAction({ action: "prepare-game", game: "dot-bluff", scored: !practice, format: "long-table" })}>
+          Prepare The Long Table
+        </button>
       </div>
     );
   };
@@ -499,20 +518,24 @@ export default function AdminDashboard() {
           </div>
           <div className="admin-panel-head admin-group-game">
             <div>
-              <h2>{CARD_EVENT_TITLE}</h2>
-              <p>Seats everyone online at tables of 3–8. One speaking turn each in up to {CARD_EVENT_DURATION_MS / 60_000} minutes.</p>
-              {cardWinners?.length ? <p>Last table winners · {cardWinners.map(({ name }) => name).join(", ")}</p> : null}
+              <h2>This.Cards</h2>
+              <p>Dot Bluff seats everyone at tables of 3–8 for {CARD_EVENT_DURATION_MS / 60_000} minutes. The Long Table seats everyone in one room for {LONG_TABLE_DURATION_MS / 60_000} minutes, one speaking turn each.</p>
+              {cardWinnerNames.length ? <p>Last winners · {cardWinnerLabel}</p> : null}
             </div>
             {cardEvent ? (
               <div className="admin-race-controls">
                 <span className="admin-player-status" role="status">
                   {cardEvent.phase === "countdown" ? "Starting" :
-                    `${cardEvent.seats.length} seated · ${cardEvent.finishedTables}/${cardEvent.tableCount} tables finished`}
+                    cardEvent.format === "long-table"
+                      ? `${cardEvent.seats.length} seated · Turn ${cardEvent.turn} of ${cardEvent.turns}`
+                      : `${cardEvent.seats.length} seated · ${cardEvent.finishedTables}/${cardEvent.tableCount} tables finished`}
                 </span>
                 <button type="button" className="admin-secondary" disabled={busy}
-                  onClick={() => void runAction({ action: "end-card-event", eventId: cardEvent.id })}>End Dot Bluff</button>
+                  onClick={() => void runAction({ action: "end-card-event", eventId: cardEvent.id })}>
+                  End {cardEvent.format === "long-table" ? "The Long Table" : "Dot Bluff"}
+                </button>
               </div>
-            ) : gameSetup("dot-bluff")}
+            ) : cardEventSetup()}
           </div>
           <div className="admin-panel-head admin-group-game">
             <div>

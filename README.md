@@ -158,6 +158,14 @@ The true card and votes are revealed together. Each player gets two speaking
 turns; highest score wins, including ties. A missed claim defaults to the
 truth, and a missed vote abstains.
 
+**This.Cards · The Long Table** is the 20-player remote event format. Start it
+from the admin dashboard with **Prepare The Long Table**. Everyone online is
+seated in one shared room and speaks once; the other players vote Believe or
+Bluff on each claim. The 2D event table shows the private card only to the
+speaker, the public claim, the live standings and the coin race. It runs for
+up to 15 minutes and uses the Dot Bluff coin placements. The Long Table is an
+event surface, not the 8-chair 3D office table; use it alongside a video call.
+
 The host starts the game or a rematch. Anyone seated can watch. **Stand up**
 or **Escape** returns to the office and leaves the game. One player can join
 one card game at a time. Seats survive short connection interruptions, host

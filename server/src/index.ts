@@ -605,9 +605,13 @@ export class EventServer implements DurableObject {
       }
       case "prepare-game": {
         if (!isHostedGame(body.game)) return json({ error: "Choose a hosted group game." }, 400);
-        const lobby = this.engine.prepareHostedGame(body.game, body.scored !== false);
+        if (body.format !== undefined && body.format !== "tables" && body.format !== "long-table")
+          return json({ error: "Choose a card event format." }, 400);
+        if (body.format !== undefined && body.game !== "dot-bluff")
+          return json({ error: "Card event formats only apply to This.Cards." }, 400);
+        const lobby = this.engine.prepareHostedGame(body.game, body.scored !== false, body.format);
         if (!lobby) return json({ error: "A group game is already waiting or running." }, 409);
-        message = `The waiting room for ${EVENT_GAMES[lobby.game]} is open.`;
+        message = `The waiting room for ${lobby.title ?? EVENT_GAMES[lobby.game]} is open.`;
         break;
       }
       case "start-game": {
@@ -616,9 +620,9 @@ export class EventServer implements DurableObject {
           return json({ error: "That waiting room has already closed." }, 409);
         if (!this.engine.startHostedGame(lobby.id)) {
           const minimum = HOSTED_GAME_MIN_PLAYERS[lobby.game];
-          return json({ error: `${EVENT_GAMES[lobby.game]} needs at least ${minimum} online ${minimum === 1 ? "player" : "players"}.` }, 409);
+          return json({ error: `${lobby.title ?? EVENT_GAMES[lobby.game]} needs at least ${minimum} online ${minimum === 1 ? "player" : "players"}.` }, 409);
         }
-        message = `${EVENT_GAMES[lobby.game]} is starting as a ${lobby.scored ? "scored" : "practice"} round.`;
+        message = `${lobby.title ?? EVENT_GAMES[lobby.game]} is starting as a ${lobby.scored ? "scored" : "practice"} round.`;
         break;
       }
       case "cancel-game":

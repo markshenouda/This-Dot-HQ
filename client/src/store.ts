@@ -15,7 +15,7 @@ import type { GolfRound } from "./game/three/GolfGame";
 import type { StationRound } from "./game/three/activities/StationActivity";
 import { net } from "./game/net";
 import type { StartupProgress } from "./game/startupAssets";
-import { CARD_EVENT_PANEL, type CardGamesView } from "@shared/cardGames";
+import { CARD_EVENT_PANEL, CARD_LONG_TABLE_PANEL, type CardGamesView } from "@shared/cardGames";
 import { PHOTO_BOOTH } from "@shared/photoBooth";
 import { GROUP_RC_PANEL } from "@shared/rcRace";
 import { GROUP_SWAG_PANEL } from "@shared/swagSprint";
@@ -50,6 +50,7 @@ type WorldPanel =
   | "server-console"
   | "card-table"
   | typeof CARD_EVENT_PANEL
+  | typeof CARD_LONG_TABLE_PANEL
   | typeof GROUP_RC_PANEL
   | typeof GROUP_SWAG_PANEL
   | typeof GROUP_GOLF_PANEL
@@ -303,7 +304,7 @@ export const useGame = create<GameState>((set, get) => ({
       if (panel === null && golf) net.groupGolf({ action: "leave", golfId: golf.id });
       return;
     }
-    if (get().worldPanel === CARD_EVENT_PANEL) {
+    if (get().worldPanel === CARD_EVENT_PANEL || get().worldPanel === CARD_LONG_TABLE_PANEL) {
       if (panel === null) net.cards({ game: "dot-bluff", action: "leave" });
       return;
     }
@@ -380,7 +381,8 @@ function resetSnapshotBuffer() {
 
 function hostedPanel(view: OfficeView | null) {
   if (view?.groupGolf?.players.some((player) => player.id === net.selfId)) return GROUP_GOLF_PANEL;
-  if (view?.cardEvent?.seats.some((seat) => seat.id === net.selfId)) return CARD_EVENT_PANEL;
+  if (view?.cardEvent?.seats.some((seat) => seat.id === net.selfId))
+    return view.cardEvent.format === "long-table" ? CARD_LONG_TABLE_PANEL : CARD_EVENT_PANEL;
   if (view?.swagSprint?.players.some((player) => player.id === net.selfId)) return GROUP_SWAG_PANEL;
   if (view?.shootout?.players.some((player) => player.id === net.selfId)) return SHOOTOUT_ID;
   return view?.rcRace?.racers.some((car) => car.id === net.selfId && !car.retired) ? GROUP_RC_PANEL : null;
@@ -421,7 +423,8 @@ function applySnapshot() {
   const closePanel =
     (panel === "computer" && (!self?.connected || !self.seatId)) ||
     (gameFloor !== null && (!self?.connected || self.floor !== gameFloor));
-  const wasHosted = panel === GROUP_RC_PANEL || panel === SHOOTOUT_ID || panel === GROUP_SWAG_PANEL || panel === CARD_EVENT_PANEL || panel === GROUP_GOLF_PANEL;
+  const wasHosted = panel === GROUP_RC_PANEL || panel === SHOOTOUT_ID || panel === GROUP_SWAG_PANEL ||
+    panel === CARD_EVENT_PANEL || panel === CARD_LONG_TABLE_PANEL || panel === GROUP_GOLF_PANEL;
   const resetControls = moved || huntStarted || cardEventStarted || hosted !== (wasHosted ? panel : null);
   if (resetControls) net.activity(huntStarted ? HUNT_ID : hosted);
   useGame.setState({

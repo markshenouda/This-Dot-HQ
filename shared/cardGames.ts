@@ -13,23 +13,41 @@ export const CLASH_RULES = {
 } as const;
 export const BLUFF_RULES = { turnsEach: 2, claimMs: 25_000, voteMs: 20_000, revealMs: 6_000 } as const;
 export const CARD_EVENT_PANEL = "card-event";
+export const CARD_LONG_TABLE_PANEL = "card-long-table";
 export const CARD_EVENT_TITLE = "This.Cards · Dot Bluff";
 export const CARD_EVENT_COUNTDOWN_MS = 6_000;
 export const CARD_EVENT_DURATION_MS = 4 * 60_000;
 export const EVENT_BLUFF_RULES = { turnsEach: 1, claimMs: 12_000, voteMs: 10_000, revealMs: 5_000 } as const;
 
+/** A single 20-player room, one speaking turn each, sized for a 15-minute remote slot. */
+export const LONG_TABLE_TITLE = "This.Cards · The Long Table";
+export const LONG_TABLE_COUNTDOWN_MS = 15_000;
+export const LONG_TABLE_DURATION_MS = 15 * 60_000;
+export const LONG_TABLE_RULES = { turnsEach: 1, claimMs: 18_000, voteMs: 10_000, revealMs: 5_000 } as const;
+
+export type CardEventFormat = "tables" | "long-table";
+export function cardEventTitle(format: CardEventFormat | undefined): string {
+  return format === "long-table" ? LONG_TABLE_TITLE : CARD_EVENT_TITLE;
+}
+
 export interface CardEventView {
   id: string;
+  format: CardEventFormat;
   phase: "countdown" | "playing";
   startsAt: number;
   endsAt: number;
   seats: { id: string; table: number; index: number }[];
   tableCount: number;
   finishedTables: number;
+  /** Current speaking turn in the single-room Long Table format. */
+  turn: number;
+  turns: number;
 }
 
 export interface CardEventResults {
   id: string;
+  format: CardEventFormat;
+  title: string;
   scored?: boolean;
   reason: "complete" | "time-limit" | "host-ended" | "not-enough-players";
   tables: {
@@ -96,7 +114,12 @@ export interface BluffView {
   reveal: BluffReveal | null;
   winners: string[];
 }
-export interface CardGamesView { serverTime: number; mode: "office" | "solo" | "event"; clash: ClashView; bluff: BluffView; }
+export interface CardGamesView {
+  serverTime: number;
+  mode: "office" | "solo" | "event" | "long-table";
+  clash: ClashView;
+  bluff: BluffView;
+}
 
 export type CardGameAction =
   | { game: CardGameId; action: "join" | "leave" | "start" | "rematch" | "solo" | "office" }

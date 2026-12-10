@@ -60,7 +60,8 @@ import { createIncidentState } from "../../shared/incident";
 import { Maintenance } from "./Maintenance";
 import { ServerDrill } from "./ServerDrill";
 import { CardGames } from "./CardGames";
-import { CARD_EVENT_TITLE } from "../../shared/cardGames";
+import { CARD_EVENT_TITLE, LONG_TABLE_TITLE, cardEventTitle, type CardEventFormat } from "../../shared/cardGames";
+import { EVENT_GAMES } from "../../shared/eventStandings";
 import { CREATURE_IDS, CREATURES, createCreature, ridingCreature, type CreatureId } from "../../shared/creatures";
 import {
   CAMEL_CROSSING,
@@ -236,7 +237,7 @@ export class EventEngine {
     if (this.shootout.has(id)) return "Basketball Shootout";
     if (this.swagSprint.has(id)) return "Swag Box Sprint";
     if (this.golf.has(id)) return GOLF_TITLE;
-    if (this.cards.inEvent(id)) return CARD_EVENT_TITLE;
+    if (this.cards.inEvent(id)) return this.cards.inLongTable(id) ? LONG_TABLE_TITLE : CARD_EVENT_TITLE;
     return this.hunt.has(id) ? HUNT_TITLE : null;
   }
 
@@ -248,9 +249,16 @@ export class EventEngine {
     return this.waitingGame;
   }
 
-  prepareHostedGame(game: HostedGameId, scored: boolean): HostedGameLobby | null {
+  prepareHostedGame(game: HostedGameId, scored: boolean, format?: CardEventFormat): HostedGameLobby | null {
     if (this.waitingGame || this.hostedGameRunning) return null;
-    this.waitingGame = { id: crypto.randomUUID(), game, scored: scored && this.eventStandings.canScore(game) };
+    const resolvedFormat = game === "dot-bluff" ? format ?? "tables" : undefined;
+    this.waitingGame = {
+      id: crypto.randomUUID(),
+      game,
+      scored: scored && this.eventStandings.canScore(game),
+      ...(resolvedFormat ? { format: resolvedFormat } : {}),
+      title: game === "dot-bluff" ? cardEventTitle(resolvedFormat) : EVENT_GAMES[game],
+    };
     for (const player of this.state.players.values()) player.moving = false;
     return this.waitingGame;
   }
@@ -265,7 +273,7 @@ export class EventEngine {
       [SHOOTOUT_ID]: () => this.shootout.start(players, scored),
       "swag-sprint": () => this.swagSprint.start(players, scored),
       [HUNT_ID]: () => this.hunt.start(players, scored),
-      "dot-bluff": () => this.cards.startEvent(scored),
+      "dot-bluff": () => this.cards.startEvent(scored, lobby.format ?? "tables"),
       [GOLF_ID]: () => this.golf.start(players, scored),
     } satisfies Record<HostedGameId, () => boolean>;
     if (!start[game]()) return false;

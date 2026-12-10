@@ -6,7 +6,7 @@ import { PHOTO_BOOTH } from "@shared/photoBooth";
 import { GROUP_RC_PANEL } from "@shared/rcRace";
 import { SHOOTOUT_ID } from "@shared/basketball";
 import { GROUP_SWAG_PANEL } from "@shared/swagSprint";
-import { CARD_EVENT_PANEL } from "@shared/cardGames";
+import { CARD_EVENT_PANEL, CARD_LONG_TABLE_PANEL } from "@shared/cardGames";
 import { GOLF_ID, GROUP_GOLF_PANEL } from "@shared/deskGolf";
 import { useGame } from "../store";
 import { BasketballHud } from "./BasketballHud";
@@ -36,6 +36,7 @@ const SoloGameHud = lazy(() =>
   })),
 );
 const CardTable = lazy(() => import("./cards/CardTable").then((module) => ({ default: module.CardTable })));
+const LongTable = lazy(() => import("./cards/LongTable").then((module) => ({ default: module.LongTable })));
 const PhotoBoothPanel = lazy(() => import("./PhotoBoothPanel").then((module) => ({ default: module.PhotoBoothPanel })));
 
 export function Hud() {
@@ -131,6 +132,14 @@ export function Hud() {
     <>
       <Suspense fallback={null}>
         <CardTable />
+      </Suspense>
+      <PaperPlaneHitFeedback />
+    </>
+  );
+  if (worldPanel === CARD_LONG_TABLE_PANEL) return (
+    <>
+      <Suspense fallback={null}>
+        <LongTable />
       </Suspense>
       <PaperPlaneHitFeedback />
     </>

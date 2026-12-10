@@ -323,6 +323,27 @@ export class CardTable3D {
     const { context, texture } = this.canvas(w, d); this.paintInk(context, ink);
     this.inkMesh(group, w, d, texture, 0.002); return group;
   }
+  /** Multi-line table paper used by the Clash reveal log. */
+  private paperText(text: string, x: number, z: number, w: number, d: number, size = 25, dark = false): THREE.Group {
+    const group = new THREE.Group(); group.position.set(x, 0.024, z); this.content.add(group);
+    const { canvas, context, texture } = this.canvas(w, d);
+    const { width, height } = canvas;
+    context.clearRect(0, 0, width, height);
+    context.fillStyle = dark ? C.ink : C.cream;
+    context.fillRect(0, 0, width, height);
+    context.strokeStyle = "#487060"; context.lineWidth = 3;
+    context.strokeRect(3, 3, width - 6, height - 6);
+    const lines = text.split("\n");
+    const lineHeight = Math.min(height / Math.max(1, lines.length + 1), size * 1.55);
+    const fontSize = Math.max(10, Math.min(size, lineHeight * 0.7));
+    context.font = `500 ${fontSize}px system-ui, sans-serif`;
+    context.textAlign = "center"; context.textBaseline = "middle";
+    context.fillStyle = dark ? C.cream : C.ink;
+    lines.forEach((line, index) => {
+      context.fillText(line, width / 2, height / 2 + (index - (lines.length - 1) / 2) * lineHeight, width - 24);
+    });
+    this.inkMesh(group, w, d, texture, 0.002); return group;
+  }
   private button(id: string, ink: Ink, x: number, z: number, w: number, d: number, run: () => void, disabled = false, selected = false): THREE.Group {
     const group = new THREE.Group(); group.position.set(x, 0.025, z); this.content.add(group);
     const body = this.box(group, w, 0.032, d, selected ? C.gold : "#544c36");
