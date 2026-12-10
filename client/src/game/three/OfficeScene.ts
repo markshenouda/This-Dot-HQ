@@ -10,6 +10,7 @@ import {
   nearestStation,
   slideMove,
   isCardTableSeat,
+  type SeatDef,
 } from "@shared/world";
 import { CARD_EVENT_PANEL } from "@shared/cardGames";
 import { BASKETBALL, SHOOTOUT_ID } from "@shared/basketball";
@@ -38,6 +39,7 @@ import {
   GROUND_FLOOR,
   PLAYER_RADIUS,
   PLAYER_SPEED,
+  moveSendIntervalMs,
   type Direction,
   type FloorId,
 } from "@shared/constants";
@@ -47,6 +49,7 @@ import type {
   EmoteEventPayload,
   FxPayload,
   OfficeView,
+  PlayerView,
 } from "@shared/protocol";
 import { useGame, type Prompt } from "../../store";
 import { bus } from "../bus";
@@ -249,7 +252,6 @@ export class OfficeScene {
   private huntMarker: ScavengerMarker | null = null;
   private readonly remotes = new Map<string, RemoteEntry>();
   private syncedPlayers: OfficeView | null = null;
-  private playersUseServerClock = false;
   private readonly offs: Array<() => void> = [];
 
   private localX = 0;
@@ -257,6 +259,14 @@ export class OfficeScene {
   private localDir: Direction = "up";
   private localMoving = false;
   private localSeatId = "";
+  /** A locally predicted sit/stand that has not been confirmed by the server. */
+  private seatPrediction: {
+    id: string;
+    seated: boolean;
+    until: number;
+  } | null = null;
+  /** Where the server put us before sitting, reused for a predicted stand. */
+  private seatApproach: { id: string; x: number; z: number } | null = null;
   private localComputerScreen: ComputerScreen | undefined;
   private localDrinking = false;
   private localEating = false;
@@ -279,6 +289,7 @@ export class OfficeScene {
   private keys = new Set<string>();
 
   private lastSendAt = 0;
+  private moveSendEveryMs = moveSendIntervalMs(1);
   private lastSentX = 0;
   private lastSentZ = 0;
   private lastSentDir: Direction = "up";
@@ -439,6 +450,7 @@ export class OfficeScene {
 
     this.syncPlayers();
     if (!this.running) return;
+    this.syncDiscoClocks(net.serverNow());
     this.discoAudio.update();
     const view = net.latest, state = useGame.getState();
     const drill = view?.serverDrill;
@@ -569,11 +581,17 @@ export class OfficeScene {
       this.showFloor(GROUND_FLOOR);
       return;
     }
-    if (this.syncedPlayers === view && !this.playersUseServerClock) return;
+    if (this.syncedPlayers === view && !this.seatPrediction) return;
     this.syncedPlayers = view;
+
+    let online = 0;
+    for (const player of view.players) if (player.connected) online++;
+    // One Durable Object handles every walk packet; ease off as the office fills.
+    this.moveSendEveryMs = moveSendIntervalMs(online);
 
     const selfId = state.selfId ?? net.selfId;
     const self = view.players.find((player) => player.id === selfId);
+    this.reconcileSeatPrediction(self);
     const serverTime = net.serverNow();
     const dance = view.danceOff;
     const isDancing = dance?.phase === "dancing" && serverTime < dance.endsAt;
@@ -581,9 +599,10 @@ export class OfficeScene {
       ? dance.participants.filter((participant) => !participant.forfeited).map((participant) => participant.id)
       : []);
     const crownId = dance?.crown && dance.crown.expiresAt > serverTime ? dance.crown.playerId : null;
-    this.playersUseServerClock = isDancing || crownId !== null;
     const floorChanged = self && self.floor !== this.floor;
     if (floorChanged) {
+      this.seatPrediction = null;
+      this.seatApproach = null;
       try {
         this.showFloor(self.floor);
       } catch (error) {
@@ -666,6 +685,8 @@ export class OfficeScene {
         this.local = null;
         this.selectComputerScreen(undefined);
       }
+      this.seatPrediction = null;
+      this.seatApproach = null;
       return;
     }
 
@@ -675,6 +696,8 @@ export class OfficeScene {
     if (relocated) {
       this.keys.clear();
       this.dragging = false;
+      this.seatPrediction = null;
+      this.seatApproach = null;
     }
     if (floorChanged && state.paperPlaneMode) state.setPaperPlaneMode(false);
     if (!this.local) {
@@ -696,17 +719,23 @@ export class OfficeScene {
     const localPersonalKey = this.localPersonalMount
       ? personalMountKey(this.localPersonalMount.kind, this.localPersonalMount.ownerId) : null;
     const dancing = self.connected && self.floor === DISCO_FLOOR && dancers.has(selfId);
-    const poseChanged = self.seatId !== this.localSeatId || self.drinking !== this.localDrinking || eating !== this.localEating ||
+    // While a prediction is pending, keep showing it instead of the still-stale
+    // authoritative seat. Once the server answers, this collapses to the real
+    // value and the mismatch below reconciles the avatar.
+    const effectiveSeatId = this.seatPrediction
+      ? (this.seatPrediction.seated ? this.seatPrediction.id : "")
+      : self.seatId;
+    const poseChanged = effectiveSeatId !== this.localSeatId || self.drinking !== this.localDrinking || eating !== this.localEating ||
       mountKind !== (this.localRiding ?? this.localPersonalMount?.kind ?? null) ||
       personalKey !== localPersonalKey || dancing !== this.localDancing;
-    if (fresh || floorChanged || poseChanged || relocated) {
+    if (fresh || floorChanged || relocated || (poseChanged && !this.seatPrediction)) {
       this.localX = this.lastSentX = self.x;
       this.localZ = this.lastSentZ = self.y;
       this.localDir = this.lastSentDir = self.dir;
       this.localMoving = this.lastSentMoving = false;
       this.localAngle = angleForDirection(self.dir);
       this.local.setTargetAngle(this.localAngle);
-      const seat = seatById(self.seatId, this.floor);
+      const seat = seatById(effectiveSeatId, this.floor);
       this.local.setSeated(seat?.angle ?? null, seat?.drop);
       this.selectComputerScreen(seat?.computerDeskId
         ? this.currentOffice?.computerScreens.get(seat.computerDeskId) : undefined);
@@ -715,10 +744,10 @@ export class OfficeScene {
       // change a few frames after the elevator dialog closes, and clearing
       // here would swallow a key the player already pressed. Keys are
       // cleared when the elevator opens and while seated anyway.
-      if (self.seatId || self.drinking || eating || dancing !== this.localDancing) this.keys.clear();
+      if (effectiveSeatId || self.drinking || eating || dancing !== this.localDancing) this.keys.clear();
       this.lastPromptAt = 0;
     }
-    this.localSeatId = self.seatId;
+    this.localSeatId = effectiveSeatId;
     this.localDrinking = self.drinking;
     this.localEating = eating;
     this.localRiding = riding;
@@ -738,6 +767,12 @@ export class OfficeScene {
     } else if (!isCardTableSeat(self.seatId) && state.worldPanel === "card-table") {
       useGame.getState().setWorldPanel(null);
     }
+  }
+
+  /** Keep dance/crown animation time fresh between state broadcasts. */
+  private syncDiscoClocks(serverTime: number): void {
+    this.local?.setDiscoClock(serverTime);
+    for (const entry of this.remotes.values()) entry.avatar.setDiscoClock(serverTime);
   }
 
   private mountKindFor(playerId: string): MountKind | null {
@@ -779,6 +814,8 @@ export class OfficeScene {
     this.local?.destroy();
     this.local = null;
     this.localSeatId = "";
+    this.seatPrediction = null;
+    this.seatApproach = null;
     this.selectComputerScreen(undefined);
     this.localDrinking = false;
     this.localEating = false;
@@ -1076,7 +1113,7 @@ export class OfficeScene {
       moved > 0.025 ||
       this.localDir !== this.lastSentDir ||
       this.localMoving !== this.lastSentMoving;
-    if (!changed || (!immediately && time - this.lastSendAt < 50)) return;
+    if (!changed || (!immediately && time - this.lastSendAt < this.moveSendEveryMs)) return;
 
     net.sendMove({
       floor: this.floor,
@@ -1373,6 +1410,117 @@ export class OfficeScene {
     return target;
   }
 
+  private tryStand = (): void => {
+    const state = useGame.getState();
+    if (state.screen !== "game" || !this.local || !this.localSeatId || this.seatPrediction) return;
+    this.predictStand();
+    net.interact("stand");
+  };
+
+  /** Predict a sit locally so the chair responds this frame, not after an RTT. */
+  private canPredictSit(seat: SeatDef): boolean {
+    if (!net.connected || !this.local || this.localSeatId || this.seatPrediction || isCardTableSeat(seat.id)) return false;
+    return !net.latest?.players.some((player) =>
+      player.id !== net.selfId && player.floor === this.floor && player.seatId === seat.id);
+  }
+
+  private predictSit(seat: SeatDef): boolean {
+    if (!this.canPredictSit(seat)) return false;
+    this.seatPrediction = {
+      id: seat.id,
+      seated: true,
+      until: performance.now() + 2_000,
+    };
+    this.seatApproach = { id: seat.id, x: this.localX, z: this.localZ };
+    this.applySeatPose(seat);
+    return true;
+  }
+
+  private predictStand(): boolean {
+    if (!net.connected || !this.local || this.seatPrediction || !this.localSeatId) return false;
+    const approach = this.seatApproach;
+    if (!approach || approach.id !== this.localSeatId || isCardTableSeat(this.localSeatId)) return false;
+    this.seatPrediction = {
+      id: this.localSeatId,
+      seated: false,
+      until: performance.now() + 2_000,
+    };
+    this.applyStandPose(approach.x, approach.z);
+    return true;
+  }
+
+  private applySeatPose(seat: SeatDef): void {
+    if (!this.local) return;
+    this.localSeatId = seat.id;
+    this.localX = seat.x;
+    this.localZ = seat.z;
+    this.localMoving = false;
+    this.localAngle = seat.angle;
+    this.local.setPosition(seat.x, seat.z);
+    this.local.setTargetAngle(seat.angle);
+    this.local.setSeated(seat.angle, seat.drop);
+    this.selectComputerScreen(seat.computerDeskId
+      ? this.currentOffice?.computerScreens.get(seat.computerDeskId) : undefined);
+    this.keys.clear();
+    this.dragging = false;
+    this.lastSentX = seat.x;
+    this.lastSentZ = seat.z;
+    this.lastSentMoving = false;
+    this.lastSentDir = this.localDir;
+    this.lastPromptAt = 0;
+  }
+
+  private applyStandPose(x: number, z: number): void {
+    if (!this.local) return;
+    this.localSeatId = "";
+    this.localX = x;
+    this.localZ = z;
+    this.localMoving = false;
+    this.local.setSeated(null);
+    this.local.setPosition(x, z);
+    this.local.setTargetAngle(this.localAngle);
+    this.selectComputerScreen(undefined);
+    this.keys.clear();
+    this.lastSentX = x;
+    this.lastSentZ = z;
+    this.lastSentMoving = false;
+    this.lastPromptAt = 0;
+  }
+
+  private restoreSeatPose(seatId: string): void {
+    this.seatPrediction = null;
+    const seat = seatById(seatId, this.floor);
+    if (seat) this.applySeatPose(seat);
+    else this.localSeatId = seatId;
+  }
+
+  private reconcileSeatPrediction(self: PlayerView | undefined): void {
+    const prediction = this.seatPrediction;
+    if (!prediction) return;
+    if (!self) {
+      this.seatPrediction = null;
+      this.seatApproach = null;
+      return;
+    }
+    const expired = performance.now() > prediction.until;
+    if (prediction.seated) {
+      const confirmed = self.seatId === prediction.id;
+      const rejected = self.seatId !== "" && self.seatId !== prediction.id;
+      if (confirmed || rejected || expired) {
+        this.seatPrediction = null;
+        if (!confirmed) this.seatApproach = null;
+      }
+      return;
+    }
+    // A predicted stand is confirmed as soon as the server clears the seat.
+    if (self.seatId === "") {
+      this.seatPrediction = null;
+      this.seatApproach = null;
+      return;
+    }
+    if (expired) this.restoreSeatPose(prediction.id);
+  }
+
   private tryInteract = (): void => {
     const state = useGame.getState();
     if (
@@ -1392,11 +1540,20 @@ export class OfficeScene {
     const choice = this.interactionChoice();
     if (!choice) return;
     const now = performance.now();
-    if (choice.network && now - this.lastInteractAt < 450 && this.lastInteraction?.id === choice.id && this.lastInteraction.label === choice.label) return;
+    const seat = choice.network ? seatById(choice.id, this.floor) : null;
+    // Seat presses are predicted and validated by the server, so a rejected
+    // attempt must be retryable immediately instead of being debounced.
+    const seatAction = choice.id === "stand" || Boolean(seat && this.canPredictSit(seat));
+    if (choice.network && !seatAction && now - this.lastInteractAt < 450 &&
+      this.lastInteraction?.id === choice.id && this.lastInteraction.label === choice.label) return;
     this.lastInteractAt = now;
     this.lastInteraction = choice;
-    if (choice.network) net.interact(choice.id);
-    else this.localInteraction(choice.id);
+    if (!choice.network) this.localInteraction(choice.id);
+    else if (choice.id === "stand") this.tryStand();
+    else {
+      if (seat) this.predictSit(seat);
+      net.interact(choice.id);
+    }
   };
 
   private localInteraction(stationId: string): void {
@@ -2005,7 +2162,10 @@ export class OfficeScene {
   private bindBus(): void {
     this.offs.push(bus.on("dance:layout", ({ height }) => { this.danceDockHeight = height; }));
     this.offs.push(bus.on("dance:step", (move) => {
-      if (this.localDancing) this.predictedDanceMove = move;
+      if (!this.localDancing || !this.local) return;
+      this.predictedDanceMove = move;
+      const dance = net.latest?.danceOff;
+      this.local.setDiscoDance(dance?.startsAt ?? null, net.serverNow(), move);
     }));
     this.offs.push(bus.on("snapshot", () => this.discoAudio.update()));
     this.offs.push(bus.on("plane:control", (event) => {
@@ -2036,6 +2196,7 @@ export class OfficeScene {
     this.offs.push(bus.on("cards:control", (id) => this.cardTable?.activate(id)));
     this.offs.push(bus.on("snapshot", (view) => this.updateBoard(view.board)));
     this.offs.push(bus.on("interact", () => this.tryInteract()));
+    this.offs.push(bus.on("stand", () => this.tryStand()));
     this.offs.push(bus.on("basketball", (action) => {
       if (action === "shoot") this.basketball?.shoot();
       else this.basketball?.replay();
@@ -2089,6 +2250,21 @@ export class OfficeScene {
     this.offs.push(
       bus.on("fx", (payload: FxPayload) => {
         this.playFx(payload);
+      }),
+    );
+    this.offs.push(
+      bus.on("interact:rejected", (payload) => {
+        const prediction = this.seatPrediction;
+        if (!prediction || payload.floor !== this.floor) return;
+        if (prediction.seated && payload.stationId === prediction.id) {
+          this.seatPrediction = null;
+          this.seatApproach = null;
+          // Trust the server's position rather than the predicted approach:
+          // the sit may have been rejected from a slightly older move.
+          this.applyStandPose(payload.x, payload.y);
+        } else if (!prediction.seated && payload.stationId === "stand") {
+          this.restoreSeatPose(prediction.id);
+        }
       }),
     );
     this.offs.push(

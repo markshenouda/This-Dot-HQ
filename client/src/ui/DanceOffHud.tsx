@@ -29,8 +29,11 @@ function Leaderboard({ participants, selfId, winnerId }: {
 export function DanceOffHud({ blocked }: { blocked: boolean }) {
   const view = useGame((state) => state.view);
   const selfId = useGame((state) => state.selfId);
-  const round = view?.danceOff;
-  const self = view?.players.find((player) => player.id === selfId);
+  // net.latest carries the freshest round and player state; the `now` tick
+  // re-renders during a round, so this stays current without the UI throttle.
+  const live = net.latest ?? view;
+  const round = live?.danceOff;
+  const self = live?.players.find((player) => player.id === selfId);
   const onFloor = self?.floor === DISCO_FLOOR && self.connected;
   const participant = round?.participants.find((player) => player.id === selfId);
   const joined = Boolean(participant && !participant.forfeited);
@@ -67,8 +70,18 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
   useEffect(() => {
     if (!onFloor) return;
     setNow(net.serverNow());
-    const timer = window.setInterval(() => setNow(net.serverNow()), round?.phase === "dancing" ? 33 : 200);
-    return () => window.clearInterval(timer);
+    const interval = round?.phase === "dancing" ? 33 : 200;
+    let frame = 0;
+    let last = 0;
+    const tick = (time: number) => {
+      if (time - last >= interval) {
+        last = time;
+        setNow(net.serverNow());
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
   }, [onFloor, round?.phase]);
 
   useEffect(() => {
@@ -113,7 +126,7 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
       const direction = KEYS[event.key];
       const target = event.target as HTMLElement | null;
       if (!direction || event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
-        target?.closest("input, textarea, select, [contenteditable='true']")) return;
+        (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true']"))) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (!event.repeat) hit(direction);
@@ -123,11 +136,11 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
   }, [playing, blocked, hit]);
 
   if (!self || !onFloor || !round || blocked) return null;
-  const mount = ridingCreature(view, selfId);
+  const mount = ridingCreature(live, selfId);
   const canJoin = !self.seatId && !mount && !self.food && !self.drinking && self.eatingUntil <= now;
   const busyReason = mount ? "Hop off your ride to dance." : self.seatId ? "Stand up to join the dance floor." : "Finish or put away your food and drink to dance.";
   const dancers = round.participants.filter((player) => !player.forfeited);
-  const champion = round.crown && round.crown.expiresAt > now ? view?.players.find((player) => player.id === round.crown!.playerId) : null;
+  const champion = round.crown && round.crown.expiresAt > now ? live?.players.find((player) => player.id === round.crown!.playerId) : null;
   const start = () => {
     useGame.getState().setPaperPlaneMode(false);
     net.danceOff({ action: round.phase === "joining" ? "join" : "start" });

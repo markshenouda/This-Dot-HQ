@@ -44,6 +44,7 @@ import type {
   ElevatorPayload,
   EmotePayload,
   InteractPayload,
+  InteractRejectedPayload,
   JoinOptions,
   MovePayload,
   OfficeView,
@@ -427,7 +428,9 @@ export class EventEngine {
     presence.lastSeenAt = Date.now();
     const client = this.client(id);
     if (type === "ping") {
-      client.send("pong", { serverTime: presence.lastSeenAt });
+      const seq = typeof payload?.seq === "number" && Number.isFinite(payload.seq) ? payload.seq : undefined;
+      const at = typeof payload?.at === "number" && Number.isFinite(payload.at) ? payload.at : undefined;
+      client.send("pong", { serverTime: presence.lastSeenAt, seq, at });
       return;
     }
     if (type === "personal-mount" || type === "camel") {
@@ -1459,7 +1462,8 @@ export class EventEngine {
     }
     const station = stationById(payload.stationId, player.floor);
     if (player.seatId) {
-      if (payload.stationId === "stand") this.standUp(client.sessionId, player);
+      if (payload.stationId === "stand" && !this.standUp(client.sessionId, player))
+        this.rejectInteract(client, player, payload.stationId, "unavailable");
       return;
     }
     const seat = seatById(payload.stationId, player.floor);
@@ -1485,11 +1489,16 @@ export class EventEngine {
   }
 
   private sitDown(client: Client, player: PlayerState, seat: SeatDef) {
-    if (distance(player.x, player.y, seat.x, seat.z) > SEAT_RADIUS + 0.24)
+    if (distance(player.x, player.y, seat.x, seat.z) > SEAT_RADIUS + 0.24) {
+      // The client may have predicted the sit from a slightly newer position.
+      this.toast(client, "Step closer to that seat.", "warn");
+      this.rejectInteract(client, player, seat.id, "too-far");
       return;
+    }
     for (const coworker of this.state.players.values()) {
       if (coworker.floor === player.floor && coworker.seatId === seat.id) {
         this.toast(client, "Someone is already sitting there.");
+        this.rejectInteract(client, player, seat.id, "occupied");
         return;
       }
     }
@@ -1498,6 +1507,22 @@ export class EventEngine {
     player.x = seat.x;
     player.y = seat.z;
     player.moving = false;
+  }
+
+  private rejectInteract(
+    client: Client,
+    player: PlayerState,
+    stationId: string,
+    reason: InteractRejectedPayload["reason"],
+  ): void {
+    client.send("interact:rejected", {
+      stationId,
+      floor: player.floor,
+      x: player.x,
+      y: player.y,
+      seatId: player.seatId,
+      reason,
+    } satisfies InteractRejectedPayload);
   }
 
   private cardSeatApproach(seat: SeatDef): { x: number; y: number } | undefined {
@@ -1521,10 +1546,14 @@ export class EventEngine {
         coworker.floor === CARD_TABLE.floor && coworker.seatId === candidate.id));
     if (!seat) {
       this.toast(client, "All eight card-table seats are occupied. Try again when a seat is free.", "warn");
+      this.rejectInteract(client, player, "card-table", "occupied");
       return;
     }
     const approach = this.cardSeatApproach(seat);
-    if (!approach) return;
+    if (!approach) {
+      this.rejectInteract(client, player, "card-table", "unavailable");
+      return;
+    }
     const changedFloor = player.floor !== CARD_TABLE.floor;
     if (player.seatId) this.standUp(client.sessionId, player);
     this.chairApproaches.set(client.sessionId, approach);
@@ -1541,14 +1570,14 @@ export class EventEngine {
     this.lastMove.set(client.sessionId, { x: seat.x, y: seat.z, at: Date.now() });
   }
 
-  private standUp(sessionId: string, player: PlayerState) {
+  private standUp(sessionId: string, player: PlayerState): boolean {
     const cardSeat = player.floor === CARD_TABLE.floor && isCardTableSeat(player.seatId)
       ? seatById(player.seatId, CARD_TABLE.floor) : undefined;
     let approach = this.chairApproaches.get(sessionId);
     if (cardSeat && (!approach || !isWalkable(approach.x, approach.y, PLAYER_RADIUS, CARD_TABLE.floor))) {
       approach = this.cardSeatApproach(cardSeat);
     }
-    if (!approach) return;
+    if (!approach) return false;
     if (cardSeat) this.cards.remove(sessionId);
     this.chairApproaches.delete(sessionId);
     player.seatId = "";
@@ -1557,6 +1586,7 @@ export class EventEngine {
     player.y = approach.y;
     player.moving = false;
     this.lastMove.set(sessionId, { ...approach, at: Date.now() });
+    return true;
   }
 
   private handleComputer(client: Client, payload: ComputerPayload) {

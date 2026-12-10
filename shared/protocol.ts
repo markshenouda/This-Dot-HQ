@@ -155,6 +155,27 @@ export interface CorrectionPayload {
   y: number;
 }
 
+/** A predicted interaction (such as sitting) could not be applied. */
+export interface InteractRejectedPayload {
+  stationId: string;
+  floor: FloorId;
+  x: number;
+  y: number;
+  seatId: string;
+  reason: "occupied" | "too-far" | "unavailable";
+}
+
+export interface PingPayload {
+  seq?: number;
+  at?: number;
+}
+
+export interface PongPayload {
+  serverTime: number;
+  seq?: number;
+  at?: number;
+}
+
 export interface EmoteEventPayload {
   id: string;
   emote: EmoteId;
@@ -202,6 +223,8 @@ export interface ServerMessages {
   toast: ToastPayload;
   emote: EmoteEventPayload;
   correction: CorrectionPayload;
+  "interact:rejected": InteractRejectedPayload;
+  pong: PongPayload;
   fx: FxPayload;
   "cards:state": CardGamesView;
   "photo-booth:photo": GroupPhoto;

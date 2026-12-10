@@ -7,6 +7,8 @@ import type {
   OfficeDelta,
   OfficeView,
   PlayerView,
+  PingPayload,
+  PongPayload,
 } from "@shared/protocol";
 import type { EmoteId } from "@shared/constants";
 import type { FoodPayload } from "@shared/food";
@@ -29,11 +31,19 @@ class NetClient {
   private intentionalLeave = false;
   private generation = 0;
   private heartbeat: number | undefined;
+  private clockTimer: number | undefined;
   private retry: number | undefined;
   private reconnectSince = 0;
   private lastInputAt = 0;
   private currentActivity: string | null = null;
+  /** serverEpochMs - localEpochMs, slewed toward clockTarget so it never jumps. */
   private clockOffset = 0;
+  private clockTarget = 0;
+  private clockStarted = false;
+  private pingSeq = 0;
+  private readonly pendingPings = new Map<number, number>();
+  private clockSamples: Array<{ offset: number; rtt: number; at: number }> = [];
+  private measuredRtt = 0;
   private players = new Map<string, PlayerView>();
   selfId = "";
   latest: OfficeView | null = null;
@@ -41,8 +51,15 @@ class NetClient {
   get connected(): boolean {
     return this.socket?.readyState === WebSocket.OPEN;
   }
+  /** Smoothed round-trip estimate from ping/pong samples. */
+  get roundTripMs(): number {
+    return this.measuredRtt;
+  }
+  private localEpoch(): number {
+    return performance.timeOrigin + performance.now();
+  }
   serverNow(): number {
-    return Date.now() + this.clockOffset;
+    return this.localEpoch() + this.clockOffset;
   }
 
   async activate(activationCode: string): Promise<EmployeeActivationProfile> {
@@ -110,16 +127,15 @@ class NetClient {
           return;
         }
         window.clearInterval(this.heartbeat);
-        this.heartbeat = window.setInterval(
-          () => this.send("ping", {}),
-          10_000,
-        );
+        this.startClock();
+        this.sendPing();
+        this.heartbeat = window.setInterval(this.sendPing, 4_000);
       };
       socket.onmessage = (event) => {
         if (generation !== this.generation) return;
         const { type, payload } = JSON.parse(event.data);
         if (type === "snapshot") {
-          this.updateClock(payload.serverTime);
+          this.seedClock(payload.serverTime);
           hasSnapshot = true;
           this.latest = payload;
           this.players = new Map((payload as OfficeView).players.map((player) => [player.id, player]));
@@ -139,7 +155,7 @@ class NetClient {
         } else if (type === "office:delta") {
           if (hasSnapshot) this.applyDelta(payload);
         } else if (type === "pong") {
-          this.updateClock(payload.serverTime);
+          this.handlePong(payload);
         } else if (type === "welcome") {
           this.selfId = payload.selfId;
           bus.emit("welcome", payload);
@@ -149,6 +165,7 @@ class NetClient {
         else if (type === "emote") bus.emit("emote", payload);
         else if (type === "fx") bus.emit("fx", payload);
         else if (type === "correction") bus.emit("correction", payload);
+        else if (type === "interact:rejected") bus.emit("interact:rejected", payload);
         else if (type === "plane:launched") {
           // Show even a short throw immediately, before the next office snapshot.
           if (this.latest) this.latest = { ...this.latest, paperPlanes: [...(this.latest.paperPlanes ?? []).filter((plane) => plane.id !== payload.id), payload] };
@@ -187,12 +204,75 @@ class NetClient {
       };
     });
   }
-  private updateClock(serverTime: number): void {
-    if (Number.isFinite(serverTime)) this.clockOffset = serverTime - Date.now();
+  /** A coarse offset for the first frames until a round-trip sample arrives. */
+  private seedClock(serverTime: number): void {
+    if (!Number.isFinite(serverTime) || this.clockStarted) return;
+    this.clockOffset = this.clockTarget = serverTime - this.localEpoch();
+  }
+  private startClock(): void {
+    if (this.clockTimer !== undefined) return;
+    this.clockTimer = window.setInterval(() => {
+      const diff = this.clockTarget - this.clockOffset;
+      // A discontinuous clock (resume from sleep, reconnect to a different
+      // server) should snap rather than slew for minutes.
+      if (Math.abs(diff) > 250) {
+        this.clockOffset = this.clockTarget;
+        return;
+      }
+      if (Math.abs(diff) < 0.05) {
+        this.clockOffset = this.clockTarget;
+        return;
+      }
+      // Correct drift gradually. A jump would make dancers, the disco lights
+      // and the music scheduler snap mid-beat.
+      this.clockOffset += Math.min(2, Math.max(-2, diff * 0.05));
+    }, 50);
+  }
+  private sendPing = (): void => {
+    if (!this.connected) return;
+    const seq = ++this.pingSeq;
+    this.pendingPings.set(seq, performance.now());
+    if (this.pendingPings.size > 8) {
+      const oldest = this.pendingPings.keys().next().value;
+      if (oldest !== undefined) this.pendingPings.delete(oldest);
+    }
+    const payload: PingPayload = { seq, at: Date.now() };
+    this.send("ping", payload);
+  };
+  private handlePong(payload: PongPayload): void {
+    if (!Number.isFinite(payload?.serverTime)) return;
+    const seq = typeof payload.seq === "number" ? payload.seq : undefined;
+    const sentAt = seq === undefined ? undefined : this.pendingPings.get(seq);
+    if (seq !== undefined) this.pendingPings.delete(seq);
+    const now = performance.now();
+    if (sentAt === undefined) {
+      if (!this.clockStarted)
+        this.clockOffset = this.clockTarget = payload.serverTime - this.localEpoch();
+      return;
+    }
+    const rtt = Math.max(0, now - sentAt);
+    // The server timestamps the ping when it receives it. Assuming a roughly
+    // symmetric path, the midpoint of the round trip is the best local anchor.
+    const midpoint = performance.timeOrigin + (sentAt + now) / 2;
+    const offset = payload.serverTime - midpoint;
+    this.measuredRtt = this.measuredRtt ? this.measuredRtt + (rtt - this.measuredRtt) * 0.25 : rtt;
+    const at = Date.now();
+    this.clockSamples = this.clockSamples.filter((sample) => at - sample.at < 60_000);
+    this.clockSamples.push({ offset, rtt, at });
+    if (this.clockSamples.length > 12) this.clockSamples.shift();
+    // The lowest-RTT sample carries the least one-way delay, so it is the most
+    // trustworthy anchor. Other samples only contribute through smoothing.
+    const best = this.clockSamples.reduce((a, b) => (b.rtt < a.rtt ? b : a));
+    if (!this.clockStarted) {
+      this.clockStarted = true;
+      this.clockOffset = this.clockTarget = best.offset;
+      return;
+    }
+    this.clockTarget = best.offset;
   }
   private applyDelta(delta: OfficeDelta): void {
     if (!this.latest) return;
-    this.updateClock(delta.serverTime);
+    this.seedClock(delta.serverTime);
     let players = this.latest.players;
     if (delta.players || delta.removed || delta.motion) {
       for (const id of delta.removed ?? []) this.players.delete(id);
@@ -330,10 +410,14 @@ class NetClient {
     this.lastInputAt = Date.now();
     this.activity(this.currentActivity, true);
   };
+  markVisible = () => {
+    if (document.visibilityState === "visible" && this.connected) this.sendPing();
+  };
   async leave(): Promise<void> {
     this.intentionalLeave = true;
     this.generation++;
     window.clearInterval(this.heartbeat);
+    window.clearInterval(this.clockTimer);
     window.clearTimeout(this.retry);
     this.send("leave", {});
     this.socket?.close(1000, "Left event");
@@ -343,9 +427,15 @@ class NetClient {
     this.selfId = "";
     this.reconnectSince = 0;
     this.currentActivity = null;
+    this.clockTimer = undefined;
+    this.clockStarted = false;
+    this.clockSamples = [];
+    this.pendingPings.clear();
+    this.measuredRtt = 0;
   }
 }
 
 export const net = new NetClient();
 window.addEventListener("keydown", net.markInput);
 window.addEventListener("pointerdown", net.markInput);
+document.addEventListener("visibilitychange", net.markVisible);

@@ -295,7 +295,7 @@ export const useGame = create<GameState>((set, get) => ({
     set((state) => ({ rosterOpen: open ?? !state.rosterOpen })),
   setElevatorOpen: (open) => set({ elevatorOpen: open, prompt: null }),
   setFirstPerson: (open) => set({ firstPerson: open, prompt: null }),
-  standUp: () => net.interact("stand"),
+  standUp: () => bus.emit("stand", undefined),
   setScoreboard: (scoreboard) => set({ scoreboard }),
   setWorldPanel: (panel) => {
     if (get().worldPanel === GROUP_GOLF_PANEL) {

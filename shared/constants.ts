@@ -9,6 +9,22 @@ export const PLAYER_SPEED = 3.4; // m / second
 export const PLAYER_RADIUS = 0.32;
 export const MAX_NET_SPEED = 5.4; // server validation ceiling
 
+/**
+ * How often a walking client sends its position. Every packet is handled by
+ * one Durable Object, so a fuller office trades a little update rate for
+ * headroom. Remote avatars are interpolated, so 10 Hz still looks smooth.
+ *
+ *   8 players × 20 Hz   = 160 packets/s
+ *  20 players × 10 Hz   = 200 packets/s
+ *  48 players × 10 Hz   = 480 packets/s
+ * 100 players × 7.5 Hz  = 750 packets/s
+ */
+export function moveSendIntervalMs(players: number): number {
+  if (players <= 8) return 50; // 20 Hz
+  if (players <= 48) return 100; // 10 Hz
+  return 133; // ~7.5 Hz
+}
+
 export const BASEMENT_FLOOR = 0;
 export const DISCO_FLOOR = 9;
 /** The disco is intentionally absent from the public office directory. */

@@ -2,6 +2,7 @@ import type {
   CorrectionPayload,
   EmoteEventPayload,
   FxPayload,
+  InteractRejectedPayload,
   OfficeView,
   ToastPayload,
   WelcomePayload,
@@ -25,12 +26,14 @@ export interface GameBusEvents {
   emote: EmoteEventPayload;
   fx: FxPayload;
   correction: CorrectionPayload;
+  "interact:rejected": InteractRejectedPayload;
   "plane:launched": PaperPlaneView;
   "plane:impact": PaperPlaneImpact;
   "plane:control": { action: "exit" } | { action: "throw"; targetId: string };
   left: { code?: number };
   ready: undefined;
   interact: undefined;
+  stand: undefined;
   basketball: "shoot" | "replay";
   golf: { action: "putt" | "advance" } | { action: "power"; value: number };
   activity: { action: "primary" } | { action: "power"; value: number } | { action: "key"; key: string; down: boolean }

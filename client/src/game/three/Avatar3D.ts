@@ -277,6 +277,12 @@ export class Avatar3D {
     this.discoMove = startedAt === null ? null : move ?? null;
   }
 
+  /** Advance the shared dance clock without rebuilding pose state. */
+  setDiscoClock(serverTime: number): void {
+    this.discoServerTime = serverTime;
+    this.crownServerTime = serverTime;
+  }
+
   setDiscoCrown(active: boolean, serverTime: number): void {
     this.crowned = active;
     this.crownServerTime = serverTime;

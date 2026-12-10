@@ -296,6 +296,14 @@ export class EventServer implements DurableObject {
         this.flushOfficeUpdates();
       }, 66);
   }
+  /** Discrete actions should not wait for the movement batching window. */
+  private flushNow() {
+    if (this.flushTimer !== undefined) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = undefined;
+    }
+    this.flushOfficeUpdates();
+  }
   private flushOfficeUpdates() {
     const sockets = this.sockets();
     if (!sockets.length) return;
@@ -341,8 +349,9 @@ export class EventServer implements DurableObject {
         this.ctx.waitUntil(this.checkpoint());
       }, 1000);
   }
-  private changed(immediate = false) {
-    this.scheduleFlush();
+  private changed(immediate = false, immediateFlush = false) {
+    if (immediateFlush) this.flushNow();
+    else this.scheduleFlush();
     this.scheduleCheckpoint(immediate);
   }
   async fetch(request: Request): Promise<Response> {
@@ -511,7 +520,7 @@ export class EventServer implements DurableObject {
           this.engine.disconnect(id, true);
           for (const socket of this.sockets(id))
             socket.close(1000, "Left event");
-          this.changed();
+          this.changed(false, true);
           await this.checkpoint();
         }
         return json({ ok: true });
@@ -694,7 +703,7 @@ export class EventServer implements DurableObject {
     if (packet.type === "leave") {
       this.engine.disconnect(attachment.id, true);
       socket.close(1000, "Left event");
-      this.changed();
+      this.changed(false, true);
       await this.checkpoint();
       return;
     }
@@ -714,13 +723,18 @@ export class EventServer implements DurableObject {
     this.engine.handle(attachment.id, packet.type, packet.payload);
     const continuousInput = packet.type === "move" || (packet.type === "rc-race" &&
       (packet.payload as { action?: unknown } | null)?.action === "drive");
-    this.changed(!continuousInput || this.engine.rcRace.results !== previousResults ||
+    const resultsChanged = this.engine.rcRace.results !== previousResults ||
       this.engine.shootout.results !== previousShootout ||
       this.engine.swagSprint.results !== previousSwag ||
       this.engine.hunt.results !== previousHunt ||
       this.engine.cards.eventResults !== previousCardEvent ||
       this.engine.golf.results !== previousGolf ||
-      this.engine.eventStandings.view !== previousStandings);
+      this.engine.eventStandings.view !== previousStandings;
+    // Ordinary interactions are checkpointed on the next durable save; only
+    // finished games need an immediate write. All discrete actions broadcast
+    // immediately so sitting, standing and game inputs are not held back by
+    // the movement batching window.
+    this.changed(resultsChanged, !continuousInput);
   }
   async webSocketClose(socket: WebSocket, code: number, reason: string) {
     try {
@@ -731,7 +745,7 @@ export class EventServer implements DurableObject {
     const attachment = socket.deserializeAttachment() as Attachment;
     if (!this.sockets(attachment.id).length)
       this.engine.disconnect(attachment.id);
-    this.changed();
+    this.changed(false, true);
     await this.checkpoint();
   }
   async webSocketError(socket: WebSocket) {
@@ -748,7 +762,7 @@ export class EventServer implements DurableObject {
       } else if (!this.engine.state.players.get(id)?.connected)
         socket.close(4000, "Heartbeat expired");
     }
-    this.changed();
+    this.changed(false, true);
     await this.checkpoint();
   }
 }
