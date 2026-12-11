@@ -367,10 +367,32 @@ Reduced-motion preferences retain emoji without the extra gesture animation.
 
 ## Validation
 
-Follow `AGENTS.md`: verify changes through browser use only. Do not add unit tests
-or run Playwright or another end-to-end test suite. Run the development client and
-Worker, then check valid/invalid codes, prepared avatars, customization and reset,
-switching employees, joining, and refresh recovery in the browser.
+Follow `AGENTS.md`. `npm run test:fast` runs typecheck, pure logic tests and the
+Game Lab specs. Run the relevant Playwright spec for the behavior you changed,
+and run `npm run test:e2e` before shipping. Station-game mechanics and timers run
+in the Game Lab at `/lab.html?game=<id>`; use the real browser for integration,
+layout and visual checks. The lab is a separate dev entry and is kept out of the
+production build by `npm run check:prod`. Some legacy office specs still use
+the pre-access-code join flow; update the spec you touch.
+
+## Game Lab
+
+The dev-only Game Lab mounts one real station activity in a stripped Three.js
+scene with a fixed 60 Hz clock. It needs no office or login; pure-client games
+need no server.
+
+```bash
+npm run dev:client
+open 'http://localhost:5173/lab.html?game=firewall-floor&seed=7'
+```
+
+Supported games are `cup-catch`, `coffee-pour`, `pizza-shuffle`, `sticker-flick`,
+`firewall-floor`, `swag-sprint` and `find-bug`; the last two need a live server
+for full state. `seed` makes shuffles and routes deterministic. `window.__lab`
+exposes `state()`, `pause()`, `resume()`, `run(seconds)`, `tick(ms)`,
+`press(key)`, `primary()`, `pointer()`, `render()`, `camera` and `activity` for
+Playwright. `npm run test:lab` runs the lab specs. `lab.html` is not part of the
+production build; `npm run check:prod` enforces that.
 
 ## Art
 

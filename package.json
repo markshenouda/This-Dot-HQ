@@ -10,12 +10,16 @@
     "dev:client": "vite client",
     "build:client": "vite build client",
     "build:server": "WRANGLER_LOG_PATH=/tmp/office-wrangler-logs wrangler deploy --dry-run --outdir dist/server",
-    "build": "npm run build:client && npm run build:server",
+    "check:prod": "node scripts/check-prod.mjs",
+    "build": "npm run build:client && npm run check:prod && npm run build:server",
     "start": "npm run dev:server",
     "typecheck": "tsc -p client/tsconfig.json --noEmit && tsc -p server/tsconfig.json --noEmit",
     "assets": "python3 scripts/build_3d_assets.py",
+    "test:unit": "tsx --test shared/*.test.ts server/src/*.test.ts",
+    "test:lab": "playwright test tests/lab.e2e.ts",
+    "test:fast": "npm run typecheck && npm run test:unit && npm run test:lab",
     "test:e2e": "playwright test",
-    "deploy": "npm run build:client && WRANGLER_LOG_PATH=/tmp/office-wrangler-logs wrangler deploy"
+    "deploy": "npm run build:client && npm run check:prod && WRANGLER_LOG_PATH=/tmp/office-wrangler-logs wrangler deploy"
   },
   "engines": {
     "node": ">=22"
@@ -36,6 +40,7 @@
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.3.0",
     "concurrently": "^10.0.7",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "wrangler": "^4.123.0",
