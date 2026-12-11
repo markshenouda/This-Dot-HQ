@@ -17,14 +17,7 @@ import { BASKETBALL, SHOOTOUT_ID } from "@shared/basketball";
 import { PHOTO_BOOTH } from "@shared/photoBooth";
 import { GROUP_RC_PANEL, RC_FLOOR } from "@shared/rcRace";
 import { GROUP_SWAG_PANEL } from "@shared/swagSprint";
-import {
-  HUNT_HINT_MS, huntOrderFor, huntStageById,
-  type HuntSolution, type HuntStage,
-} from "@shared/scavengerHunt";
 import { GOLF_ID, GROUP_GOLF_PANEL } from "@shared/deskGolf";
-import { ScavengerMarker } from "./ScavengerMarker";
-import { HuntPuzzle3D } from "./HuntPuzzle3D";
-import { useHunt } from "../../ui/huntStore";
 import { DESK_GOLF, SOLO_GAMES, isSoloGame, type StationGameId } from "@shared/soloGames";
 import { isKitchenStation } from "@shared/food";
 import { isMaintenanceGame, rackById } from "@shared/maintenance";
@@ -114,7 +107,6 @@ const GAME_PITCH = 0.6;
 const MAX_PIXEL_RATIO = 1.5;
 const MAX_DRAWING_BUFFER_PIXELS = 2_250_000;
 const MAX_CACHED_FLOORS = 2;
-const HUNT_PUZZLE_ID = "hunt-puzzle";
 const SHADOW_MAP_SIZE = 1024;
 const SHADOW_UPDATE_INTERVAL = 1000 / 20;
 const PREVIEW_FRAME_INTERVAL = 1000 / 15;
@@ -255,12 +247,6 @@ export class OfficeScene {
   private relocationId = 0;
   private rcRaceLoad: symbol | null = null;
   private readonly requestedRcPits = new WeakSet<THREE.Group>();
-  private huntMarker: ScavengerMarker | null = null;
-  private huntPuzzle: HuntPuzzle3D | null = null;
-  private huntStageId = "";
-  private huntStageStartedAt = 0;
-  private huntHintSent = false;
-  private lastHuntInteractAt = 0;
   private readonly remotes = new Map<string, RemoteEntry>();
   private syncedPlayers: OfficeView | null = null;
   private readonly offs: Array<() => void> = [];
@@ -358,31 +344,7 @@ export class OfficeScene {
     this.labelRenderer.domElement.className = "scene-label-layer";
     this.container.appendChild(this.labelRenderer.domElement);
 
-    this.huntPuzzle = new HuntPuzzle3D(this.scene, {
-      onChips: (chips) => useHunt.getState().setChips(chips),
-      onLetters: (letters) => useHunt.getState().setLetters(letters),
-      onAttempt: () => useHunt.getState().fail(),
-      onPending: (pending) => useHunt.getState().setPending(pending),
-      onLocked: () => useGame.getState().addToast("Find both clue chips before using that panel.", "warn"),
-      onSolved: (stage, solution, chips) => this.submitHuntSolution(stage, solution, chips),
-    });
-    this.offs.push(bus.on("hunt:result", (result) => {
-      if (!result.ok) {
-        this.huntPuzzle?.reject();
-        useHunt.getState().setWrongUntil(result.wrongUntil);
-        return;
-      }
-      // Keep "Checking…" until the next snapshot advances the stage; this
-      // avoids a brief flicker back to the solved panel.
-    }));
     document.addEventListener("visibilitychange", this.onVisibility);
-  }
-
-  private submitHuntSolution(stage: HuntStage, solution: HuntSolution, chips: string[]): void {
-    const hunt = net.latest?.hunt;
-    if (!hunt) return;
-    useHunt.getState().setPending(true);
-    net.scavengerHunt({ action: "solve", huntId: hunt.id, stageId: stage.id, solution, chips });
   }
 
   async start(onProgress: (progress: StartupProgress) => void): Promise<void> {
@@ -436,8 +398,6 @@ export class OfficeScene {
     this.offs.length = 0;
     this.closeFirstPersonGame();
     this.closeCardTable();
-    this.huntMarker?.dispose(); this.huntMarker = null;
-    this.huntPuzzle?.dispose(); this.huntPuzzle = null;
     this.elevatorCabin?.dispose();
     this.elevatorCabin = null;
     this.paperPlanes?.destroy();
@@ -559,7 +519,6 @@ export class OfficeScene {
     this.positionCreatures();
     this.positionPersonalMounts();
     this.updatePaperPlanes(dt, time);
-    this.updateHuntMarker(time);
     this.updatePrompt(time);
     this.updateSigns(dt);
     this.updateDust(time);
@@ -1033,7 +992,7 @@ export class OfficeScene {
   private togglePaperPlanes(): void {
     const state = useGame.getState();
     if (state.paperPlaneMode) { state.setPaperPlaneMode(false); return; }
-    if (state.screen !== "game" || !this.local || !net.connected || this.activeHunt() || this.localDancing || state.worldPanel ||
+    if (state.screen !== "game" || !this.local || !net.connected || this.localDancing || state.worldPanel ||
       state.elevatorOpen || state.emoteWheel || state.rosterOpen) return;
     const self = net.latest?.players.find((player) => player.id === net.selfId);
     if (!self?.connected || this.localSeatId || this.localMountKind || this.localDrinking || this.localEating || self.food) {
@@ -1097,10 +1056,8 @@ export class OfficeScene {
     const state = useGame.getState();
     if (state.screen !== "game") return;
 
-    const hunt = this.activeHunt();
     const blocked =
       this.localSeatId !== "" || this.localDrinking || this.localEating || this.localDancing ||
-      Boolean(hunt && net.serverNow() < hunt.startsAt) ||
       Boolean(state.emoteWheel || state.rosterOpen || state.elevatorOpen || state.worldPanel || state.scoreboard);
 
     let forwardInput = 0;
@@ -1235,61 +1192,6 @@ export class OfficeScene {
     state.setPrompt(this.interactionChoice());
   }
 
-  private activeHunt() {
-    const hunt = net.latest?.hunt;
-    const hunter = hunt?.players.find((player) => player.id === net.selfId);
-    if (!hunt || !hunter) return null;
-    const order = huntOrderFor(hunt.id, hunter.id);
-    const stage = huntStageById(order[hunter.solved] ?? "");
-    return stage ? {
-      id: hunt.id, startsAt: hunt.startsAt, endsAt: hunt.endsAt, scored: hunt.scored,
-      stage, solved: hunter.solved, order,
-    } : null;
-  }
-
-  private updateHuntMarker(time: number): void {
-    const hunt = this.activeHunt();
-    const state = useGame.getState();
-    if (!hunt) {
-      this.huntMarker?.hide();
-      this.huntPuzzle?.hide();
-      if (this.huntStageId) {
-        this.huntStageId = "";
-        useHunt.getState().reset();
-      }
-      return;
-    }
-    const stage = hunt.stage;
-    const stageKey = `${hunt.id}:${stage.id}`;
-    if (this.huntStageId !== stageKey) {
-      this.huntStageId = stageKey;
-      this.huntStageStartedAt = time;
-      this.huntHintSent = false;
-      useHunt.getState().reset();
-      useHunt.getState().setStage(stage.id);
-      this.huntPuzzle?.show(stage);
-    }
-    const blocked = state.screen !== "game" || state.elevatorOpen || state.worldPanel ||
-      state.emoteWheel || state.rosterOpen || state.paperPlaneMode ||
-      net.serverNow() < hunt.startsAt || net.serverNow() >= hunt.endsAt ||
-      stage.floor !== this.floor;
-    if (blocked) {
-      this.huntMarker?.hide();
-      this.huntPuzzle?.hide();
-      return;
-    }
-    if (distance(this.localX, this.localZ, stage.x, stage.z) > 4.75) this.huntMarker?.hide();
-    else {
-      this.huntMarker ??= new ScavengerMarker(this.scene);
-      this.huntMarker.show(stage.x, stage.z, time);
-    }
-    this.huntPuzzle?.update(time, this.localX, this.localZ, this.floor);
-    if (!this.huntHintSent && time - this.huntStageStartedAt >= HUNT_HINT_MS) {
-      this.huntHintSent = true;
-      useHunt.getState().showHint();
-    }
-  }
-
   private loadNearbyRcPit(): void {
     const mount = this.currentOffice?.rcPitMount;
     const station = SOLO_GAMES["rc-race"];
@@ -1386,15 +1288,6 @@ export class OfficeScene {
     if (this.firstPersonActive()) {
       const drill = this.drillInteraction();
       if (drill) return { id: drill.id, kind: "station", label: drill.label, icon: "computer", network: false };
-    }
-    const hunt = this.activeHunt();
-    if (hunt) {
-      const now = net.serverNow();
-      if (now < hunt.startsAt || now >= hunt.endsAt) return null;
-      const puzzle = this.huntPuzzle?.nearestPrompt(this.localX, this.localZ, this.floor);
-      if (puzzle) return { id: HUNT_PUZZLE_ID, kind: "station", label: puzzle.label, icon: "game", network: false };
-      const elevator = nearestStation(this.localX, this.localZ, this.floor, (station) => station.id === "elevator");
-      return elevator ? { id: "elevator", kind: "station", label: elevator.station.label, icon: "elevator", network: false } : null;
     }
     if (this.localMountKind) {
       const station = nearestStation(this.localX, this.localZ, this.floor);
@@ -1627,12 +1520,6 @@ export class OfficeScene {
     const choice = this.interactionChoice();
     if (!choice) return;
     const now = performance.now();
-    if (choice.id === HUNT_PUZZLE_ID) {
-      if (now - this.lastHuntInteractAt < 120) return;
-      this.lastHuntInteractAt = now;
-      this.huntPuzzle?.interactNearest(this.localX, this.localZ, this.floor);
-      return;
-    }
     const seat = choice.network ? seatById(choice.id, this.floor) : null;
     // Seat presses are predicted and validated by the server, so a rejected
     // attempt must be retryable immediately instead of being debounced.
@@ -2650,17 +2537,6 @@ export class OfficeScene {
       const point = this.pointerNdc(event);
       this.cardTable.pointer(this.camera, point.x, point.y, true);
       return;
-    }
-    const hunt = this.activeHunt();
-    if (hunt && net.serverNow() < hunt.startsAt) return;
-    if (hunt && this.huntPuzzle?.root.visible) {
-      this.raycaster.setFromCamera(this.pointerNdc(event), this.camera);
-      this.raycaster.far = Infinity;
-      const hit = this.raycaster.intersectObjects(this.huntPuzzle.roots, true)[0];
-      if (hit && this.huntPuzzle.canInteract(hit.object, this.localX, this.localZ, this.floor)) {
-        this.huntPuzzle.interactObject(hit.object);
-        return;
-      }
     }
     if (this.hitsComputerScreen(event) || this.hitsPhotoBooth(event)) {
       this.tryInteract();

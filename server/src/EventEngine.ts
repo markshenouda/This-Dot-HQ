@@ -94,8 +94,6 @@ import { GroupSwagSprint } from "./GroupSwagSprint";
 import { GROUP_SWAG_PANEL } from "../../shared/swagSprint";
 import { GOLF_ID, GOLF_TITLE, GROUP_GOLF_PANEL } from "../../shared/deskGolf";
 import { GroupDeskGolf } from "./GroupDeskGolf";
-import { HUNT_ID, HUNT_TITLE } from "../../shared/scavengerHunt";
-import { ScavengerHunt } from "./ScavengerHunt";
 
 export interface Client {
   sessionId: string;
@@ -211,12 +209,6 @@ export class EventEngine {
   readonly swagSprint = new GroupSwagSprint(
     (id, floor) => this.relocate(id, floor), (id) => this.profileIds.get(id), this.recordGame,
   );
-  readonly hunt = new ScavengerHunt(
-    (id, floor, atStart) => this.relocate(id, floor, atStart), (id) => this.profileIds.get(id), this.recordGame,
-    (id) => this.awardPersonalMount(id, "reindeer", "scavenger-hunt"),
-    (id, text, tone) => this.toast(this.client(id), text, tone),
-    (id, result) => this.transport.send(id, "hunt:result", result),
-  );
   readonly golf = new GroupDeskGolf(
     (id, floor) => this.relocate(id, floor), (id) => this.profileIds.get(id), this.recordGame,
   );
@@ -252,11 +244,11 @@ export class EventEngine {
     if (this.swagSprint.has(id)) return "Swag Box Sprint";
     if (this.golf.has(id)) return GOLF_TITLE;
     if (this.cards.inEvent(id)) return this.cards.inLongTable(id) ? LONG_TABLE_TITLE : CARD_EVENT_TITLE;
-    return this.hunt.has(id) ? HUNT_TITLE : null;
+    return null;
   }
 
   get hostedGameRunning(): boolean {
-    return Boolean(this.rcRace.summary || this.shootout.summary || this.swagSprint.summary || this.hunt.summary || this.cards.eventRunning || this.golf.summary);
+    return Boolean(this.rcRace.summary || this.shootout.summary || this.swagSprint.summary || this.cards.eventRunning || this.golf.summary);
   }
 
   get hostedLobby(): HostedGameLobby | null {
@@ -286,21 +278,11 @@ export class EventEngine {
       "rc-race": () => this.rcRace.start(players, scored),
       [SHOOTOUT_ID]: () => this.shootout.start(players, scored),
       "swag-sprint": () => this.swagSprint.start(players, scored),
-      [HUNT_ID]: () => this.hunt.start(players, scored),
       "dot-bluff": () => this.cards.startEvent(scored, lobby.format ?? "tables"),
       [GOLF_ID]: () => this.golf.start(players, scored),
     } satisfies Record<HostedGameId, () => boolean>;
     if (!start[game]()) return false;
     this.waitingGame = null;
-    if (game === HUNT_ID) {
-      const online = [...this.state.players.values()].filter((player) => player.connected).length;
-      const text = !lobby.scored
-        ? "Practice hunt — no prize coins this round."
-        : online <= 1
-          ? "Solo hunt — finish all 13 stops to earn the solo completion payout."
-          : "Scored hunt — prize coins and a reindeer for first place.";
-      this.broadcast("toast", { text, tone: "info" });
-    }
     return true;
   }
 
@@ -418,7 +400,6 @@ export class EventEngine {
     this.rcRace.join(id, player);
     this.shootout.join(id, player);
     this.swagSprint.join(id, player);
-    this.hunt.join(id, player);
     this.golf.join(id, player);
     this.lastMove.set(id, { x: player.x, y: player.y, at: Date.now() });
     this.peak = Math.max(
@@ -469,7 +450,6 @@ export class EventEngine {
     this.rcRace.leave(id, false);
     this.shootout.leave(id, false);
     this.swagSprint.leave(id, false);
-    this.hunt.leave(id, false);
     this.golf.leave(id, false);
     this.cards.leaveEvent(id, false);
     this.danceOff.release(id);
@@ -545,10 +525,6 @@ export class EventEngine {
       this.swagSprint.handle(id, payload, presence.lastSeenAt);
       return;
     }
-    if (type === HUNT_ID) {
-      this.hunt.handle(id, player, payload, presence.lastSeenAt);
-      return;
-    }
     if (type === GROUP_GOLF_PANEL) {
       this.golf.handle(id, payload, presence.lastSeenAt);
       return;
@@ -557,9 +533,7 @@ export class EventEngine {
       this.cards.handle(id, payload, presence.lastSeenAt);
       return;
     }
-    if (this.hunt.has(id)) {
-      if (!this.hunt.isReady(presence.lastSeenAt) || (type !== "move" && type !== "elevator")) return;
-    } else if (this.hostedActivity(id)) return;
+    if (this.hostedActivity(id)) return;
     if (this.danceOff.isDancing(id) &&
       ["interact", "food", "maintenance", "cards", "computer", "board:write", "plane:throw", "emote"].includes(type)) {
       this.toast(client, "Finish the dance-off or leave the round before starting another activity.");
@@ -621,7 +595,6 @@ export class EventEngine {
     this.rcRace.tick(now);
     this.shootout.tick(now);
     this.swagSprint.tick(now);
-    this.hunt.tick(now);
     this.golf.tick(now);
     this.maintenance.tick(now);
     this.serverDrill.tick(now);
@@ -658,7 +631,6 @@ export class EventEngine {
       this.rcRace.deadline,
       this.shootout.deadline,
       this.swagSprint.deadline,
-      this.hunt.deadline,
       this.golf.deadline,
       ...this.kitchen.deadlines,
       ...this.maintenance.deadlines,
@@ -709,8 +681,6 @@ export class EventEngine {
       shootoutResults: this.shootout.results,
       swagSprint: this.swagSprint.view,
       swagResults: this.swagSprint.results,
-      hunt: this.hunt.view,
-      huntResults: this.hunt.results,
       cardEvent: this.cards.eventView,
       cardEventResults: this.cards.eventResults,
       groupGolf: this.golf.view,
@@ -755,8 +725,6 @@ export class EventEngine {
       shootoutResults: this.shootout.results,
       swagSprint: this.swagSprint.summary,
       swagResults: this.swagSprint.results,
-      hunt: this.hunt.summary,
-      huntResults: this.hunt.results,
       cardEvent: this.cards.eventView,
       cardEventResults: this.cards.eventResults,
       groupGolf: this.golf.summary,
@@ -786,7 +754,6 @@ export class EventEngine {
       rcRace: this.rcRace.serialize(),
       shootout: this.shootout.serialize(),
       swagSprint: this.swagSprint.serialize(),
-      hunt: this.hunt.serialize(),
       golf: this.golf.serialize(),
       eventStandings: this.eventStandings.serialize(),
       profileIds: this.profileIds,
@@ -801,7 +768,7 @@ export class EventEngine {
       lastBoardAt: this.lastBoardAt,
     };
   }
-  restore(saved: Omit<ReturnType<EventEngine["serialize"]>, CreatureId | "personalMounts" | "creatureHomeVersion" | "danceOff" | "photoBooth" | "hostedLobby" | "rcRace" | "shootout" | "swagSprint" | "hunt" | "golf" | "eventStandings" | "profileIds" | "serverDrill"> &
+  restore(saved: Omit<ReturnType<EventEngine["serialize"]>, CreatureId | "personalMounts" | "creatureHomeVersion" | "danceOff" | "photoBooth" | "hostedLobby" | "rcRace" | "shootout" | "swagSprint" | "golf" | "eventStandings" | "profileIds" | "serverDrill"> &
     Partial<Pick<OfficeView, CreatureId>> & {
     personalMounts?: Map<string, PersonalMountState> | PersonalMountState[];
     /** Legacy camel-only saves from before prestige mounts. */
@@ -814,7 +781,6 @@ export class EventEngine {
     rcRace?: Parameters<GroupRcRace["restore"]>[0];
     shootout?: Parameters<BasketballShootout["restore"]>[0];
     swagSprint?: Parameters<GroupSwagSprint["restore"]>[0];
-    hunt?: Parameters<ScavengerHunt["restore"]>[0];
     golf?: Parameters<GroupDeskGolf["restore"]>[0];
     eventStandings?: Parameters<EventStandings["restore"]>[0];
     profileIds?: Map<string, string>;
@@ -826,7 +792,6 @@ export class EventEngine {
     const legacyCoins = this.rcRace.restore(saved.rcRace);
     this.shootout.restore(saved.shootout, rebalancePrizes);
     this.swagSprint.restore(saved.swagSprint, rebalancePrizes);
-    this.hunt.restore(saved.hunt);
     this.golf.restore(saved.golf);
     if (legacyCoins && !saved.eventStandings) this.eventStandings.importRaceCoins(legacyCoins);
     this.state.players = saved.players;
@@ -918,6 +883,7 @@ export class EventEngine {
       if (!savedMount || typeof savedMount.ownerId !== "string" || !savedMount.ownerId ||
         typeof savedMount.ownerName !== "string") continue;
       const kind = isPersonalMountKind(savedMount.kind) ? savedMount.kind : "camel";
+      // Legacy sources: reindeer mounts earned before the hunt was retired.
       const source = isPersonalMountSource(savedMount.source)
         ? savedMount.source
         : kind === "camel" ? "camel-crossing" : kind === "unicorn" ? "dance-off" : "scavenger-hunt";
@@ -1273,7 +1239,7 @@ export class EventEngine {
     const text = kind === "unicorn"
       ? `${player.name} wins the scored Dance-off and earns a unicorn of their own!`
       : kind === "reindeer"
-        ? `${player.name} wins the scored Scavenger Hunt and earns a reindeer of their own!`
+        ? `${player.name} wins a reindeer of their own!`
         : `${player.name} won a camel! Say hi to ${label}.`;
     this.broadcast("toast", { text, tone: "success" });
     this.toast(this.client(sessionId), `Your ${kind} is on the way. Call or ride it within two minutes.`, "success");
@@ -1763,7 +1729,6 @@ export class EventEngine {
       this.rcRace.leave(id, false);
       this.shootout.leave(id, false);
       this.swagSprint.leave(id, false);
-      this.hunt.leave(id, false);
       this.golf.leave(id, false);
       this.cards.leaveEvent(id, false);
       this.relocate(id, to);

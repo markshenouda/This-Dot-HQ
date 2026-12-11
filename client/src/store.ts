@@ -19,7 +19,6 @@ import { CARD_EVENT_PANEL, CARD_LONG_TABLE_PANEL, type CardGamesView } from "@sh
 import { PHOTO_BOOTH } from "@shared/photoBooth";
 import { GROUP_RC_PANEL } from "@shared/rcRace";
 import { GROUP_SWAG_PANEL } from "@shared/swagSprint";
-import { HUNT_ID } from "@shared/scavengerHunt";
 import { GROUP_GOLF_PANEL } from "@shared/deskGolf";
 
 export interface ToastItem {
@@ -82,7 +81,7 @@ interface GameState {
   /** Eye-level walking mode, currently limited to B1. */
   firstPerson: boolean;
   worldPanel: WorldPanel | null;
-  scoreboard: "event" | "race" | "shootout" | "swag" | "hunt" | "card-event" | "golf" | null;
+  scoreboard: "event" | "race" | "shootout" | "swag" | "card-event" | "golf" | null;
   inspectedRackId: string | null;
   basketballRound: BasketballRound | null;
   golfRound: GolfRound | null;
@@ -422,15 +421,12 @@ function applySnapshot() {
   }
   const moved = Boolean(previousSelf && self && (previousSelf.relocationId ?? 0) !== (self.relocationId ?? 0));
   const hosted = hostedPanel(view);
-  const huntStarted = Boolean(view.hunt?.players.some((hunter) => hunter.id === self?.id) &&
-    (view.hunt?.id !== state.view?.hunt?.id || !state.view?.hunt?.players.some((hunter) => hunter.id === self?.id)));
   const cardEventStarted = Boolean(view.cardEvent && view.cardEvent.id !== state.view?.cardEvent?.id);
   let scoreboard = state.scoreboard;
-  if (huntStarted || cardEventStarted || (hosted && hosted !== panel)) scoreboard = null;
+  if (cardEventStarted || (hosted && hosted !== panel)) scoreboard = null;
   else if (state.screen === "game" && state.view) {
     if (view.golfResults && view.golfResults.id !== state.view.golfResults?.id) scoreboard = "golf";
     else if (view.cardEventResults && view.cardEventResults.id !== state.view.cardEventResults?.id) scoreboard = "card-event";
-    else if (view.huntResults && view.huntResults.id !== state.view.huntResults?.id) scoreboard = "hunt";
     else if (view.swagResults && view.swagResults.id !== state.view.swagResults?.id) scoreboard = "swag";
     else if (view.shootoutResults && view.shootoutResults.id !== state.view.shootoutResults?.id) scoreboard = "shootout";
     else if (view.rcResults && view.rcResults.id !== state.view.rcResults?.id) scoreboard = "race";
@@ -448,8 +444,8 @@ function applySnapshot() {
     (gameFloor !== null && (!self?.connected || self.floor !== gameFloor));
   const wasHosted = panel === GROUP_RC_PANEL || panel === SHOOTOUT_ID || panel === GROUP_SWAG_PANEL ||
     panel === CARD_EVENT_PANEL || panel === CARD_LONG_TABLE_PANEL || panel === GROUP_GOLF_PANEL;
-  const resetControls = moved || huntStarted || cardEventStarted || hosted !== (wasHosted ? panel : null);
-  if (resetControls) net.activity(huntStarted ? HUNT_ID : hosted);
+  const resetControls = moved || cardEventStarted || hosted !== (wasHosted ? panel : null);
+  if (resetControls) net.activity(hosted);
   useGame.setState({
     view,
     selfId: net.selfId,

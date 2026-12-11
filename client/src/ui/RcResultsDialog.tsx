@@ -2,7 +2,6 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { BASKETBALL, SHOOTOUT_ID, type ShootoutResults } from "@shared/basketball";
 import { formatRcTime, RC_BONUS_BUMP_LIMIT, RC_LAPS, rcPlace, type RcRaceResults } from "@shared/rcRace";
 import { formatSwagAccuracy, type GroupSwagResults } from "@shared/swagSprint";
-import { HUNT_ID, HUNT_TITLE, type HuntResults } from "@shared/scavengerHunt";
 import { CARD_EVENT_TITLE, type CardEventResults } from "@shared/cardGames";
 import { GOLF_ID, GOLF_MAX_STROKES, GOLF_TITLE, type GroupGolfResults } from "@shared/deskGolf";
 import { EVENT_PERFORMANCE_BONUS, EVENT_SCORED_ROUNDS, eventRoundCoinCap, eventRoundCoinRange, type EventGameId } from "@shared/eventStandings";
@@ -199,66 +198,6 @@ export function SwagResultsDialog() {
         <p>Finish the batch to place. Accuracy ranks first, and the faster finish breaks a tie.</p>
         <PayoutRanges game="swag-sprint" />
         <p>Up to {EVENT_SCORED_ROUNDS["swag-sprint"]} sprints count, worth up to {eventRoundCoinCap("swag-sprint")} coins each. Packing accuracy determines the performance bonus.</p>
-      </details>
-    </MatchResultsDialog>
-  );
-}
-
-const huntLabels: Record<HuntResults["reason"], string> = {
-  complete: "Hunt complete",
-  "time-limit": "Time limit reached",
-  "host-ended": "The host ended the hunt",
-  abandoned: "All hunters left the round",
-};
-
-export function HuntResultsDialog() {
-  const open = useGame((state) => state.scoreboard === "hunt");
-  const results = useGame((state) => state.view?.huntResults);
-  const selfId = useGame((state) => state.selfId);
-  if (!open) return null;
-  const winners = results?.standings.filter((row) => row.place === 1).map((row) => row.name) ?? [];
-  const activeHunters = results?.standings.filter((row) => !row.left).length ?? 0;
-  const soloRun = activeHunters === 1;
-  const soloCompletion = Boolean(results?.scored && soloRun);
-  const headline = results && soloRun && !results.scored ? "Solo run ended early" :
-    winners.length > 1 ? `${winners.join(" & ")} tie for first` :
-      winners.length === 1 ? `${winners[0]} wins!` : results ? "No stops cleared this round" : "No completed hunts yet";
-  const showCoins = Boolean(results?.requestedScored);
-  return (
-    <MatchResultsDialog title="Scavenger Hunt results" game={HUNT_TITLE} status={results ? huntLabels[results.reason] : undefined}
-      scored={results?.requestedScored} headline={headline}>
-      {results && (
-        <div className="rc-result-table-wrap">
-          <table className="rc-result-table" aria-label="Final scavenger hunt standings">
-            <thead><tr><th scope="col">Place</th><th scope="col">Player</th><th scope="col">Stops cleared</th><th scope="col">Last stop</th>{showCoins && <th scope="col">Coins</th>}</tr></thead>
-            <tbody>
-              {results.standings.map((row) => (
-                <tr key={row.id} className={row.place === 1 ? "is-winner" : undefined}>
-                  <td>{row.place ? rcPlace(row.place) : "—"}</td>
-                  <th scope="row">{row.name}{row.id === selfId && <small>You</small>}{row.left && <small>Left round</small>}</th>
-                  <td>{row.solved} / {results.clueCount}</td>
-                  <td>{row.timeMs === null ? "—" : formatRcTime(row.timeMs / 1000)}</td>
-                  {showCoins && <td>{row.coins ? `+${row.coins}` : "0"}</td>}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {soloCompletion && <p className="rc-race-eligibility">Solo completion — all {results?.clueCount} stops cleared. First-place coins and the reindeer.</p>}
-      {results?.requestedScored && !results.scored && soloRun &&
-        <p className="rc-race-eligibility">No prize coins: a solo scored hunt pays only on a full {results.clueCount}-stop finish.</p>}
-      {results?.requestedScored && !results.scored && !soloRun &&
-        <p className="rc-race-eligibility">No prize coins this round: two hunters must each clear a stop.</p>}
-      {results && !results.requestedScored &&
-        <p className="rc-race-eligibility">Practice round — no prize coins.</p>}
-      {results?.scored && <p className="rc-race-eligibility">🏆 First place also earns a personal reindeer trophy.</p>}
-      <details className="rc-reward-rules">
-        <summary>How hunt scores and coins work</summary>
-        <p>Most stops cleared wins. If players clear the same number, the earlier last stop breaks the tie.</p>
-        <PayoutRanges game={HUNT_ID} />
-        <p>Each stop earns a share of the {EVENT_PERFORMANCE_BONUS}-coin performance bonus. First place in a scored hunt also earns a personal reindeer.</p>
-        <p>A solo scored hunt pays first-place coins only when every stop is cleared.</p>
       </details>
     </MatchResultsDialog>
   );

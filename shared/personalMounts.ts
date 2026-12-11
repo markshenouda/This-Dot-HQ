@@ -14,6 +14,7 @@ import { ELEVATOR, isWalkable } from "./world";
  */
 export const PERSONAL_MOUNT_IDS = ["camel", "unicorn", "reindeer"] as const;
 export type PersonalMountKind = MountKind;
+/** "scavenger-hunt" is a legacy award path kept so already-owned reindeer restore. */
 export type PersonalMountSource = "camel-crossing" | "dance-off" | "scavenger-hunt";
 
 export interface PersonalMountState extends CamelState {
@@ -95,8 +96,8 @@ export const PERSONAL_MOUNTS = {
   reindeer: {
     name: "reindeer",
     icon: "🦌",
-    source: "the scored Scavenger Hunt",
-    hint: "Finish first in a scored Scavenger Hunt.",
+    source: "the retired Scavenger Hunt",
+    hint: "A retired trophy — it can no longer be earned.",
   },
 } as const;
 

@@ -5,7 +5,6 @@ import { OFFICE_FLOOR_IDS, floorLabel, type FloorId } from "@shared/constants";
 import { RC_ROUND_MS } from "@shared/rcRace";
 import { BASKETBALL, SHOOTOUT_ID, SHOOTOUT_ROUND_MS } from "@shared/basketball";
 import { SWAG_ROUND_MS, SWAG_SPRINT, formatSwagAccuracy } from "@shared/swagSprint";
-import { HUNT_CLUE_STAGES, HUNT_ID, HUNT_ROUND_MS, HUNT_STAGES, HUNT_TITLE } from "@shared/scavengerHunt";
 import { CARD_EVENT_DURATION_MS, LONG_TABLE_DURATION_MS } from "@shared/cardGames";
 import { GOLF_ID, GOLF_ROUND_MS, GOLF_TITLE } from "@shared/deskGolf";
 import { DESK_GOLF } from "@shared/soloGames";
@@ -262,8 +261,6 @@ export default function AdminDashboard() {
   const topShooters = stats.shootoutResults?.standings.filter((row) => row.place === 1) ?? [];
   const swagSprint = stats.swagSprint;
   const topPackers = stats.swagResults?.standings.filter((row) => row.place === 1) ?? [];
-  const hunt = stats.hunt;
-  const topHunters = stats.huntResults?.standings.filter((row) => row.place === 1) ?? [];
   const cardEvent = stats.cardEvent;
   const cardWinners = stats.cardEventResults?.tables.flatMap(({ standings }) => standings.filter((row) => row.place === 1));
   const cardWinnerNames = cardWinners?.map(({ name }) => name) ?? [];
@@ -276,8 +273,8 @@ export default function AdminDashboard() {
   const drill = stats.serverDrill;
   const drillObjective = serverDrillObjective(drill, Date.now());
   const drillSteps = serverDrillSteps(drill, Date.now());
-  const canPrepareGame = !busy && !lobby && !race && !shootout && !swagSprint && !hunt && !cardEvent && !golf;
-  const gatheringBlocked = Boolean(lobby || race || shootout || swagSprint || hunt || cardEvent || golf || drill.phase === "active");
+  const canPrepareGame = !busy && !lobby && !race && !shootout && !swagSprint && !cardEvent && !golf;
+  const gatheringBlocked = Boolean(lobby || race || shootout || swagSprint || cardEvent || golf || drill.phase === "active");
   const onSourceFloor = stats.players.filter((player) => player.floor === from).length;
   const gameSetup = (game: HostedGameId) => {
     if (lobby?.game !== game) return (
@@ -514,26 +511,6 @@ export default function AdminDashboard() {
           </div>
           <div className="admin-panel-head admin-group-game">
             <div>
-              <h2>{HUNT_TITLE}</h2>
-              <p>{HUNT_CLUE_STAGES.length} clue stops plus a finale across the office floors in {HUNT_ROUND_MS / 60_000} minutes. Four 3D puzzle types; a scored hunt pays coins and awards a personal reindeer to the winner. A solo scored hunt pays only on a full {HUNT_STAGES.length}-stop finish.</p>
-              {stats.huntResults && <p>{topHunters.length
-                ? `Last top score · ${topHunters.map((row) => row.name).join(", ")} · ${topHunters[0].solved} ${topHunters[0].solved === 1 ? "stop" : "stops"}`
-                : "No stops cleared in the last hunt."}</p>}
-            </div>
-            {hunt ? (
-              <div className="admin-race-controls">
-                <span className="admin-player-status" role="status">
-                  {hunt.phase === "countdown" ? "Starting" : "In progress"}
-                  {" · "}{hunt.scored ? "Scored" : "Practice"}
-                  {" · "}{hunt.players} hunting · {hunt.finished} finished
-                </span>
-                <button type="button" className="admin-secondary" disabled={busy}
-                  onClick={() => void runAction({ action: "end-hunt", huntId: hunt.id })}>End hunt</button>
-              </div>
-            ) : gameSetup(HUNT_ID)}
-          </div>
-          <div className="admin-panel-head admin-group-game">
-            <div>
               <h2>This.Cards</h2>
               <p>Dot Bluff seats everyone at tables of 3–8 for {CARD_EVENT_DURATION_MS / 60_000} minutes. The Long Table seats everyone in one room for {LONG_TABLE_DURATION_MS / 60_000} minutes, one speaking turn each.</p>
               {cardWinnerNames.length ? <p>Last winners · {cardWinnerLabel}</p> : null}
@@ -577,7 +554,7 @@ export default function AdminDashboard() {
           <div className="admin-panel-head">
             <div>
               <h2 id="event-standings-title">Event leaderboard</h2>
-              <p>Ranked by prize coins from scored rounds. Hosted games switch to practice once their scored rounds are complete. A solo scored Scavenger Hunt pays the first-place coins only on a full 13-stop finish. Scored Dance-offs and Scavenger Hunts award personal trophy mounts.</p>
+              <p>Ranked by prize coins from scored rounds. Hosted games switch to practice once their scored rounds are complete. Scored Dance-offs award personal trophy mounts.</p>
             </div>
           </div>
           <EventLeaderboard standings={stats.eventStandings ?? []} />

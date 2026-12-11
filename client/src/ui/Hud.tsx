@@ -27,7 +27,6 @@ import { MountHud } from "./MountHud";
 import { PaperPlaneHud, PaperPlaneHitFeedback } from "./PaperPlaneHud";
 import { DanceOffHud } from "./DanceOffHud";
 import { EventCoinBadge } from "./EventLeaderboard";
-import { ScavengerHuntHud } from "./ScavengerHuntHud";
 import { ServerDrillHud } from "./ServerDrillHud";
 import { audioMuted, setAudioMuted, subscribeAudioMuted } from "../game/audio";
 
@@ -62,8 +61,6 @@ export function Hud() {
   const muted = useSyncExternalStore(subscribeAudioMuted, audioMuted, audioMuted);
 
   const self = view?.players.find((player) => player.id === selfId);
-  const hunt = view?.hunt;
-  const hunter = hunt?.players.find((player) => player.id === selfId);
   const mount = ridingCreature(view, selfId);
   const personalMount = view?.personalMounts?.find((mount) => mount.riderId === selfId);
   const dancePlaying = view?.danceOff?.phase === "dancing" && Boolean(view.danceOff.participants.some((player) => player.id === selfId && !player.forfeited));
@@ -236,9 +233,8 @@ export function Hud() {
       <Toasts />
       <PaperPlaneHitFeedback />
       <ServerDrillHud />
-      {hunt && hunter && !modalOpen && <ScavengerHuntHud hunt={hunt} player={hunter} />}
-      <DanceOffHud blocked={modalOpen || Boolean(hunter)} />
-      {showHud && !modalOpen && !dancePlaying && !hunter && <PaperPlaneHud />}
+      <DanceOffHud blocked={modalOpen} />
+      {showHud && !modalOpen && !dancePlaying && <PaperPlaneHud />}
       {showHud && !modalOpen && !paperPlaneMode && !dancePlaying && <CarriedFood />}
       {!dancePlaying && <Joystick />}
       {!dancePlaying && <TouchControls />}

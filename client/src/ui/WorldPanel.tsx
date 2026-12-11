@@ -26,16 +26,12 @@ function GameMenu({ onLeave }: { onLeave: () => void }) {
   const setScoreboard = useGame((state) => state.setScoreboard);
   const shootoutResults = useGame((state) => state.view?.shootoutResults);
   const swagResults = useGame((state) => state.view?.swagResults);
-  const huntResults = useGame((state) => state.view?.huntResults);
   const cardEventResults = useGame((state) => state.view?.cardEventResults);
   const golfResults = useGame((state) => state.view?.golfResults);
-  const hunting = useGame((state) => Boolean(state.view?.hunt?.players.some((hunter) => hunter.id === state.selfId)));
   const actions = [
     { name: "People", detail: "Find your coworkers.", Icon: UsersIcon, action: () => toggleRoster(true) },
-    ...(!hunting ? [
-      { name: "Emotes", detail: "Send a little hello.", Icon: SparklesIcon, action: () => toggleEmoteWheel(true) },
-      { name: "Card table", detail: "Take a seat on Floor 3. Play with coworkers or the computer.", Icon: SparklesIcon, action: () => net.interact("card-table") },
-    ] : []),
+    { name: "Emotes", detail: "Send a little hello.", Icon: SparklesIcon, action: () => toggleEmoteWheel(true) },
+    { name: "Card table", detail: "Take a seat on Floor 3. Play with coworkers or the computer.", Icon: SparklesIcon, action: () => net.interact("card-table") },
     { name: "RC leaderboard", detail: "See the latest race results.", Icon: CoinIcon, action: () => setScoreboard("race") },
     ...(shootoutResults ? [{
       name: "Shootout results", detail: "See the latest basketball standings.", Icon: CoinIcon,
@@ -44,10 +40,6 @@ function GameMenu({ onLeave }: { onLeave: () => void }) {
     ...(swagResults ? [{
       name: "Swag Sprint results", detail: "See the latest packing standings.", Icon: CoinIcon,
       action: () => setScoreboard("swag"),
-    }] : []),
-    ...(huntResults ? [{
-      name: "Scavenger Hunt results", detail: "See the latest hunt standings.", Icon: CoinIcon,
-      action: () => setScoreboard("hunt"),
     }] : []),
     ...(cardEventResults ? [{
       name: "This.Cards results", detail: "See the latest table or Long Table standings.", Icon: CoinIcon,

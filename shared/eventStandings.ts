@@ -2,7 +2,6 @@ import { CARD_GAMES } from "./cardGames";
 import { SHOOTOUT_ID } from "./basketball";
 import { formatRcTime } from "./rcRace";
 import { formatSwagAccuracy } from "./swagSprint";
-import { HUNT_ID, HUNT_TITLE } from "./scavengerHunt";
 import { GOLF_ID, GOLF_TITLE } from "./deskGolf";
 import type { PersonalMountKind } from "./personalMounts";
 
@@ -10,7 +9,6 @@ export const EVENT_GAMES = {
   "rc-race": "Group RC Grand Prix",
   [SHOOTOUT_ID]: "Basketball Shootout",
   "swag-sprint": "Swag Box Sprint",
-  [HUNT_ID]: HUNT_TITLE,
   [GOLF_ID]: GOLF_TITLE,
   "dance-off": "Dance-off",
   "dot-clash": CARD_GAMES["dot-clash"].title,
@@ -26,7 +24,7 @@ export const EVENT_PERFORMANCE_BONUS = EVENT_GAME_BUDGET - EVENT_BASE_PAYOUT[0];
 export const LOCAL_SCORED_GAMES = ["dance-off", "dot-clash"] as const;
 export type LocalScoredGame = typeof LOCAL_SCORED_GAMES[number];
 export const EVENT_SCORED_ROUNDS = {
-  "rc-race": 1, [SHOOTOUT_ID]: 1, "swag-sprint": 2, [HUNT_ID]: 1, [GOLF_ID]: 1,
+  "rc-race": 1, [SHOOTOUT_ID]: 1, "swag-sprint": 2, [GOLF_ID]: 1,
   "dance-off": 2, "dot-clash": 1, "dot-bluff": 3,
 } as const satisfies Record<EventGameId, number>;
 
@@ -96,6 +94,6 @@ export interface EventStanding {
 export function formatEventScore(game: EventGameId, score: number): string {
   if (game === "rc-race") return formatRcTime(score / 1000);
   if (game === "swag-sprint") return `${formatSwagAccuracy(score)} accuracy`;
-  const unit = game === SHOOTOUT_ID ? "basket" : game === HUNT_ID ? "stop" : game === GOLF_ID ? "stroke" : "point";
+  const unit = game === SHOOTOUT_ID ? "basket" : game === GOLF_ID ? "stroke" : "point";
   return `${score.toLocaleString()} ${unit}${score === 1 ? "" : "s"}`;
 }

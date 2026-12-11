@@ -12,7 +12,6 @@ import type { CardGamesView } from "@shared/cardGames";
 import type { PaperPlaneView, PaperPlaneImpact } from "@shared/paperPlanes";
 import type { DanceMove } from "@shared/danceOff";
 import type { GroupPhoto } from "@shared/photoBooth";
-import type { HuntAttemptResult } from "@shared/scavengerHunt";
 
 export interface GameBusEvents {
   welcome: WelcomePayload;
@@ -20,7 +19,6 @@ export interface GameBusEvents {
   motion: OfficeView;
   "cards:state": CardGamesView;
   "photo-booth:photo": GroupPhoto;
-  "hunt:result": HuntAttemptResult;
   "cards:control": string;
   "dance:layout": { height: number };
   "dance:step": DanceMove;

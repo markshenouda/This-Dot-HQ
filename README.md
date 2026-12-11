@@ -239,26 +239,11 @@ orders by clicking supply boxes, return an item by clicking it on the desk,
 and select **Done · ship order**. Keyboard alternatives are **1–6**, **Backspace**
 and **Space**. Results combine item accuracy and a speed bonus.
 
-The **Office Scavenger Hunt** is a hosted 20-minute event with 12 clue stops and
-a finale. Each player gets the stops in a different order, follows a riddle to a
-gold beacon, and uses a personal 3D control panel: lever banks, rotary dials,
-button sequences, and lights-out consoles. Three stops also hide two glowing
-clue chips that unlock the panel. Wrong settings briefly lock the controls, and
-a hint appears after a couple of misses or 45 seconds. The twelve seal letters
-spell the master phrase; return to reception and press the letter tiles in order
-to finish. Panels are personal to each player, so a large group never fights
-over the same lever or waits on shared puzzle state.
-
-A scored hunt pays prize coins for the top placements. A solo scored hunt pays
-the first-place coins only when all thirteen stops are cleared; a partial solo
-run pays nothing and leaves the one scored hunt slot available. First place in a
-scored hunt also earns a personal reindeer. Practice rounds pay no coins.
-
 ## Office and controls
 
 The **office unicorn and Santa’s reindeer** start together near the elevator on secret
 **Floor 9 — Hump Day Disco**. They remain shared loaners that anyone can ride.
-Personal mounts won in Camel Crossing, a scored Dance-off, or a scored Scavenger Hunt
+Personal mounts won in Camel Crossing or a scored Dance-off
 appear beside their owner on the floor where they were won and stay there; they do not
 follow you between floors. They are yours permanently. After two minutes without a
 ride or recall, a personal mount hides to keep the office from getting crowded; its
@@ -288,10 +273,10 @@ elevator with its rider. Personal mounts pace on the floor where they appeared a
 are rideable only by that owner. Each HUD card shows the time left before that mount
 hides, or **Away** with a **Recall** button. Riding or recalling refreshes the
 two-minute timer; the mount is yours permanently. Win a scored Dance-off to earn a
-personal unicorn, or finish first in a scored Scavenger Hunt to earn a personal
-reindeer. Hop off before using other activities, and put away any food before
-mounting. The shared unicorn and reindeer stay where they are parked and return to
-their own Floor 9 spots when their rider disconnects. A personal mount stays where
+personal unicorn. Already-owned mounts, such as reindeer won before that event
+was retired, stay rideable. Hop off before using other activities, and put away
+any food before mounting. The shared unicorn and reindeer stay where they are
+parked and return to their own Floor 9 spots when their rider disconnects. A personal mount stays where
 it was left and does not follow you between floors.
 
 Four floors offer project desks, reception, QA, the Swag Store, conference

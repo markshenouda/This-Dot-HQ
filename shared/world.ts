@@ -291,8 +291,7 @@ const SALES_PROPS: PropDef[] = [
 
   { id: "filing-a", kind: "filing", x: -10.35, z: 1.05, solid: { w: 0.55, d: 0.5 } },
   { id: "filing-b", kind: "filing", x: -10.35, z: 2.05, solid: { w: 0.55, d: 0.5 } },
-  // Keep the reference books clear of the whiteboard so the wall can be read
-  // and used for the scavenger hunt.
+  // Keep the reference books clear of the whiteboard so the wall can be read.
   { id: "bookshelf-main", kind: "bookshelf", x: -10.35, z: -2.2, solid: { w: 0.5, d: 1.3 } },
   { id: "whiteboard-west", kind: "whiteboard", x: -10.885, z: -0.6, y: 1.65, rotation: Math.PI / 2, w: 2.2, h: 1.05, solid: false },
   { id: "bullpen-notices", kind: "noticeboard", x: -10.885, z: 1.88, y: 1.82, rotation: Math.PI / 2, w: 1.45, h: 0.82, solid: false },

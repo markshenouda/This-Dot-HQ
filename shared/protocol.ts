@@ -14,9 +14,7 @@ import type { GroupRcAction, GroupRcView, RcRaceResults } from "./rcRace";
 import type { EventScoring, EventStanding } from "./eventStandings";
 import type { ShootoutAction, ShootoutResults, ShootoutView } from "./basketball";
 import type { GroupSwagAction, GroupSwagResults, GroupSwagView } from "./swagSprint";
-import type { HuntAction, HuntAttemptResult, HuntResults, HuntView } from "./scavengerHunt";
 import type { HostedGameLobby } from "./event";
-
 export interface PlayerView {
   id: string;
   name: string;
@@ -67,8 +65,6 @@ export interface OfficeView extends Record<CreatureId, CreatureState> {
   shootoutResults: ShootoutResults | null;
   swagSprint: GroupSwagView | null;
   swagResults: GroupSwagResults | null;
-  hunt: HuntView | null;
-  huntResults: HuntResults | null;
   cardEvent: CardEventView | null;
   cardEventResults: CardEventResults | null;
   groupGolf: GroupGolfView | null;
@@ -217,7 +213,6 @@ export interface ClientMessages {
   "rc-race": GroupRcAction;
   "basketball-shootout": ShootoutAction;
   "group-swag-sprint": GroupSwagAction;
-  "scavenger-hunt": HuntAction;
   "group-desk-golf": GroupGolfAction;
   "personal-mount": PersonalMountAction;
 }
@@ -235,7 +230,6 @@ export interface ServerMessages {
   fx: FxPayload;
   "cards:state": CardGamesView;
   "photo-booth:photo": GroupPhoto;
-  "hunt:result": HuntAttemptResult;
   "plane:launched": PaperPlaneView;
   "plane:impact": PaperPlaneImpact;
 }

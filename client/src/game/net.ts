@@ -21,7 +21,6 @@ import type { PhotoBoothAction } from "@shared/photoBooth";
 import type { GroupRcAction } from "@shared/rcRace";
 import { SHOOTOUT_ID, type ShootoutAction } from "@shared/basketball";
 import { GROUP_SWAG_PANEL, type GroupSwagAction } from "@shared/swagSprint";
-import { HUNT_ID, type HuntAction } from "@shared/scavengerHunt";
 import { GROUP_GOLF_PANEL, type GroupGolfAction } from "@shared/deskGolf";
 import type { PersonalMountAction, PersonalMountKind } from "@shared/personalMounts";
 import { bus } from "./bus";
@@ -174,7 +173,6 @@ class NetClient {
         } else if (type === "toast") bus.emit("toast", payload);
         else if (type === "cards:state") bus.emit("cards:state", payload);
         else if (type === "photo-booth:photo") bus.emit("photo-booth:photo", payload);
-        else if (type === "hunt:result") bus.emit("hunt:result", payload);
         else if (type === "emote") bus.emit("emote", payload);
         else if (type === "fx") bus.emit("fx", payload);
         else if (type === "correction") bus.emit("correction", payload);
@@ -388,13 +386,6 @@ class NetClient {
     }
     this.send(GROUP_SWAG_PANEL, payload);
     return true;
-  }
-  scavengerHunt(payload: HuntAction) {
-    if (!this.connected) {
-      bus.emit("toast", { text: "Reconnecting to the scavenger hunt…", tone: "warn" });
-      return;
-    }
-    this.send(HUNT_ID, payload);
   }
   groupGolf(payload: GroupGolfAction): boolean {
     if (!this.connected) {

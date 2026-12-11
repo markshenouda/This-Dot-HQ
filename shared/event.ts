@@ -3,7 +3,6 @@ import type { GroupRcSummary, RcRaceResults } from "./rcRace";
 import type { EventGameId, EventScoring, EventStanding, LocalScoredGame } from "./eventStandings";
 import { SHOOTOUT_ID, type ShootoutResults, type ShootoutSummary } from "./basketball";
 import type { GroupSwagResults, GroupSwagSummary } from "./swagSprint";
-import { HUNT_ID, type HuntResults, type HuntSummary } from "./scavengerHunt";
 import { CARD_GAMES, type CardEventFormat, type CardEventResults, type CardEventView } from "./cardGames";
 import { GOLF_ID, type GroupGolfResults, type GroupGolfSummary } from "./deskGolf";
 import type { ServerDrillState } from "./serverDrill";
@@ -16,7 +15,6 @@ export const HOSTED_GAME_MIN_PLAYERS = {
   "rc-race": 1,
   [SHOOTOUT_ID]: 1,
   "swag-sprint": 1,
-  [HUNT_ID]: 1,
   "dot-bluff": CARD_GAMES["dot-bluff"].minPlayers,
   [GOLF_ID]: 1,
 } as const satisfies Partial<Record<EventGameId, number>>;
@@ -66,8 +64,6 @@ export interface EventStats {
   shootoutResults: ShootoutResults | null;
   swagSprint: GroupSwagSummary | null;
   swagResults: GroupSwagResults | null;
-  hunt: HuntSummary | null;
-  huntResults: HuntResults | null;
   cardEvent: CardEventView | null;
   cardEventResults: CardEventResults | null;
   groupGolf: GroupGolfSummary | null;
@@ -90,7 +86,6 @@ export type AdminAction =
   | { action: "end-race"; raceId: string }
   | { action: "end-shootout"; shootoutId: string }
   | { action: "end-swag"; sprintId: string }
-  | { action: "end-hunt"; huntId: string }
   | { action: "end-card-event"; eventId: string }
   | { action: "end-golf"; golfId: string }
   | { action: "score-next"; game: LocalScoredGame; enabled: boolean };

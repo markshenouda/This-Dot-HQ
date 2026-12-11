@@ -4,7 +4,7 @@ import { useGame } from "./store";
 import { Hud } from "./ui/Hud";
 import { Lobby } from "./ui/Lobby";
 import { SystemLogin } from "./ui/SystemLogin";
-import { CardEventResultsDialog, GolfResultsDialog, HuntResultsDialog, RcResultsDialog, ShootoutResultsDialog, SwagResultsDialog } from "./ui/RcResultsDialog";
+import { CardEventResultsDialog, GolfResultsDialog, RcResultsDialog, ShootoutResultsDialog, SwagResultsDialog } from "./ui/RcResultsDialog";
 import { CardEventNotice } from "./ui/cards/CardEventNotice";
 import { EventLeaderboardDialog } from "./ui/EventLeaderboard";
 
@@ -91,7 +91,7 @@ export function App() {
         <div className="lobby is-office-entry"><SystemLogin onPower={powerOn} requireActivation={false} /></div>
       )}
       {!hostedLobby && screen === "game" && bootPhase === "ready" && (
-        <><CardEventNotice /><RcResultsDialog /><ShootoutResultsDialog /><SwagResultsDialog /><HuntResultsDialog />
+        <><CardEventNotice /><RcResultsDialog /><ShootoutResultsDialog /><SwagResultsDialog />
           <CardEventResultsDialog /><GolfResultsDialog /><EventLeaderboardDialog /></>
       )}
     </div>

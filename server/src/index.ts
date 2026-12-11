@@ -361,13 +361,12 @@ export class EventServer implements DurableObject {
       const previousResults = this.engine.rcRace.results;
       const previousShootout = this.engine.shootout.results;
       const previousSwag = this.engine.swagSprint.results;
-      const previousHunt = this.engine.hunt.results;
       const previousCardEvent = this.engine.cards.eventResults;
       const previousGolf = this.engine.golf.results;
       const previousStandings = this.engine.eventStandings.view;
       this.engine.tick();
       if (this.engine.rcRace.results !== previousResults || this.engine.shootout.results !== previousShootout ||
-        this.engine.swagSprint.results !== previousSwag || this.engine.hunt.results !== previousHunt ||
+        this.engine.swagSprint.results !== previousSwag ||
         this.engine.cards.eventResults !== previousCardEvent || this.engine.golf.results !== previousGolf ||
         this.engine.eventStandings.view !== previousStandings)
         await this.checkpoint();
@@ -670,11 +669,6 @@ export class EventServer implements DurableObject {
           return json({ error: "That sprint has already ended." }, 409);
         message = "The Swag Box Sprint has ended.";
         break;
-      case "end-hunt":
-        if (!this.engine.hunt.end(body.huntId))
-          return json({ error: "That hunt has already ended." }, 409);
-        message = "The Office Scavenger Hunt has ended.";
-        break;
       case "end-card-event":
         if (!this.engine.cards.endEvent(body.eventId))
           return json({ error: "That card event has already ended." }, 409);
@@ -744,7 +738,6 @@ export class EventServer implements DurableObject {
     const previousResults = this.engine.rcRace.results;
     const previousShootout = this.engine.shootout.results;
     const previousSwag = this.engine.swagSprint.results;
-    const previousHunt = this.engine.hunt.results;
     const previousCardEvent = this.engine.cards.eventResults;
     const previousGolf = this.engine.golf.results;
     const previousStandings = this.engine.eventStandings.view;
@@ -755,7 +748,6 @@ export class EventServer implements DurableObject {
     const resultsChanged = this.engine.rcRace.results !== previousResults ||
       this.engine.shootout.results !== previousShootout ||
       this.engine.swagSprint.results !== previousSwag ||
-      this.engine.hunt.results !== previousHunt ||
       this.engine.cards.eventResults !== previousCardEvent ||
       this.engine.golf.results !== previousGolf ||
       this.engine.eventStandings.view !== previousStandings;
