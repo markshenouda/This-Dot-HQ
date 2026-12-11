@@ -5,8 +5,9 @@ test.afterEach(async ({ page }) => { await page.request.post("/api/leave"); });
 
 async function join(page: Page, name: string) {
   await page.goto("/");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
-  await page.getByRole("textbox", { name: "Your name" }).fill(name);
+  await page.getByRole("textbox", { name: "Your first name" }).fill(name);
   await page.getByRole("button", { name: "Enter the office" }).click();
   await expect(page.locator(".scene-name.is-local")).toHaveText(name);
 }
@@ -16,13 +17,13 @@ const openComputer = approachComputer;
 test("the workstation preserves legacy notes, checklists, window layout and wallpaper across visits", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await join(page, "Notebook Visitor");
-  await page.evaluate(() => localStorage.setItem("clocked-in:branch-os:notes:notebook visitor", "Keep this original note."));
+  await join(page, "NotebookVisitor");
+  await page.evaluate(() => localStorage.setItem("clocked-in:branch-os:notes:notebookvisitor", "Keep this original note."));
   await openComputer(page);
   const computer = page.getByRole("dialog", { name: "Office computer", exact: true });
   const desktopApps = computer.getByRole("navigation", { name: "Desktop apps" });
   const openApps = computer.getByRole("navigation", { name: "Open apps" });
-  await expect(computer.getByRole("heading", { name: "Hey, Notebook Visitor." })).toBeVisible();
+  await expect(computer.getByRole("heading", { name: "Hey, NotebookVisitor." })).toBeVisible();
   await page.screenshot({ path: "test-results/computer-dotnet-desktop.png" });
 
   await desktopApps.getByRole("button", { name: "Notepad", exact: true }).click();
@@ -100,24 +101,24 @@ test("the workstation preserves legacy notes, checklists, window layout and wall
 });
 
 test("DotNet follows live coworkers and floors, and Notepad reports a failed save", async ({ page, browser }) => {
-  await join(page, "DotNet Visitor");
+  await join(page, "DotNetVisitor");
   await openComputer(page);
   const computer = page.getByRole("dialog", { name: "Office computer", exact: true });
   const dotnet = computer.getByRole("region", { name: "DotNet", exact: true });
   const pages = dotnet.getByRole("navigation", { name: "DotNet pages" });
   await pages.getByRole("button", { name: "People", exact: true }).click();
-  await expect(dotnet.getByRole("list", { name: "Online coworkers" })).toContainText("DotNet Visitor");
+  await expect(dotnet.getByRole("list", { name: "Online coworkers" })).toContainText("DotNetVisitor");
   const coworker = await browser.newContext({ baseURL: new URL(page.url()).origin });
   try {
     const peer = await coworker.newPage();
-    await join(peer, "Directory Coworker");
-    await expect(dotnet.getByRole("list", { name: "Online coworkers" })).toContainText("Directory Coworker");
+    await join(peer, "DirectoryCoworker");
+    await expect(dotnet.getByRole("list", { name: "Online coworkers" })).toContainText("DirectoryCoworker");
     const elevator = peer.getByRole("button", { name: /Use the elevator/ });
     await peer.keyboard.down("d");
     try { await expect(elevator).toBeVisible(); } finally { await peer.keyboard.up("d"); }
     await elevator.click();
     await peer.getByRole("button", { name: /Floor 2/ }).click();
-    await dotnet.getByRole("searchbox", { name: "Find a coworker" }).fill("Directory Coworker");
+    await dotnet.getByRole("searchbox", { name: "Find a coworker" }).fill("DirectoryCoworker");
     await dotnet.getByRole("combobox", { name: "Filter people by floor" }).selectOption("2");
     await expect(dotnet.getByRole("list", { name: "Online coworkers" }).getByRole("listitem")).toHaveCount(1);
     await expect(dotnet.getByRole("list", { name: "Online coworkers" })).toContainText("Floor 2 · Team Rooms");
@@ -129,7 +130,7 @@ test("DotNet follows live coworkers and floors, and Notepad reports a failed sav
     await dotnet.getByRole("button", { name: "See people on Floor 2" }).click();
     await expect(dotnet.getByRole("searchbox", { name: "Find a coworker" })).toHaveValue("");
     await peer.request.post("/api/leave");
-    await expect(dotnet.getByRole("list", { name: "Online coworkers" })).not.toContainText("Directory Coworker");
+    await expect(dotnet.getByRole("list", { name: "Online coworkers" })).not.toContainText("DirectoryCoworker");
   } finally { await coworker.close(); }
 
   await pages.getByRole("button", { name: "Home", exact: true }).click();

@@ -16,10 +16,11 @@ test("the elevator opens a first-person cabin with accessible floor buttons and 
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
-  await page.getByRole("textbox", { name: "Your name" }).fill("Cabin Visitor");
+  await page.getByRole("textbox", { name: "Your first name" }).fill("CabinVisitor");
   await page.getByRole("button", { name: "Enter the office" }).click();
-  await expect(page.locator(".scene-name.is-local")).toHaveText("Cabin Visitor");
+  await expect(page.locator(".scene-name.is-local")).toHaveText("CabinVisitor");
 
   const enter = page.getByRole("button", { name: /Use the elevator/ });
   await page.keyboard.down("d");

@@ -2,8 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 
 async function join(page: Page, name: string) {
   await page.goto("/");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
-  await page.getByRole("textbox", { name: "Your name" }).fill(name);
+  await page.getByRole("textbox", { name: "Your first name" }).fill(name);
   await expect(page.getByRole("combobox", { name: "Room" })).toHaveCount(0);
   await page.getByRole("button", { name: "Enter the office" }).click();
   await expect(page.locator(".scene-name.is-local")).toHaveText(name);
@@ -43,12 +44,12 @@ test("admin password protects live attendance and refresh preserves one particip
         })
       ).status(),
     ).toBe(403);
-    await join(first, "Event Alice");
-    await join(second, "Event Bob");
+    await join(first, "EventAlice");
+    await join(second, "EventBob");
     await expect(
       first
         .locator(".scene-name:not(.is-local)")
-        .filter({ hasText: "Event Bob" }),
+        .filter({ hasText: "EventBob" }),
     ).toBeVisible();
     await expect(first.locator(".scene-name.is-npc")).toHaveCount(0);
     await first.getByRole("button", { name: "Game menu" }).click();
@@ -67,24 +68,24 @@ test("admin password protects live attendance and refresh preserves one particip
     await expect(page.locator(".scene-layer canvas")).toHaveCount(0);
     await first.reload();
     await expect(first.locator(".scene-name.is-local")).toHaveText(
-      "Event Alice",
+      "EventAlice",
     );
     await expect(page.getByLabel("Online now", { exact: true })).toHaveText(
       "2",
     );
     await expect(
-      page.getByRole("row").filter({ hasText: "Event Alice" }),
+      page.locator("#players").getByRole("row").filter({ hasText: "EventAlice" }),
     ).toHaveCount(1);
     await page.reload();
     await expect(
       page.getByRole("heading", { name: "Event overview" }),
     ).toBeVisible();
-    await page.getByLabel("Search players").fill("Alice");
+    await page.getByLabel("Search players").fill("EventAlice");
     await expect(
-      page.getByRole("row").filter({ hasText: "Event Bob" }),
+      page.locator("#players").getByRole("row").filter({ hasText: "EventBob" }),
     ).toHaveCount(0);
     await expect(
-      page.getByRole("row").filter({ hasText: "Event Alice" }),
+      page.locator("#players").getByRole("row").filter({ hasText: "EventAlice" }),
     ).toHaveCount(1);
     await page.getByLabel("Search players").fill("");
     await page.screenshot({

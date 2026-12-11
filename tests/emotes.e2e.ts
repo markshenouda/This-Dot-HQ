@@ -4,8 +4,9 @@ test.afterEach(async ({ page }) => { await page.request.post("/api/leave"); });
 
 async function join(page: Page, name: string) {
   await page.goto("/");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
-  await page.getByRole("textbox", { name: "Your name" }).fill(name);
+  await page.getByRole("textbox", { name: "Your first name" }).fill(name);
   await page.getByRole("button", { name: "Enter the office" }).click();
   await expect(page.locator(".scene-name.is-local")).toHaveText(name);
 }
@@ -13,7 +14,7 @@ async function join(page: Page, name: string) {
 test("Q opens a circular emote menu with keyboard, pointer and small-screen controls", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await join(page, "Radial Visitor");
+  await join(page, "RadialVisitor");
   await page.keyboard.press("q");
   const wheel = page.getByRole("dialog", { name: "Office emotes", exact: true });
   await expect(page.locator(".emote-backdrop")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -72,7 +73,7 @@ test("the radial menu supports touch selection with reduced motion", async ({ br
   const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: { width: 320, height: 740 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" });
   const page = await context.newPage();
   try {
-    await join(page, "Touch Emotes");
+    await join(page, "TouchEmotes");
     await page.getByRole("button", { name: "Game menu" }).tap();
     await page.getByRole("button", { name: "Emotes", exact: true }).tap();
     const wheel = page.getByRole("dialog", { name: "Office emotes", exact: true });

@@ -14,12 +14,13 @@ test("event games are unavailable while the office and attendance still work", a
   });
   try {
     await page.goto("/");
+    await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
     await page.getByRole("button", { name: "Enter office", exact: true }).click();
-    await page.getByRole("textbox", { name: "Your name" }).fill("Office Explorer");
+    await page.getByRole("textbox", { name: "Your first name" }).fill("OfficeExplorer");
     await page.getByRole("button", { name: "Enter the office" }).click();
-    await expect(page.locator(".scene-name.is-local")).toHaveText("Office Explorer");
+    await expect(page.locator(".scene-name.is-local")).toHaveText("OfficeExplorer");
     const controls = page.getByRole("toolbar", { name: "Office controls" });
-    await expect(controls.getByRole("button")).toHaveCount(1);
+    await expect(controls.getByRole("button")).toHaveCount(3);
     await expect(controls.getByRole("button", { name: "Game menu" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Event games" })).toHaveCount(0);
 
@@ -28,10 +29,11 @@ test("event games are unavailable while the office and attendance still work", a
     await admin.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(admin.getByRole("heading", { name: "Event overview" })).toBeVisible();
     await expect(admin.getByLabel("Online now", { exact: true })).toHaveText("1");
-    await expect(admin.getByRole("row").filter({ hasText: "Office Explorer" })).toBeVisible();
+    await expect(admin.locator("#players").getByRole("row").filter({ hasText: "OfficeExplorer" })).toBeVisible();
     await expect(admin.getByRole("link", { name: "Team games" })).toHaveCount(0);
     await expect(admin.getByRole("heading", { name: "Team games" })).toHaveCount(0);
-    await expect(admin.getByRole("button", { name: /^Start |End stage early/ })).toHaveCount(0);
+    await expect(admin.getByRole("button", { name: "Start game" })).toHaveCount(0);
+    await expect(admin.getByRole("button", { name: /End stage early/ })).toHaveCount(0);
     const retiredCommand = await admin.request.post("/api/admin/command", {
       data: { action: "start", game: "raid", stageId: 0 },
     });
@@ -41,8 +43,8 @@ test("event games are unavailable while the office and attendance still work", a
     await expect(page.getByRole("dialog", { name: "Event games" })).toHaveCount(0);
 
     await page.reload();
-    await expect(page.locator(".scene-name.is-local")).toHaveText("Office Explorer");
-    await expect(controls.getByRole("button")).toHaveCount(1);
+    await expect(page.locator(".scene-name.is-local")).toHaveText("OfficeExplorer");
+    await expect(controls.getByRole("button")).toHaveCount(3);
     await expect(page.getByRole("button", { name: "Event games" })).toHaveCount(0);
     expect(messageTypes).toContain("snapshot");
     expect(messageTypes).not.toContain("offsite:state");

@@ -4,8 +4,9 @@ import { approachComputer } from "./computerHelpers";
 test.afterEach(async ({ page }) => { await page.request.post("/api/leave"); });
 async function workstation(page: Page, name: string) {
   await page.goto("/");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
-  await page.getByRole("textbox", { name: "Your name" }).fill(name);
+  await page.getByRole("textbox", { name: "Your first name" }).fill(name);
   await page.getByRole("button", { name: "Enter the office" }).click();
   await expect(page.locator(".scene-name.is-local")).toHaveText(name);
   await approachComputer(page);
@@ -22,7 +23,7 @@ async function app(page: Page, name: string) {
 test("desktop apps save drawings, wallpapers, avatar photos, notes and plant progress", async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
-  await workstation(page, "Creative Visitor");
+  await workstation(page, "CreativeVisitor");
   const paint = await app(page, "Dot Paint");
   await paint.getByRole("textbox", { name: "Drawing title" }).fill("My pixel flower");
   await paint.getByRole("button", { name: "Color 3", exact: true }).click();
@@ -32,7 +33,7 @@ test("desktop apps save drawings, wallpapers, avatar photos, notes and plant pro
   await page.mouse.down(); await page.mouse.move(box!.x + box!.width * .75, box!.y + box!.height * .75, { steps: 12 }); await page.mouse.up();
   await paint.getByRole("button", { name: "Save drawing", exact: true }).click();
   await expect(paint.getByRole("status")).toHaveText("Drawing saved in File Cabinet.");
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("clocked-in:branch-os:files:creative visitor")!)[0].pixels.filter((pixel: number) => pixel !== 0).length)).toBeGreaterThan(10);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("clocked-in:branch-os:files:creativevisitor")!)[0].pixels.filter((pixel: number) => pixel !== 0).length)).toBeGreaterThan(10);
   await paint.getByRole("button", { name: "Use as wallpaper" }).click();
   expect(await page.locator(".branch-workspace").evaluate((element) => element.getAttribute("style")?.includes("data:image/png"))).toBe(true);
   await page.screenshot({ path: "test-results/apps-paint-desktop.png" });
@@ -102,13 +103,15 @@ test("Web Audio radio produces sound, respects mute, and stops on close; Snake p
       createAnalyser() { const meter = super.createAnalyser(); target.radioMeters.push(meter); return meter; }
     };
   });
-  await workstation(page, "Radio Visitor");
+  await workstation(page, "RadioVisitor");
   const radio = await app(page, "Office Radio");
   const contextState = () => page.evaluate(() => (window as any).radioContexts.at(-1)?.state);
   const level = () => page.evaluate(() => { const meter = (window as any).radioMeters.at(-1); if (!meter) return 0; const data = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(data); return Math.max(...data.map(Math.abs)); });
-  expect(await page.evaluate(() => (window as any).radioContexts.length)).toBe(0);
+  // Ambient office audio may own contexts; the radio must add exactly its own.
+  const contextsBefore = await page.evaluate(() => (window as any).radioContexts.length);
   await radio.getByRole("button", { name: "Play radio", exact: true }).click();
   await expect.poll(contextState).toBe("running");
+  await expect.poll(() => page.evaluate((base) => (window as any).radioContexts.length, contextsBefore)).toBe(contextsBefore + 1);
   await expect.poll(level).toBeGreaterThan(.0001);
   await radio.getByRole("button", { name: /101.8.*Pixel FM/ }).click();
   await radio.getByRole("slider", { name: "Radio volume" }).focus(); await page.keyboard.press("ArrowRight");

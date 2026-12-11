@@ -6,9 +6,10 @@ test.afterEach(async ({ page }) => { await page.request.post("/api/leave"); });
 async function join(page: Page, name: string) {
   await page.bringToFront();
   await page.goto("/");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
-  await expect(page.getByRole("textbox", { name: "Your name" })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("textbox", { name: "Your name" }).fill(name);
+  await expect(page.getByRole("textbox", { name: "Your first name" })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("textbox", { name: "Your first name" }).fill(name);
   await page.getByRole("button", { name: "Enter the office", exact: true }).click();
   await expect(page.locator(".scene-name.is-local")).toHaveText(name);
   await expect(page.locator(".loading-screen")).toHaveCount(0);
@@ -70,7 +71,7 @@ async function microwave(page: Page) {
 test("snacks dispense, can be carried, and are consumed; lunch heats and can be eaten at a seat", async ({ page }) => {
   test.setTimeout(90_000);
   const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
-  await join(page, "Kitchen Visitor");
+  await join(page, "KitchenVisitor");
   await approachKitchen(page);
   await page.getByRole("button", { name: /Use vending machine/ }).click();
   const vending = page.getByRole("dialog", { name: "Vending machine" });
@@ -134,7 +135,7 @@ test("snacks dispense, can be carried, and are consumed; lunch heats and can be 
 
 test("appliance ownership and carried food are shared; remote and invalid food actions are rejected", async ({ page, browser }) => {
   test.setTimeout(90_000);
-  await join(page, "Lunch Owner"); await approachKitchen(page);
+  await join(page, "LunchOwner"); await approachKitchen(page);
   await (await fridge(page)).getByRole("button", { name: /Veggie curry/ }).click();
   const oven = await microwave(page);
   await oven.getByRole("button", { name: "Put lunch in microwave" }).click();
@@ -142,7 +143,7 @@ test("appliance ownership and carried food are shared; remote and invalid food a
   await page.keyboard.press("Escape");
   const peer = await browser.newPage({ baseURL: test.info().project.use.baseURL, viewport: { width: 1600, height: 900 } });
   try {
-    await join(peer, "Snack Guest");
+    await join(peer, "SnackGuest");
     // The guest is at reception: a raw request cannot take food from distant appliances.
     await requestFood(peer, { action: "take-lunch", id: "rice" });
     await requestFood(peer, { action: "collect-lunch" });
@@ -151,17 +152,17 @@ test("appliance ownership and carried food are shared; remote and invalid food a
     await peer.bringToFront(); await approachKitchen(peer);
     await walk(peer, "w", "y", -7.4, false);
     const guestOven = await microwave(peer);
-    await expect(guestOven).toContainText("Lunch Owner’s lunch");
+    await expect(guestOven).toContainText("LunchOwner’s lunch");
     await expect(guestOven.getByRole("button", { name: "Take hot lunch" })).toHaveCount(0);
     await requestFood(peer, { action: "collect-lunch" });
     await expect(peer.locator(".toast-stack")).toContainText("belongs to another coworker");
     await page.bringToFront();
     await page.getByRole("button", { name: /Use microwave/ }).click();
     await oven.getByRole("button", { name: "Take hot lunch" }).click();
-    await expect.poll(async () => (await state(peer)).players?.find((entry: { name: string }) => entry.name === "Lunch Owner")?.food?.heated).toBe(true);
+    await expect.poll(async () => (await state(peer)).players?.find((entry: { name: string }) => entry.name === "LunchOwner")?.food?.heated).toBe(true);
     await page.getByRole("button", { name: /Eat lunch/ }).click();
-    await expect.poll(async () => (await state(peer)).players?.find((entry: { name: string }) => entry.name === "Lunch Owner")?.eatingUntil ?? 0).toBeGreaterThan(0);
-    await expect.poll(async () => (await state(peer)).players?.find((entry: { name: string }) => entry.name === "Lunch Owner")?.food).toBeNull();
+    await expect.poll(async () => (await state(peer)).players?.find((entry: { name: string }) => entry.name === "LunchOwner")?.eatingUntil ?? 0).toBeGreaterThan(0);
+    await expect.poll(async () => (await state(peer)).players?.find((entry: { name: string }) => entry.name === "LunchOwner")?.food).toBeNull();
   } finally { await peer.request.post("/api/leave"); await peer.close(); }
 });
 
@@ -170,7 +171,7 @@ test.use({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true
 test("the kitchen fits small touch screens, returns lunch to the fridge, and cancels heating", async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => { const now = Date.now.bind(Date); Date.now = () => now() + 30_000; });
-  await join(page, "Touch Lunch"); await approachKitchen(page);
+  await join(page, "TouchLunch"); await approachKitchen(page);
   const fridgePanel = await fridge(page);
   await page.screenshot({ path: "test-results/kitchen-fridge-mobile.png" });
   const bounds = await fridgePanel.boundingBox(); expect(bounds?.width).toBeLessThanOrEqual(350); expect(bounds?.x).toBeGreaterThanOrEqual(0);

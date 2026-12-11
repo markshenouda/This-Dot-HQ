@@ -19,10 +19,11 @@ test("portrait touch play supports movement, menus, rotation, and the elevator",
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
   await page.getByRole("button", { name: "Enter office", exact: true }).tap();
-  await page.getByRole("textbox", { name: "Your name" }).fill("Portrait Visitor");
+  await page.getByRole("textbox", { name: "Your first name" }).fill("PortraitVisitor");
   await page.getByRole("button", { name: "Enter the office", exact: true }).tap();
-  await expect(page.locator(".scene-name.is-local")).toHaveText("Portrait Visitor");
+  await expect(page.locator(".scene-name.is-local")).toHaveText("PortraitVisitor");
   await expect(page.locator(".loading-screen")).toHaveCount(0);
   const initial = await playerPosition(page);
   expect(initial).toBeTruthy();
@@ -57,7 +58,7 @@ test("portrait touch play supports movement, menus, rotation, and the elevator",
     await expect(page.getByRole("button", { name: "Game menu" })).toBeInViewport({ ratio: 1 });
     await page.getByRole("button", { name: "Game menu" }).tap();
     await page.getByRole("button", { name: "People", exact: true }).tap();
-    await expect(page.locator(".roster-row").filter({ hasText: "Portrait Visitor" })).toBeVisible();
+    await expect(page.locator(".roster-row").filter({ hasText: "PortraitVisitor" })).toBeVisible();
     await page.getByRole("button", { name: "Close directory" }).tap();
     await page.getByRole("button", { name: "Game menu" }).tap();
     await page.getByRole("button", { name: "Emotes", exact: true }).tap();

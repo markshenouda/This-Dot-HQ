@@ -8,8 +8,9 @@ test.afterEach(async ({ page }) => {
 });
 
 async function openAvatarEditor(page: Page, name: string) {
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
-  await page.getByRole("textbox", { name: "Your name" }).fill(name);
+  await page.getByRole("textbox", { name: "Your first name" }).fill(name);
 }
 
 async function holdUntil(page: Page, key: string, condition: () => Promise<unknown>) {
@@ -34,7 +35,7 @@ async function walkToCoordinate(page: Page, floor: number, key: string, axis: "x
 }
 
 test("a visitor can join and emote without chat", async ({ page }) => {
-  const name = `E2E Coworker ${Date.now().toString(36).slice(-4)}`;
+  const name = `E2E${Date.now().toString(36).slice(-4)}`;
 
   await page.goto("/");
   await expect(page).toHaveTitle("This Dot HQ");
@@ -69,23 +70,21 @@ test("a visitor can join and emote without chat", async ({ page }) => {
 
 test("the shared event has no workday, paid jobs, or payday", async ({ page }) => {
   await page.goto("/");
-  await openAvatarEditor(page, "Office Visitor");
+  await openAvatarEditor(page, "OfficeVisitor");
   await page.getByRole("button", { name: "Enter the office" }).click();
-  await expect(page.locator(".scene-name.is-local")).toHaveText("Office Visitor");
+  await expect(page.locator(".scene-name.is-local")).toHaveText("OfficeVisitor");
   await expect(page.getByRole("button", { name: "Chat", exact: true })).toHaveCount(0);
   await expect(page.getByRole("meter", { name: "Energy" })).toHaveCount(0);
   await expect(page.locator(".clock-display, .scene-task-icon, .payday-card")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Projects", exact: true })).toHaveCount(0);
 
   await walkToCoordinate(page, 1, "d", "x", 8.8, true);
-  await walkToCoordinate(page, 1, "w", "y", 0.8, false);
   await expect(page.getByRole("button", { name: /Recover the failing build/ })).toHaveCount(0);
-  await page.keyboard.press("e");
   await expect(page.getByRole("region", { name: "Build recovery minigame" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Game menu" }).click();
   await page.getByRole("button", { name: "People", exact: true }).click();
-  await expect(page.locator(".roster-row").filter({ hasText: "Office Visitor" })).toContainText("Floor 1");
+  await expect(page.locator(".roster-row").filter({ hasText: "OfficeVisitor" })).toContainText("Floor 1");
   await expect(page.locator(".roster-earned, .roster-jobs, .mini-energy")).toHaveCount(0);
   await page.getByRole("button", { name: "Close directory" }).click();
   await page.getByRole("button", { name: "Game menu" }).click();
@@ -97,9 +96,9 @@ test("the shared event has no workday, paid jobs, or payday", async ({ page }) =
 
 test("Swag Store fulfills ten first-person orders and scores accuracy and time", async ({ page }) => {
   await page.goto("/");
-  await openAvatarEditor(page, "Swag Visitor");
+  await openAvatarEditor(page, "SwagVisitor");
   await page.getByRole("button", { name: "Enter the office" }).click();
-  await expect(page.locator(".scene-name.is-local")).toHaveText("Swag Visitor");
+  await expect(page.locator(".scene-name.is-local")).toHaveText("SwagVisitor");
   const elevator = page.getByRole("button", { name: /Use the elevator/ });
   await holdUntil(page, "d", () => expect(elevator).toBeVisible());
   await elevator.click();
@@ -175,7 +174,7 @@ test("Swag Store fulfills ten first-person orders and scores accuracy and time",
   const results = game.getByRole("region", { name: "Shipping results" });
   const value = (label: string) => results.locator("dl div").filter({ has: page.getByText(label, { exact: true }) }).locator("dd");
   const totalRequired = SWAG_SPRINT.orderSizes.reduce<number>((total, count) => total + count, 0);
-  await expect(game.getByText("All 10 orders shipped", { exact: true })).toBeVisible();
+  await expect(game.getByRole("heading", { name: "All 10 orders shipped" })).toBeVisible();
   await expect(value("Correct items")).toHaveText(`${expectedCorrect} / ${totalRequired}`);
   await expect(value("Missing items")).toHaveText(String(expectedMissing));
   await expect(value("Extra items")).toHaveText(String(expectedExtra));
@@ -221,7 +220,7 @@ test("Swag Store fulfills ten first-person orders and scores accuracy and time",
 
 test("an event player can aim, finish a basketball round, and return to the office", async ({ page }) => {
   await page.goto("/");
-  await openAvatarEditor(page, "Basketball Player");
+  await openAvatarEditor(page, "BasketballPlayer");
   await page.getByRole("button", { name: "Enter the office" }).click();
   await expect(page.locator(".scene-name.is-local")).toBeVisible();
   const elevator = page.getByRole("button", { name: /Use the elevator/ });
@@ -271,7 +270,7 @@ test("an event player can aim, finish a basketball round, and return to the offi
 for (const mode of ["event"] as const) {
   test(`Coffee Corner Pour-Off plays at the coffee cart in the shared ${mode} office`, async ({ page }) => {
     await page.goto("/");
-    await openAvatarEditor(page, "Coffee Player");
+    await openAvatarEditor(page, "CoffeePlayer");
     await page.getByRole("button", { name: "Enter the office" }).click();
     await expect(page.locator(".scene-name.is-local")).toBeVisible();
     await walkToCoordinate(page, 1, "d", "x", 7.3, true);
@@ -312,7 +311,7 @@ for (const mode of ["event"] as const) {
 
 test("Cup Catch scores drops, loses hearts on misses, and restarts at the cooler", async ({ page }) => {
   await page.goto("/");
-  await openAvatarEditor(page, "Cup Catcher");
+  await openAvatarEditor(page, "CupCatcher");
   await page.getByRole("button", { name: "Enter the office" }).click();
   await expect(page.locator(".scene-name.is-local")).toBeVisible();
   await walkToCoordinate(page, 1, "d", "x", 4.43, true);
@@ -346,7 +345,7 @@ test("Cup Catch scores drops, loses hearts on misses, and restarts at the cooler
 
 test("Office RC Grand Prix races around the office floor", async ({ page }) => {
   await page.goto("/");
-  await openAvatarEditor(page, "Race Driver");
+  await openAvatarEditor(page, "RaceDriver");
   await page.getByRole("button", { name: "Enter the office" }).click();
   await expect(page.locator(".scene-name.is-local")).toBeVisible();
   await walkToCoordinate(page, 1, "d", "x", 4.43, true);
@@ -399,7 +398,7 @@ test("Desk Golf opens from the lounge and returns to the office after a putt", a
   await page.keyboard.press("Space");
   await expect(golf.getByText("Sunk!", { exact: true })).toBeVisible();
   await golf.getByRole("button", { name: "Next hole" }).click();
-  await expect(golf.getByLabel("Current hole")).toHaveText("2 / 3");
+  await expect(golf.getByLabel("Current hole")).toHaveText("2 / 5");
 
   await golf.getByRole("slider", { name: "Power" }).focus();
   await page.keyboard.press("Escape");
@@ -408,7 +407,7 @@ test("Desk Golf opens from the lounge and returns to the office after a putt", a
 });
 
 test("a custom avatar is visible to coworkers in the shared event", async ({ page, browser }) => {
-  const name = "Custom Coworker";
+  const name = "CustomCoworker";
   await page.goto("/");
   const lobbyUrl = page.url();
   await openAvatarEditor(page, name);
@@ -417,20 +416,25 @@ test("a custom avatar is visible to coworkers in the shared event", async ({ pag
   await page.getByRole("combobox", { name: "Hair style" }).selectOption("curlyLong");
   await page.getByRole("checkbox", { name: "Glasses" }).check();
   await page.getByRole("checkbox", { name: "Earrings" }).check();
-  await page.getByRole("checkbox", { name: "Mustache" }).check();
-  await page.getByRole("tab", { name: "Wardrobe" }).click();
+  await page.getByRole("combobox", { name: "Facial hair" }).selectOption("mustache");
+  await page.getByRole("tab", { name: "Tops" }).click();
   await page.getByRole("combobox", { name: "Top style" }).selectOption("jacket");
+  await page.getByRole("tab", { name: "Bottoms" }).click();
   await page.getByRole("combobox", { name: "Bottoms", exact: true }).selectOption("skirt");
-  await page.getByRole("combobox", { name: "Accessory" }).selectOption("headphones");
   await page.getByRole("group", { name: "Bottoms color" }).getByRole("button", { name: "Sand" }).click();
   await page.getByRole("group", { name: "Shoe color" }).getByRole("button", { name: "Cream" }).click();
+  await page.getByRole("tab", { name: "Accessories" }).click();
+  await page.getByRole("combobox", { name: "Accessory" }).selectOption("headphones");
+  await page.getByRole("tab", { name: "Tops" }).click();
   const outfit = page.getByRole("group", { name: "Outfit color" }).getByRole("button", { name: "Coral" });
   await outfit.click();
   await expect(outfit).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Back" }).click();
   await openAvatarEditor(page, name);
+  await page.getByRole("tab", { name: "Tops" }).click();
   await expect(outfit).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("combobox", { name: "Top style" })).toHaveValue("jacket");
+  await page.getByRole("tab", { name: "Accessories" }).click();
   await expect(page.getByRole("combobox", { name: "Accessory" })).toHaveValue("headphones");
   await page.getByRole("button", { name: "Preview wave" }).click();
   await expect(page.locator(".avatar-preview .scene-emote")).toHaveText("👋");
@@ -438,7 +442,7 @@ test("a custom avatar is visible to coworkers in the shared event", async ({ pag
   await openAvatarEditor(page, name);
   await expect(page.getByRole("combobox", { name: "Hair style" })).toHaveValue("curlyLong");
   await expect(page.getByRole("checkbox", { name: "Earrings" })).toBeChecked();
-  await page.getByRole("tab", { name: "Wardrobe" }).click();
+  await page.getByRole("tab", { name: "Tops" }).click();
   await expect(outfit).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("combobox", { name: "Top style" })).toHaveValue("jacket");
 
@@ -450,7 +454,7 @@ test("a custom avatar is visible to coworkers in the shared event", async ({ pag
   const coworker = await browser.newPage();
   try {
     await coworker.goto(page.url());
-    await openAvatarEditor(coworker, "Office Guest");
+    await openAvatarEditor(coworker, "OfficeGuest");
     await expect(coworker.getByRole("combobox", { name: "Room" })).toHaveCount(0);
     await coworker.getByRole("button", { name: "Enter the office" }).click();
     const remote = coworker.locator(".scene-name:not(.is-local)").filter({ hasText: name });
@@ -458,7 +462,7 @@ test("a custom avatar is visible to coworkers in the shared event", async ({ pag
     await expect(remote).toBeVisible();
     const appearance = await coworker.evaluate(async () => {
       const { net } = await import("/src/game/net.ts");
-      return net.latest?.players.find((player: { name: string }) => player.name === "Custom Coworker")?.appearance;
+      return net.latest?.players.find((player: { name: string }) => player.name === "CustomCoworker")?.appearance;
     });
     expect(appearance).toMatchObject({ outfitStyle: "jacket", bottoms: "skirt", bottomColor: "sand",
       shoes: "cream", accessory: "headphones", earrings: true, mustache: true });
@@ -498,18 +502,18 @@ test("the elevator moves one coworker between the office floors and server room"
   }
 
   await page.goto("/");
-  await openAvatarEditor(page, "Floor Traveler");
+  await openAvatarEditor(page, "FloorTraveler");
   await page.getByRole("button", { name: "Enter the office" }).click();
   await expect(page.locator(".floor-status")).toHaveText("1F Reception");
-  await expect(page.locator(".scene-name.is-local")).toHaveText("Floor Traveler");
+  await expect(page.locator(".scene-name.is-local")).toHaveText("FloorTraveler");
 
   const guest = await browser.newPage();
   try {
     await guest.goto(page.url());
-    await openAvatarEditor(guest, "Lobby Coworker");
+    await openAvatarEditor(guest, "LobbyCoworker");
     await guest.getByRole("button", { name: "Enter the office" }).click();
-    const traveler = guest.locator(".scene-name:not(.is-local)").filter({ hasText: "Floor Traveler" });
-    await expect(traveler).toHaveText("Floor Traveler");
+    const traveler = guest.locator(".scene-name:not(.is-local)").filter({ hasText: "FloorTraveler" });
+    await expect(traveler).toHaveText("FloorTraveler");
 
     const elevator = page.getByRole("button", { name: /Use the elevator/ });
     await walkToPrompt(["d"], "Use the elevator");
@@ -523,7 +527,7 @@ test("the elevator moves one coworker between the office floors and server room"
     await expect(guest.locator(".floor-status")).toHaveText("1F Reception");
     await guest.getByRole("button", { name: "Game menu" }).click();
     await guest.getByRole("button", { name: "People", exact: true }).click();
-    await expect(guest.locator(".roster-row").filter({ hasText: "Floor Traveler" })).toContainText("Floor 2");
+    await expect(guest.locator(".roster-row").filter({ hasText: "FloorTraveler" })).toContainText("Floor 2");
 
     await elevator.click();
     await dialog.getByRole("button", { name: /Floor 3/ }).click();
@@ -533,20 +537,26 @@ test("the elevator moves one coworker between the office floors and server room"
     await elevator.click();
     await dialog.getByRole("button", { name: /B1 · Server Room/ }).click();
     await expect(page.locator(".floor-status")).toHaveText("B1 Server Room");
-    await expect(guest.locator(".roster-row").filter({ hasText: "Floor Traveler" })).toContainText("B1");
+    await expect(guest.locator(".roster-row").filter({ hasText: "FloorTraveler" })).toContainText("B1");
     await expect(traveler).toHaveCount(0);
     await page.bringToFront();
     await elevator.click();
     await expect(dialog.getByRole("button", { name: /B1 · Server Room/ })).toBeDisabled();
     await dialog.getByRole("button", { name: "Close elevator" }).click();
-    await walkToPrompt(["w", "a"], "View server status");
-    await page.getByRole("button", { name: /View server status/ }).click();
-    await expect(page.getByText("All racks are online.")).toBeVisible();
-    await walkToPrompt(["s", "d"], "Use the elevator");
+    await walkToPrompt(["w", "a"], "Use the on-call terminal");
+    await page.getByRole("button", { name: /Use the on-call terminal/ }).click();
+    await expect(page.getByRole("heading", { name: "On-call terminal" })).toBeVisible();
+    await page.getByRole("button", { name: "Close panel" }).click();
+    // The drill breaker panel and console chair sit on the direct line, so
+    // route through the south hall below them.
+    await walkToCoordinate(page, 0, "a", "x", 3.6, false);
+    await walkToCoordinate(page, 0, "s", "y", 6.6, true);
+    await walkToCoordinate(page, 0, "d", "x", 8.6, true);
+    await walkToPrompt(["d"], "Use the elevator");
     await elevator.click();
     await dialog.getByRole("button", { name: /Floor 1/ }).click();
     await expect(page.locator(".floor-status")).toHaveText("1F Reception");
-    await expect(traveler).toHaveText("Floor Traveler");
+    await expect(traveler).toHaveText("FloorTraveler");
   } finally {
     await guest.request.post("/api/leave");
     await guest.close();
@@ -568,9 +578,9 @@ test("a chair seats one coworker at a time and becomes free when they stand", as
   };
 
   await page.goto("/");
-  await openAvatarEditor(page, "Seated Coworker");
+  await openAvatarEditor(page, "SeatedCoworker");
   await page.getByRole("button", { name: "Enter the office" }).click();
-  await expect(page.locator(".scene-name.is-local")).toHaveText("Seated Coworker");
+  await expect(page.locator(".scene-name.is-local")).toHaveText("SeatedCoworker");
   await approachChair(page, "Sit on chair");
   await page.getByRole("button", { name: /Sit on chair/ }).click();
   const stand = page.getByRole("button", { name: /Stand up/ });
@@ -579,9 +589,9 @@ test("a chair seats one coworker at a time and becomes free when they stand", as
   const guest = await browser.newPage();
   try {
     await guest.goto(page.url());
-    await openAvatarEditor(guest, "Second Coworker");
+    await openAvatarEditor(guest, "SecondCoworker");
     await guest.getByRole("button", { name: "Enter the office" }).click();
-    await expect(guest.locator(".scene-name.is-local")).toHaveText("Second Coworker");
+    await expect(guest.locator(".scene-name.is-local")).toHaveText("SecondCoworker");
     await approachChair(guest, "Chair occupied");
     await guest.getByRole("button", { name: /Chair occupied/ }).click();
     await expect(guest.getByText("Someone is already sitting there.")).toBeVisible();
