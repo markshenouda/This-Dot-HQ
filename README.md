@@ -87,9 +87,11 @@ The dashboard updates every two seconds and shows:
 
 - **Online now:** connected participant sessions; dashboard viewers are excluded.
 - **Actively playing:** online participants with input in the last 60 seconds.
-- **Reconnecting:** disconnected participants whose places are held for 20 seconds.
+- **Away:** participants whose place is held while their tab is hidden or connection is interrupted.
 - **Peak online:** highest simultaneous attendance, persisted for this event.
 - A searchable player list with status, floor, activity and join time.
+- An **Announcement** box that sends a line to every screen and the browser tab title.
+- **Gather everyone at reception** for a demo, group photo or game start.
 
 ## Deploy to Cloudflare
 
@@ -116,13 +118,22 @@ at most once per second for movement and immediately for important actions.
 
 WebSocket hibernation preserves connections while idle. The server restores
 saved state and socket attachments after waking, and uses alarms for
-drinking timers, stale connections and reconnect deadlines. Event
+drinking timers and stale connections. Event
 state can survive server restarts; clients retry interrupted connections.
-A refresh automatically resumes a participant during the reconnect window.
-Opening the same employee in a second game tab or browser replaces their first
-connection instead of counting them twice. Editors and reconnects check their
+A hidden tab or interrupted connection marks the participant **away** while
+keeping their floor, position and place. The client suspends rendering, timers,
+audio and its socket while hidden, then reconnects to the same place when the
+tab is visible again. A quick refresh resumes the participant too. Closing the
+tab or navigating away schedules a short exit grace; if the page does not
+reconnect, the place is removed and the next access-code login starts at
+reception. **Leave office** removes the player immediately. Opening the same
+employee in a second game tab or browser replaces
+their first connection instead of counting them twice. Editors and reconnects check their
 expected employee/player identity, so switching codes in another tab cannot apply
 the wrong person's appearance or silently change who is playing.
+The **M** key or the speaker button in the office HUD mutes every synthesized
+office sound — disco, radio, paper planes and kitchen cues — and remembers the
+choice in this browser. It never affects the video call or other tabs.
 
 ## Office activities
 
@@ -228,6 +239,21 @@ orders by clicking supply boxes, return an item by clicking it on the desk,
 and select **Done · ship order**. Keyboard alternatives are **1–6**, **Backspace**
 and **Space**. Results combine item accuracy and a speed bonus.
 
+The **Office Scavenger Hunt** is a hosted 20-minute event with 12 clue stops and
+a finale. Each player gets the stops in a different order, follows a riddle to a
+gold beacon, and uses a personal 3D control panel: lever banks, rotary dials,
+button sequences, and lights-out consoles. Three stops also hide two glowing
+clue chips that unlock the panel. Wrong settings briefly lock the controls, and
+a hint appears after a couple of misses or 45 seconds. The twelve seal letters
+spell the master phrase; return to reception and press the letter tiles in order
+to finish. Panels are personal to each player, so a large group never fights
+over the same lever or waits on shared puzzle state.
+
+A scored hunt pays prize coins for the top placements. A solo scored hunt pays
+the first-place coins only when all thirteen stops are cleared; a partial solo
+run pays nothing and leaves the one scored hunt slot available. First place in a
+scored hunt also earns a personal reindeer. Practice rounds pay no coins.
+
 ## Office and controls
 
 The **office unicorn and Santa’s reindeer** start together near the elevator on secret
@@ -283,6 +309,7 @@ backdrop and open center stay clear, so the office remains visible.
 | Zoom | Mouse wheel | Pinch |
 | Interact | E / click prompt | Action button |
 | Emotes | Q | Game menu → Emotes |
+| Mute game audio | M / speaker button | Speaker button |
 | Close a panel | Esc | Close button |
 
 There is a hidden **P** shortcut for paper airplanes while standing with empty

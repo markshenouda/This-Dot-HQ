@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { BASEMENT_FLOOR, GROUND_FLOOR, floorCode, floorLabel } from "@shared/constants";
 import { OFFICE_LEVELS } from "@shared/world";
 import { isSoloGame } from "@shared/soloGames";
@@ -18,7 +18,7 @@ import { RosterPanel } from "./RosterPanel";
 import { Toasts } from "./Toasts";
 import { WorldPanel } from "./WorldPanel";
 import { CarriedFood } from "./KitchenPanel";
-import { DoorIcon, MenuIcon } from "./icons";
+import { DoorIcon, MenuIcon, MutedIcon, SoundIcon } from "./icons";
 import { PresetPortrait } from "./Portrait";
 import { net } from "../game/net";
 import { ridingCreature } from "@shared/creatures";
@@ -29,6 +29,7 @@ import { DanceOffHud } from "./DanceOffHud";
 import { EventCoinBadge } from "./EventLeaderboard";
 import { ScavengerHuntHud } from "./ScavengerHuntHud";
 import { ServerDrillHud } from "./ServerDrillHud";
+import { audioMuted, setAudioMuted, subscribeAudioMuted } from "../game/audio";
 
 const SoloGameHud = lazy(() =>
   import("./solo/SoloGameHud").then((module) => ({
@@ -58,6 +59,7 @@ export function Hud() {
   const standUp = useGame((state) => state.standUp);
   const leave = useGame((state) => state.leave);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  const muted = useSyncExternalStore(subscribeAudioMuted, audioMuted, audioMuted);
 
   const self = view?.players.find((player) => player.id === selfId);
   const hunt = view?.hunt;
@@ -101,6 +103,12 @@ export function Hud() {
         } else if (rosterOpen) {
           toggleRoster(false);
         }
+        return;
+      }
+
+      if (event.key.toLowerCase() === "m" && !modalOpen && !paperPlaneMode && !event.repeat) {
+        event.preventDefault();
+        setAudioMuted(!audioMuted());
         return;
       }
 
@@ -176,6 +184,16 @@ export function Hud() {
 
           <div className="hud-top" role="toolbar" aria-label="Office controls">
             <div className="hud-right">
+              <button
+                type="button"
+                className="icon-button hud-audio"
+                aria-label={muted ? "Unmute game audio" : "Mute game audio"}
+                aria-pressed={muted}
+                title={`${muted ? "Unmute" : "Mute"} game audio (M)`}
+                onClick={() => setAudioMuted(!muted)}
+              >
+                {muted ? <MutedIcon size={18} /> : <SoundIcon size={18} />}
+              </button>
               <EventCoinBadge />
               <button
                 type="button"

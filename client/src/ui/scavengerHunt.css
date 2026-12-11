@@ -2,15 +2,18 @@
   position: absolute;
   top: max(24px, env(safe-area-inset-top));
   left: max(24px, env(safe-area-inset-left));
-  width: min(310px, calc(100vw - 48px));
+  width: min(330px, calc(100vw - 48px));
+  max-height: min(72vh, 620px);
+  overflow-y: auto;
   border: 1px solid #cfab6266;
   border-radius: 14px;
   background: #17211ded;
   box-shadow: 0 8px 30px #09120d55;
   color: var(--ink);
   padding: 13px 15px 10px;
+  scrollbar-width: thin;
 }
-.hunt-hud header, .hunt-hud footer, .hunt-clue > div {
+.hunt-hud header, .hunt-hud footer, .hunt-progress {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -29,19 +32,78 @@
 }
 .hunt-hud header span[data-low="true"], .hunt-countdown { color: #ffcc87; }
 .hunt-countdown, .hunt-complete { margin: 10px 0 0; font-size: 12px; }
-.hunt-trophy { margin: 8px 0 0; color: var(--gold); font-size: 11px; line-height: 1.4; }
-.hunt-clue {
-  padding: 10px 0 8px;
-  margin-top: 9px;
-  border-top: 1px solid var(--line);
+.hunt-status {
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #e8dcbc;
+  background: #2a3324;
 }
-.hunt-clue > div {
+.hunt-status[data-tone="practice"] { color: #d8d0bc; background: #2c2a24; }
+.hunt-status[data-tone="scored"] { color: #ffe2a2; background: #3a2f1d; }
+.hunt-progress {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
   color: var(--gold);
   font-size: 11px;
 }
-.hunt-clue > div span { color: var(--ink-dim); }
-.hunt-clue p { margin: 5px 0 0; font-size: 13px; line-height: 1.45; }
-.hunt-hud footer { color: var(--ink-dim); font-size: 11px; }
+.hunt-progress span { color: var(--ink-dim); }
+.hunt-riddle { margin: 7px 0 0; font-size: 13px; line-height: 1.45; }
+.hunt-objective { margin: 6px 0 0; font-size: 12px; line-height: 1.4; color: #c8ddc3; }
+.hunt-chips { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 11px; color: var(--gold); }
+.hunt-chip-dots { display: inline-flex; gap: 4px; }
+.hunt-chip-dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid #cfab6277;
+  background: #25342b;
+}
+.hunt-chip-dots i[data-found="true"] { background: #f6c96b; box-shadow: 0 0 7px #f6c96b99; }
+.hunt-phrase {
+  margin: 8px 0 0;
+  padding: 7px 8px;
+  border-radius: 7px;
+  background: #101a16;
+  color: #ffe2a2;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-align: center;
+}
+.hunt-pending { margin: 7px 0 0; font-size: 11px; color: #ffd27a; }
+.hunt-locked { margin: 7px 0 0; font-size: 11px; color: #ff9f8a; }
+.hunt-hint { margin: 7px 0 0; padding: 6px 8px; border-left: 2px solid var(--gold); background: #20291f; font-size: 11px; line-height: 1.4; color: #e8dcbc; }
+.hunt-seals {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-dim);
+  font-size: 10px;
+}
+.hunt-seals b {
+  display: inline-grid;
+  place-items: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 4px;
+  border: 1px solid #cfab6266;
+  border-radius: 5px;
+  background: #2b3427;
+  color: #ffe2a2;
+  font-size: 11px;
+}
+.hunt-seals em { font-style: normal; }
+.hunt-seals small { margin-left: auto; color: var(--gold); }
+.hunt-hud footer { margin-top: 9px; color: var(--ink-dim); font-size: 11px; line-height: 1.35; }
+.hunt-hud footer > span { flex: 1; }
 .hunt-hud footer button {
   pointer-events: auto;
   flex: none;
@@ -61,7 +123,8 @@
   .hud.is-touch .hunt-hud {
     top: max(91px, calc(env(safe-area-inset-top) + 80px));
     left: max(17px, env(safe-area-inset-left));
-    width: min(280px, calc(100vw - 34px));
+    width: min(300px, calc(100vw - 34px));
+    max-height: min(62vh, 540px);
     padding: 10px 12px 8px;
   }
 }

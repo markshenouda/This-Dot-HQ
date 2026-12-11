@@ -1,3 +1,5 @@
+import { audioMuted, subscribeAudioMuted } from "./audio";
+
 interface DiscoPlayback { active: boolean; serverTime: number; }
 
 const BPM = 116;
@@ -22,9 +24,11 @@ export class DiscoAudio {
   private nextStep = 0;
   private resuming = false;
   private disposed = false;
+  private readonly unsubscribeMuted: () => void;
 
   constructor(private readonly readPlayback: () => DiscoPlayback) {
     document.addEventListener("visibilitychange", this.update);
+    this.unsubscribeMuted = subscribeAudioMuted(this.update);
   }
 
   // Prime audio during normal office input, before the elevator's reply arrives.
@@ -47,7 +51,7 @@ export class DiscoAudio {
     if (this.disposed) return;
     const playback = this.readPlayback();
     const context = this.context;
-    if (!playback.active || document.hidden || !context || context.state !== "running") {
+    if (audioMuted() || !playback.active || document.hidden || !context || context.state !== "running") {
       this.stop();
       return;
     }
@@ -92,7 +96,7 @@ export class DiscoAudio {
     // Read eligibility here as well as in rAF: network/floor changes still stop
     // the loop if rendering pauses, and no background-tab notes accumulate.
     const playback = this.readPlayback();
-    if (!playback.active || document.hidden || context.state !== "running") {
+    if (audioMuted() || !playback.active || document.hidden || context.state !== "running") {
       this.stop();
       return;
     }
@@ -230,6 +234,7 @@ export class DiscoAudio {
     if (this.disposed) return;
     this.disposed = true;
     document.removeEventListener("visibilitychange", this.update);
+    this.unsubscribeMuted();
     this.stop();
     this.master?.disconnect();
     this.compressor?.disconnect();

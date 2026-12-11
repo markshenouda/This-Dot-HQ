@@ -483,7 +483,7 @@ export class CardTable3D {
     this.button("stand", { title: "STAND UP" }, 1.83, 1.09, 0.65, 0.15, this.options.exit);
   }
   private lobbyRoster(players: CardPlayerView[]): string {
-    return players.length ? players.map((player) => `${player.name}${player.id === this.selfId ? " (you)" : ""}${!player.connected ? " · reconnecting" : ""}`).join("  /  ") : "No players yet — take the first seat.";
+    return players.length ? players.map((player) => `${player.name}${player.id === this.selfId ? " (you)" : ""}${!player.connected ? " · away" : ""}`).join("  /  ") : "No players yet — take the first seat.";
   }
   private clash(table: ClashView): void {
     const self = table.players.find((player) => player.id === this.selfId);

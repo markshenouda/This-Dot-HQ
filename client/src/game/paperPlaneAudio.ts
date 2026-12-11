@@ -1,4 +1,6 @@
 /** A tiny original cartoon boing/pop, synthesized without downloading audio. */
+import { audioMuted } from "./audio";
+
 export class PaperPlaneAudio {
   private context: AudioContext | null = null;
   private readonly voices = new Set<() => void>();
@@ -17,7 +19,7 @@ export class PaperPlaneAudio {
 
   hit(volume = 1, pan = 0): void {
     const context = this.context;
-    if (!context || context.state !== "running" || this.disposed || document.hidden) return;
+    if (audioMuted() || !context || context.state !== "running" || this.disposed || document.hidden) return;
     const start = context.currentTime;
     if (start - this.lastHit < 0.075 || this.voices.size >= 3) return;
     this.lastHit = start;

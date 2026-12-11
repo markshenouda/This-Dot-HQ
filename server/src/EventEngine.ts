@@ -31,7 +31,6 @@ import { BOARD_CAPACITY, BOARD_NOTE_LIMIT } from "../../shared/activities";
 import { SOLO_GAMES, isSoloGame } from "../../shared/soloGames";
 import {
   ACTIVE_MS,
-  RECONNECT_MS,
   HEARTBEAT_TIMEOUT_MS,
   EVENT_NAME,
   type EventStats,
@@ -106,7 +105,10 @@ interface Presence {
   joinedAt: number;
   lastActiveAt: number;
   lastSeenAt: number;
-  disconnectAt: number;
+  /** When the player became away. Zero while they are connected. */
+  awayAt: number;
+  /** A page close is waiting for a short refresh grace before removal. */
+  exitAt: number;
   activity: string;
 }
 export interface EventTransport {
@@ -136,6 +138,15 @@ function cleanBoardNote(value: unknown): string {
         .replace(/\s+/g, " ")
         .trim()
         .slice(0, BOARD_NOTE_LIMIT)
+    : "";
+}
+function cleanNotice(value: unknown): string {
+  return typeof value === "string"
+    ? value
+        .replace(/[\u0000-\u001f\u007f]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 160)
     : "";
 }
 function isDirection(value: unknown): value is Direction {
@@ -203,6 +214,8 @@ export class EventEngine {
   readonly hunt = new ScavengerHunt(
     (id, floor, atStart) => this.relocate(id, floor, atStart), (id) => this.profileIds.get(id), this.recordGame,
     (id) => this.awardPersonalMount(id, "reindeer", "scavenger-hunt"),
+    (id, text, tone) => this.toast(this.client(id), text, tone),
+    (id, result) => this.transport.send(id, "hunt:result", result),
   );
   readonly golf = new GroupDeskGolf(
     (id, floor) => this.relocate(id, floor), (id) => this.profileIds.get(id), this.recordGame,
@@ -210,6 +223,7 @@ export class EventEngine {
   private sessions = new Map<string, string>();
   private presence = new Map<string, Presence>();
   private waitingGame: HostedGameLobby | null = null;
+  private notice: { id: string; text: string; until: number } | null = null;
   private peak = 0;
   private lastEmoteAt = new Map<string, number>();
   private lastWaterAt = new Map<string, number>();
@@ -278,6 +292,15 @@ export class EventEngine {
     } satisfies Record<HostedGameId, () => boolean>;
     if (!start[game]()) return false;
     this.waitingGame = null;
+    if (game === HUNT_ID) {
+      const online = [...this.state.players.values()].filter((player) => player.connected).length;
+      const text = !lobby.scored
+        ? "Practice hunt — no prize coins this round."
+        : online <= 1
+          ? "Solo hunt — finish all 13 stops to earn the solo completion payout."
+          : "Scored hunt — prize coins and a reindeer for first place.";
+      this.broadcast("toast", { text, tone: "info" });
+    }
     return true;
   }
 
@@ -285,6 +308,43 @@ export class EventEngine {
     if (!this.waitingGame || this.waitingGame.id !== lobbyId) return false;
     this.waitingGame = null;
     return true;
+  }
+
+  announce(text: unknown): string | null {
+    const clean = cleanNotice(text);
+    if (!clean) return null;
+    this.notice = { id: crypto.randomUUID(), text: clean, until: Date.now() + 60_000 };
+    return clean;
+  }
+
+  /** A closing page gets a short grace so a refresh can reconnect first. */
+  markPageExit(id: string, graceMs = 5_000): boolean {
+    const player = this.state.players.get(id);
+    const presence = this.presence.get(id);
+    if (!player || !presence) return false;
+    this.disconnect(id);
+    presence.exitAt = Date.now() + graceMs;
+    return true;
+  }
+
+  gatherAtReception(): number {
+    const now = Date.now();
+    const connected = [...this.state.players].filter(([, player]) => player.connected);
+    connected.forEach(([id], index) => {
+      this.relocate(id, GROUND_FLOOR);
+      const player = this.state.players.get(id);
+      if (!player) return;
+      const spawn = SPAWNS[index % SPAWNS.length];
+      player.x = spawn.x;
+      player.y = spawn.z;
+      player.dir = "down";
+      player.moving = false;
+      player.relocationId = (player.relocationId ?? 0) + 1;
+      this.lastMove.set(id, { x: player.x, y: player.y, at: now });
+    });
+    if (connected.length)
+      this.broadcast("toast", { text: "The event host gathered everyone at reception.", tone: "info" });
+    return connected.length;
   }
 
   startServerDrill(): boolean {
@@ -324,7 +384,8 @@ export class EventEngine {
         joinedAt: now,
         lastActiveAt: now,
         lastSeenAt: now,
-        disconnectAt: now + RECONNECT_MS,
+        awayAt: 0,
+        exitAt: 0,
         activity: "Exploring",
       });
     } else {
@@ -352,7 +413,8 @@ export class EventEngine {
     this.photoBooth.release(id);
     player.connected = true;
     presence.lastSeenAt = Date.now();
-    presence.disconnectAt = 0;
+    presence.awayAt = 0;
+    presence.exitAt = 0;
     this.rcRace.join(id, player);
     this.shootout.join(id, player);
     this.swagSprint.join(id, player);
@@ -387,7 +449,7 @@ export class EventEngine {
     if (leave || player.floor !== CARD_TABLE.floor || !isCardTableSeat(player.seatId)) {
       this.standUp(id, player);
     }
-    presence.disconnectAt = Date.now() + RECONNECT_MS;
+    presence.awayAt = Date.now();
     if (leave) this.removePlayer(id);
     else this.cards.publish();
   }
@@ -398,7 +460,8 @@ export class EventEngine {
         const presence = this.presence.get(id)!;
         player.connected = true;
         presence.lastSeenAt = Math.max(presence.lastSeenAt, lastSeenAt);
-        presence.disconnectAt = 0;
+        presence.awayAt = 0;
+        presence.exitAt = 0;
       } else if (player.connected) this.disconnect(id);
     }
   }
@@ -554,6 +617,7 @@ export class EventEngine {
     }
   }
   tick(now = Date.now()) {
+    if (this.notice && now >= this.notice.until) this.notice = null;
     this.rcRace.tick(now);
     this.shootout.tick(now);
     this.swagSprint.tick(now);
@@ -566,12 +630,10 @@ export class EventEngine {
       const player = this.state.players.get(id)!;
       if (player.connected && now - presence.lastSeenAt >= HEARTBEAT_TIMEOUT_MS)
         this.disconnect(id);
-      if (
-        !player.connected &&
-        presence.disconnectAt &&
-        now >= presence.disconnectAt
-      )
-        this.removePlayer(id);
+    }
+    for (const [id, presence] of this.presence) {
+      if (!presence.exitAt || now < presence.exitAt) continue;
+      if (!this.state.players.get(id)?.connected) this.removePlayer(id);
     }
     this.cards.tick(now);
     this.paperPlanes.tick(now);
@@ -589,6 +651,7 @@ export class EventEngine {
   }
   get nextDeadline(): number | null {
     const deadlines = [
+      this.notice?.until ?? 0,
       this.paperPlanes.deadline ?? 0,
       ...this.danceOff.deadlines,
       this.photoBooth.deadline,
@@ -602,9 +665,15 @@ export class EventEngine {
       this.serverDrill.deadline,
       ...this.cards.deadlines,
       ...this.waterUntil.values(),
-      ...[...this.presence.values()].map(
-        (p) => p.disconnectAt || p.lastSeenAt + HEARTBEAT_TIMEOUT_MS,
-      ),
+      ...[...this.presence.values()].map((presence) => presence.exitAt),
+      // Away players hold their place without a timer. Only connected
+      // players need a heartbeat deadline, so the Durable Object can sleep.
+      ...[...this.state.players].flatMap(([id, player]) => {
+        const presence = this.presence.get(id);
+        return player.connected && presence
+          ? [presence.lastSeenAt + HEARTBEAT_TIMEOUT_MS]
+          : [];
+      }),
     ].filter((n) => n > 0);
     return deadlines.length
       ? Math.max(Date.now() + 10, Math.min(...deadlines))
@@ -614,6 +683,7 @@ export class EventEngine {
     const now = Date.now();
     return {
       serverTime: now,
+      notice: this.notice && this.notice.until > now ? this.notice : null,
       players: [...this.state.players].map(([id, p]) => {
         const profile = this.eventStandings.profile(this.profileIds.get(id));
         return { id, ...p, eventCoins: profile?.prizeCoins ?? 0, eventStandingId: profile?.id, profileId: this.profileIds.get(id) };
@@ -654,7 +724,7 @@ export class EventEngine {
     const players = [...this.state.players].map(([id, p]) => {
       const presence = this.presence.get(id)!;
       const status = !p.connected
-        ? ("reconnecting" as const)
+        ? ("away" as const)
         : now - presence.lastActiveAt < ACTIVE_MS
           ? ("active" as const)
           : ("idle" as const);
@@ -671,9 +741,10 @@ export class EventEngine {
     return {
       name: EVENT_NAME,
       capacity: this.capacity,
-      online: players.filter((p) => p.status !== "reconnecting").length,
+      online: players.filter((p) => p.status !== "away").length,
+      inOffice: players.length,
       active: players.filter((p) => p.status === "active").length,
-      reconnecting: players.filter((p) => p.status === "reconnecting").length,
+      away: players.filter((p) => p.status === "away").length,
       peak: this.peak,
       players,
       hostedLobby: this.waitingGame,
@@ -711,6 +782,7 @@ export class EventEngine {
       danceOff: this.danceOff.serialize(),
       photoBooth: this.photoBooth.view,
       hostedLobby: this.waitingGame,
+      notice: this.notice,
       rcRace: this.rcRace.serialize(),
       shootout: this.shootout.serialize(),
       swagSprint: this.swagSprint.serialize(),
@@ -748,6 +820,7 @@ export class EventEngine {
     profileIds?: Map<string, string>;
   }) {
     this.waitingGame = saved.hostedLobby ?? null;
+    this.notice = saved.notice ?? null;
     this.profileIds = saved.profileIds ?? new Map();
     const rebalancePrizes = this.eventStandings.restore(saved.eventStandings);
     const legacyCoins = this.rcRace.restore(saved.rcRace);
@@ -782,6 +855,10 @@ export class EventEngine {
     for (const [token, id] of this.sessions)
       if (!this.state.players.has(id)) this.sessions.delete(token);
     this.presence = saved.presence;
+    for (const presence of this.presence.values()) {
+      presence.awayAt ??= 0;
+      presence.exitAt ??= 0;
+    }
     this.peak = saved.peak;
     this.chairApproaches = saved.chairApproaches;
     // Chairs can move with the office layout. Resume at their current geometry.

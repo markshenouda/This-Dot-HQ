@@ -1,9 +1,11 @@
+import { audioMuted } from "./audio";
+
 let context: AudioContext | undefined;
 export function unlockKitchenAudio() {
   try { context ??= new AudioContext(); void context.resume().catch(() => {}); } catch { /* The interaction also has visual feedback. */ }
 }
 export function kitchenSound(kind: "vend" | "ding" | "door") {
-  if (!context || context.state !== "running") return;
+  if (audioMuted() || !context || context.state !== "running") return;
   const notes = kind === "ding" ? [880, 1174, 880] : kind === "vend" ? [160, 105, 75] : [130];
   notes.forEach((frequency, index) => {
     const oscillator = context!.createOscillator(), gain = context!.createGain();

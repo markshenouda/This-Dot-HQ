@@ -14,7 +14,7 @@ import type { GroupRcAction, GroupRcView, RcRaceResults } from "./rcRace";
 import type { EventScoring, EventStanding } from "./eventStandings";
 import type { ShootoutAction, ShootoutResults, ShootoutView } from "./basketball";
 import type { GroupSwagAction, GroupSwagResults, GroupSwagView } from "./swagSprint";
-import type { HuntAction, HuntResults, HuntView } from "./scavengerHunt";
+import type { HuntAction, HuntAttemptResult, HuntResults, HuntView } from "./scavengerHunt";
 import type { HostedGameLobby } from "./event";
 
 export interface PlayerView {
@@ -41,9 +41,16 @@ export interface PlayerView {
   connected: boolean;
 }
 
+export interface OfficeNotice {
+  id: string;
+  text: string;
+  until: number;
+}
+
 export interface OfficeView extends Record<CreatureId, CreatureState> {
   serverTime: number;
   players: PlayerView[];
+  notice: OfficeNotice | null;
   personalMounts: PersonalMountState[];
   board: BoardNote[];
   dots: DotAward[];
@@ -228,6 +235,7 @@ export interface ServerMessages {
   fx: FxPayload;
   "cards:state": CardGamesView;
   "photo-booth:photo": GroupPhoto;
+  "hunt:result": HuntAttemptResult;
   "plane:launched": PaperPlaneView;
   "plane:impact": PaperPlaneImpact;
 }

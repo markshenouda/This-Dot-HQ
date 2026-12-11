@@ -343,7 +343,10 @@ export const useGame = create<GameState>((set, get) => ({
   addToast: (text, tone = "info") => {
     const toast: ToastItem = { id: randomId(), text, tone };
     set((state) => ({
-      toasts: [...state.toasts.slice(-3), toast],
+      // A snapshot and a delta can carry the same announcement; show it once.
+      toasts: state.toasts.some((item) => item.text === text && item.tone === tone)
+        ? state.toasts
+        : [...state.toasts.slice(-3), toast],
     }));
     window.setTimeout(() => {
       set((state) => ({
@@ -369,6 +372,7 @@ export function selectSelf(state: GameState): PlayerView | null {
 let lastSnapshotAt = 0;
 let pendingSnapshot: OfficeView | null = null;
 let snapshotTimer: number | undefined;
+let noticeTimer: number | undefined;
 
 function resetSnapshotBuffer() {
   pendingSnapshot = null;
@@ -376,6 +380,11 @@ function resetSnapshotBuffer() {
   if (snapshotTimer !== undefined) {
     window.clearTimeout(snapshotTimer);
     snapshotTimer = undefined;
+  }
+  if (noticeTimer !== undefined) {
+    window.clearTimeout(noticeTimer);
+    noticeTimer = undefined;
+    if (document.title.endsWith(" · This Dot HQ")) document.title = "This Dot HQ";
   }
 }
 
@@ -397,6 +406,20 @@ function applySnapshot() {
   const state = useGame.getState();
   const panel = state.worldPanel;
   const previousSelf = state.view?.players.find((player) => player.id === net.selfId);
+  const notice = view.notice;
+  if (notice && notice.id !== state.view?.notice?.id) {
+    useGame.getState().addToast(notice.text, "info");
+    if (noticeTimer !== undefined) window.clearTimeout(noticeTimer);
+    document.title = `${notice.text} · This Dot HQ`;
+    noticeTimer = window.setTimeout(() => {
+      noticeTimer = undefined;
+      document.title = "This Dot HQ";
+    }, Math.max(0, notice.until - Date.now()));
+  } else if (!notice && state.view?.notice) {
+    if (noticeTimer !== undefined) window.clearTimeout(noticeTimer);
+    noticeTimer = undefined;
+    document.title = "This Dot HQ";
+  }
   const moved = Boolean(previousSelf && self && (previousSelf.relocationId ?? 0) !== (self.relocationId ?? 0));
   const hosted = hostedPanel(view);
   const huntStarted = Boolean(view.hunt?.players.some((hunter) => hunter.id === self?.id) &&

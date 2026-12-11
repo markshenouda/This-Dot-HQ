@@ -336,6 +336,17 @@
   gap: 6px;
   color: var(--admin-muted);
 }
+.admin-announce {
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.admin-announce input {
+  flex: 1;
+  min-width: 220px;
+}
+.admin-gather {
+  margin-top: 10px;
+}
 .admin-transfer :is(button, select) {
   padding: 6px 9px;
 }
@@ -404,7 +415,7 @@
   background: #303b40;
   color: #b8c9d4;
 }
-.admin-player-status.is-reconnecting {
+.admin-player-status.is-away {
   background: #453d2b;
   color: #efcf8d;
 }

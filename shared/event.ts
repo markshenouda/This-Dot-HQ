@@ -9,7 +9,6 @@ import { GOLF_ID, type GroupGolfResults, type GroupGolfSummary } from "./deskGol
 import type { ServerDrillState } from "./serverDrill";
 
 export const EVENT_NAME = "This Dot HQ";
-export const RECONNECT_MS = 20_000;
 export const ACTIVE_MS = 60_000;
 export const HEARTBEAT_TIMEOUT_MS = 45_000;
 
@@ -43,7 +42,7 @@ export interface AdminPlayer {
   name: string;
   floor: FloorId;
   activity: string;
-  status: "active" | "idle" | "reconnecting";
+  status: "active" | "idle" | "away";
   joinedAt: number;
   lastActiveAt: number;
 }
@@ -51,9 +50,12 @@ export interface AdminPlayer {
 export interface EventStats {
   name: string;
   capacity: number;
+  /** Connected sockets. Away players still hold a place in the office. */
   online: number;
+  /** Players holding a place, whether connected or away. */
+  inOffice: number;
   active: number;
-  reconnecting: number;
+  away: number;
   peak: number;
   players: AdminPlayer[];
   hostedLobby: HostedGameLobby | null;
@@ -81,6 +83,8 @@ export type AdminAction =
   | { action: "drill-taunt"; text: string }
   | { action: "drill-extend"; ms: number }
   | { action: "move"; from: FloorId; to: FloorId; playerId?: string }
+  | { action: "gather" }
+  | { action: "announce"; text: string }
   | { action: "prepare-game"; game: HostedGameId; scored?: boolean; format?: CardEventFormat }
   | { action: "start-game" | "cancel-game"; lobbyId: string }
   | { action: "end-race"; raceId: string }

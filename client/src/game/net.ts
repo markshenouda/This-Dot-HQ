@@ -28,12 +28,16 @@ import { bus } from "./bus";
 
 class NetClient {
   private socket: WebSocket | null = null;
+  private connection = 0;
   private intentionalLeave = false;
   private generation = 0;
   private heartbeat: number | undefined;
   private clockTimer: number | undefined;
   private retry: number | undefined;
   private reconnectSince = 0;
+  private retryCount = 0;
+  private suspended = false;
+  private quietResume = false;
   private lastInputAt = 0;
   private currentActivity: string | null = null;
   /** serverEpochMs - localEpochMs, slewed toward clockTarget so it never jumps. */
@@ -83,6 +87,8 @@ class NetClient {
       throw new Error("Could not restore the event connection.");
     const result = await response.json();
     this.intentionalLeave = false;
+    this.suspended = false;
+    this.quietResume = true;
     this.selfId = result.selfId;
     await this.open(this.generation);
     return true;
@@ -91,6 +97,8 @@ class NetClient {
   async connect(options: JoinOptions): Promise<void> {
     await this.leave();
     this.intentionalLeave = false;
+    this.suspended = false;
+    this.quietResume = true;
     const generation = this.generation;
     const response = await fetch("/api/join", {
       method: "POST",
@@ -105,6 +113,7 @@ class NetClient {
   }
   private open(generation: number): Promise<void> {
     return new Promise((resolve, reject) => {
+      const connection = ++this.connection;
       let settled = false;
       let hasSnapshot = false;
       const url = new URL("/api/play", window.location.href);
@@ -115,6 +124,7 @@ class NetClient {
       const socket = new WebSocket(url);
       this.socket = socket;
       const timeout = window.setTimeout(() => {
+        if (connection !== this.connection) return;
         if (!settled) {
           settled = true;
           reject(new Error("Connection timed out. Please try again."));
@@ -122,7 +132,7 @@ class NetClient {
         }
       }, 10_000);
       socket.onopen = () => {
-        if (generation !== this.generation) {
+        if (generation !== this.generation || connection !== this.connection) {
           socket.close();
           return;
         }
@@ -132,7 +142,7 @@ class NetClient {
         this.heartbeat = window.setInterval(this.sendPing, 4_000);
       };
       socket.onmessage = (event) => {
-        if (generation !== this.generation) return;
+        if (generation !== this.generation || connection !== this.connection) return;
         const { type, payload } = JSON.parse(event.data);
         if (type === "snapshot") {
           this.seedClock(payload.serverTime);
@@ -143,12 +153,14 @@ class NetClient {
           if (!settled) {
             settled = true;
             window.clearTimeout(timeout);
-            if (this.reconnectSince)
+            if (this.reconnectSince && !this.quietResume)
               bus.emit("toast", {
                 text: "Back online. Welcome back!",
                 tone: "success",
               });
             this.reconnectSince = 0;
+            this.retryCount = 0;
+            this.quietResume = false;
             this.activity(this.currentActivity);
             resolve();
           }
@@ -162,6 +174,7 @@ class NetClient {
         } else if (type === "toast") bus.emit("toast", payload);
         else if (type === "cards:state") bus.emit("cards:state", payload);
         else if (type === "photo-booth:photo") bus.emit("photo-booth:photo", payload);
+        else if (type === "hunt:result") bus.emit("hunt:result", payload);
         else if (type === "emote") bus.emit("emote", payload);
         else if (type === "fx") bus.emit("fx", payload);
         else if (type === "correction") bus.emit("correction", payload);
@@ -180,8 +193,10 @@ class NetClient {
       };
       socket.onclose = (event) => {
         window.clearTimeout(timeout);
+        if (connection !== this.connection) return;
         if (generation !== this.generation || this.intentionalLeave) return;
         window.clearInterval(this.heartbeat);
+        if (this.socket === socket) this.socket = null;
         if (!hasSnapshot) {
           if (!settled) {
             settled = true;
@@ -193,12 +208,16 @@ class NetClient {
           bus.emit("left", { code: event.code });
           return;
         }
+        // A hidden tab is deliberately away. Keep the last view and wait for
+        // the tab to become visible again instead of showing a reconnect loop.
+        if (this.suspended || document.visibilityState === "hidden") return;
         if (!this.reconnectSince) {
           this.reconnectSince = Date.now();
-          bus.emit("toast", {
-            text: "Connection dropped. Reconnecting to the event…",
-            tone: "warn",
-          });
+          if (!this.quietResume)
+            bus.emit("toast", {
+              text: "Connection dropped. Reconnecting to the event…",
+              tone: "warn",
+            });
         }
         this.reconnect(generation);
       };
@@ -288,15 +307,37 @@ class NetClient {
   }
 
   private reconnect(generation: number) {
-    if (generation !== this.generation || this.intentionalLeave) return;
-    if (Date.now() - this.reconnectSince >= 20_000) {
-      bus.emit("left", {});
-      return;
-    }
+    if (generation !== this.generation || this.intentionalLeave || this.suspended) return;
+    if (document.visibilityState === "hidden") return;
+    const delay = Math.min(5_000, 750 * 2 ** Math.min(this.retryCount, 3)) + Math.random() * 250;
+    this.retryCount++;
     this.retry = window.setTimeout(() => {
-      if (generation !== this.generation || this.intentionalLeave) return;
-      void this.open(generation).catch(() => this.reconnect(generation));
-    }, 750);
+      void this.tryReconnect(generation);
+    }, delay);
+  }
+  private async tryReconnect(generation: number) {
+    if (generation !== this.generation || this.intentionalLeave || this.suspended) return;
+    if (document.visibilityState === "hidden") return;
+    if (this.retryCount >= 2 && this.quietResume) {
+      this.quietResume = false;
+      bus.emit("toast", { text: "Reconnecting to your place in the office…", tone: "warn" });
+    }
+    if (this.retryCount >= 2) {
+      try {
+        const response = await fetch("/api/session", { cache: "no-store" });
+        if (response.status === 204) {
+          bus.emit("left", {});
+          return;
+        }
+      } catch {
+        /* The event server is unreachable. Keep trying. */
+      }
+    }
+    try {
+      await this.open(generation);
+    } catch {
+      this.reconnect(generation);
+    }
   }
   private send(type: string, payload: unknown) {
     if (this.connected) this.socket!.send(JSON.stringify({ type, payload }));
@@ -410,11 +451,86 @@ class NetClient {
     this.lastInputAt = Date.now();
     this.activity(this.currentActivity, true);
   };
+  /** Stop the client and release the socket. The server keeps the place. */
+  suspend = () => {
+    if (this.intentionalLeave || this.suspended) return;
+    this.suspended = true;
+    this.quietResume = true;
+    window.clearInterval(this.heartbeat);
+    window.clearInterval(this.clockTimer);
+    this.clockTimer = undefined;
+    window.clearTimeout(this.retry);
+    this.retry = undefined;
+    this.reconnectSince = 0;
+    this.retryCount = 0;
+    const socket = this.socket;
+    this.socket = null;
+    if (!socket) return;
+    try {
+      socket.close(4001, "Away");
+    } catch {
+      /* The socket already closed. */
+    }
+  };
+  /** Reconnect to the retained place after the tab becomes active again. */
+  resumeFromAway = async (): Promise<void> => {
+    if (document.visibilityState !== "visible" || !this.selfId) return;
+    const returning = this.suspended;
+    this.suspended = false;
+    this.quietResume = this.quietResume || returning;
+    if (this.connected) {
+      this.startClock();
+      this.sendPing();
+      return;
+    }
+    if (this.socket?.readyState === WebSocket.CONNECTING) return;
+    window.clearTimeout(this.retry);
+    this.retry = undefined;
+    this.retryCount = 0;
+    if (!this.reconnectSince) this.reconnectSince = Date.now();
+    try {
+      await this.open(this.generation);
+    } catch {
+      this.reconnect(this.generation);
+    }
+  };
+  /** The document is closing or navigating away. The server gets a short
+   * refresh grace; if this page does not come back, the place is removed. */
+  pageHide = (): void => {
+    if (this.intentionalLeave) return;
+    this.suspend();
+    if (!this.selfId) return;
+    const body = JSON.stringify({ selfId: this.selfId });
+    try {
+      if (navigator.sendBeacon) {
+        const sent = navigator.sendBeacon(
+          "/api/exit",
+          new Blob([body], { type: "application/json" }),
+        );
+        if (sent) return;
+      }
+    } catch {
+      /* Fall through to keepalive fetch. */
+    }
+    try {
+      void fetch("/api/exit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+        keepalive: true,
+      });
+    } catch {
+      /* The socket close still marks the player away. */
+    }
+  };
   markVisible = () => {
-    if (document.visibilityState === "visible" && this.connected) this.sendPing();
+    if (document.visibilityState === "visible") void this.resumeFromAway();
+    else this.suspend();
   };
   async leave(): Promise<void> {
     this.intentionalLeave = true;
+    this.suspended = false;
+    this.quietResume = false;
     this.generation++;
     window.clearInterval(this.heartbeat);
     window.clearInterval(this.clockTimer);
@@ -426,6 +542,7 @@ class NetClient {
     this.players.clear();
     this.selfId = "";
     this.reconnectSince = 0;
+    this.retryCount = 0;
     this.currentActivity = null;
     this.clockTimer = undefined;
     this.clockStarted = false;
@@ -436,6 +553,11 @@ class NetClient {
 }
 
 export const net = new NetClient();
+if (import.meta.env.DEV) {
+  (window as unknown as { __officeNet?: NetClient }).__officeNet = net;
+}
 window.addEventListener("keydown", net.markInput);
 window.addEventListener("pointerdown", net.markInput);
 document.addEventListener("visibilitychange", net.markVisible);
+window.addEventListener("pagehide", net.pageHide);
+window.addEventListener("pageshow", net.markVisible);

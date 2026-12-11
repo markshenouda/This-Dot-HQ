@@ -291,7 +291,9 @@ const SALES_PROPS: PropDef[] = [
 
   { id: "filing-a", kind: "filing", x: -10.35, z: 1.05, solid: { w: 0.55, d: 0.5 } },
   { id: "filing-b", kind: "filing", x: -10.35, z: 2.05, solid: { w: 0.55, d: 0.5 } },
-  { id: "bookshelf-main", kind: "bookshelf", x: -10.35, z: 0.0, solid: { w: 0.5, d: 1.3 } },
+  // Keep the reference books clear of the whiteboard so the wall can be read
+  // and used for the scavenger hunt.
+  { id: "bookshelf-main", kind: "bookshelf", x: -10.35, z: -2.2, solid: { w: 0.5, d: 1.3 } },
   { id: "whiteboard-west", kind: "whiteboard", x: -10.885, z: -0.6, y: 1.65, rotation: Math.PI / 2, w: 2.2, h: 1.05, solid: false },
   { id: "bullpen-notices", kind: "noticeboard", x: -10.885, z: 1.88, y: 1.82, rotation: Math.PI / 2, w: 1.45, h: 0.82, solid: false },
   { id: "poster-bullpen", kind: "poster", x: -10.885, z: 3.45, y: 1.72, rotation: Math.PI / 2, w: 1.25, h: 0.8, solid: false },
@@ -448,7 +450,7 @@ const OPERATIONS_PROPS: PropDef[] = [
   ...deskRow(["qa", "dwight"], [-7.7, -3.85], 3.7),
   { id: "operations-notices", kind: "noticeboard", x: -10.885, z: 0.4, y: 1.7, w: 1.6, h: 0.9, rotation: Math.PI / 2, solid: false },
   { id: "operations-water", kind: "water-cooler", x: 3.92, z: -3.15, solid: { w: 0.5, d: 0.5 } },
-  { id: "qa-label", kind: "placard", label: "QA LAB", x: -7.35, z: -2.57, y: 2.38, w: 1.9, solid: false },
+  { id: "qa-label", kind: "placard", label: "QA LAB", x: -9.4, z: -2.57, y: 2.38, w: 1.9, solid: false },
   ...[-7.68, -6.18, -4.68].map((z, i): PropDef => ({
     id: `qa-device-shelf-${i}`, kind: "hardware-shelf", x: -10.42, z, w: 1.24, d: 0.5, rotation: Math.PI / 2, solid: { w: 0.5, d: 1.24 },
   })),

@@ -149,6 +149,24 @@ export function DoorIcon({ size = 20, className }: IconProps) {
   );
 }
 
+export function SoundIcon({ size = 20, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M4.5 9.5h3l4-3.5v12l-4-3.5h-3z" />
+      <path d="M15 9a4.2 4.2 0 0 1 0 6M17.5 6.5a7.5 7.5 0 0 1 0 11" />
+    </svg>
+  );
+}
+
+export function MutedIcon({ size = 20, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M4.5 9.5h3l4-3.5v12l-4-3.5h-3z" />
+      <path d="m16 9 5 5M21 9l-5 5" />
+    </svg>
+  );
+}
+
 export const PROMPT_ICONS: Record<string, string> = {
   coffee: "☕",
   water: "💧",

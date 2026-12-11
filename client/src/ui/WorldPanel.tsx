@@ -76,6 +76,7 @@ function GameMenu({ onLeave }: { onLeave: () => void }) {
             <dt>Move</dt><dd><kbd>WASD</kbd></dd>
             <dt>Interact</dt><dd><kbd>E</kbd></dd>
             <dt>Emotes</dt><dd><kbd>Q</kbd></dd>
+            <dt>Mute audio</dt><dd><kbd>M</kbd></dd>
           </dl>
         </details>
       )}

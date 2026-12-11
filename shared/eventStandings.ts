@@ -96,6 +96,6 @@ export interface EventStanding {
 export function formatEventScore(game: EventGameId, score: number): string {
   if (game === "rc-race") return formatRcTime(score / 1000);
   if (game === "swag-sprint") return `${formatSwagAccuracy(score)} accuracy`;
-  const unit = game === SHOOTOUT_ID ? "basket" : game === HUNT_ID ? "clue" : game === GOLF_ID ? "stroke" : "point";
+  const unit = game === SHOOTOUT_ID ? "basket" : game === HUNT_ID ? "stop" : game === GOLF_ID ? "stroke" : "point";
   return `${score.toLocaleString()} ${unit}${score === 1 ? "" : "s"}`;
 }

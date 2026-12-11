@@ -511,18 +511,29 @@ export class EventServer implements DurableObject {
           ),
         });
       }
+      if (pathname === "/api/exit" && request.method === "POST") {
+        const id = this.playerSession(request)?.id;
+        const body = await readBody(request).catch(() => null);
+        if (!id) return json({ ok: true });
+        if (body?.selfId !== undefined && body.selfId !== id)
+          return json({ error: "Your access changed in another tab." }, 401);
+        this.engine.markPageExit(id);
+        this.changed(false, true);
+        await this.checkpoint();
+        return json({ ok: true });
+      }
       if (pathname === "/api/leave" && request.method === "POST") {
         const id = this.playerSession(request)?.id;
-        const body = await readBody(request);
-        if (typeof body?.selfId !== "string" || !id || body.selfId !== id)
+        const body = await readBody(request).catch(() => null);
+        if (!id)
+          return json({ error: "Enter the event before leaving it." }, 401);
+        if (body?.selfId !== undefined && body.selfId !== id)
           return json({ error: "Your access changed in another tab. This player cannot be signed out here." }, 401);
-        if (id) {
-          this.engine.disconnect(id, true);
-          for (const socket of this.sockets(id))
-            socket.close(1000, "Left event");
-          this.changed(false, true);
-          await this.checkpoint();
-        }
+        this.engine.disconnect(id, true);
+        for (const socket of this.sockets(id))
+          socket.close(1000, "Left event");
+        this.changed(false, true);
+        await this.checkpoint();
         return json({ ok: true });
       }
       if (pathname === "/api/play" && request.method === "GET") {
@@ -601,6 +612,20 @@ export class EventServer implements DurableObject {
         const moved = this.engine.movePlayers(body.from, body.to, body.playerId);
         if (!moved) return json({ error: "No matching players are on that floor anymore." }, 409);
         message = `Moved ${moved} ${moved === 1 ? "player" : "players"}.`;
+        break;
+      }
+      case "gather": {
+        const gathered = this.engine.gatherAtReception();
+        if (!gathered) return json({ error: "No one is connected to gather." }, 409);
+        message = `Gathered ${gathered} ${gathered === 1 ? "player" : "players"} at reception.`;
+        break;
+      }
+      case "announce": {
+        if (typeof body.text !== "string" || !body.text.trim())
+          return json({ error: "Write an announcement first." }, 400);
+        if (!this.engine.announce(body.text))
+          return json({ error: "Write an announcement first." }, 400);
+        message = "Announcement sent to the office.";
         break;
       }
       case "prepare-game": {

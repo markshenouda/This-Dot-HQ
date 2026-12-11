@@ -5,7 +5,7 @@ import { OFFICE_FLOOR_IDS, floorLabel, type FloorId } from "@shared/constants";
 import { RC_ROUND_MS } from "@shared/rcRace";
 import { BASKETBALL, SHOOTOUT_ID, SHOOTOUT_ROUND_MS } from "@shared/basketball";
 import { SWAG_ROUND_MS, SWAG_SPRINT, formatSwagAccuracy } from "@shared/swagSprint";
-import { HUNT_CLUES, HUNT_ID, HUNT_ROUND_MS, HUNT_TITLE } from "@shared/scavengerHunt";
+import { HUNT_CLUE_STAGES, HUNT_ID, HUNT_ROUND_MS, HUNT_STAGES, HUNT_TITLE } from "@shared/scavengerHunt";
 import { CARD_EVENT_DURATION_MS, LONG_TABLE_DURATION_MS } from "@shared/cardGames";
 import { GOLF_ID, GOLF_ROUND_MS, GOLF_TITLE } from "@shared/deskGolf";
 import { DESK_GOLF } from "@shared/soloGames";
@@ -61,6 +61,7 @@ export default function AdminDashboard() {
   const [to, setTo] = useState<FloorId | "">("");
   const [feedback, setFeedback] = useState<{ section: "move" | "games" | "scoring" | "drill"; text: string; failed?: boolean } | null>(null);
   const [drillTaunt, setDrillTaunt] = useState("");
+  const [announcement, setAnnouncement] = useState("");
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -91,11 +92,22 @@ export default function AdminDashboard() {
     const controller = new AbortController();
     let timer: number;
     const poll = async () => {
-      await refresh(controller.signal);
+      // A hidden dashboard should not keep the event Durable Object awake.
+      if (document.visibilityState === "visible")
+        await refresh(controller.signal);
       if (!controller.signal.aborted) timer = window.setTimeout(poll, 2000);
     };
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible") return;
+      window.clearTimeout(timer);
+      void refresh(controller.signal).finally(() => {
+        if (!controller.signal.aborted) timer = window.setTimeout(poll, 2000);
+      });
+    };
     void poll();
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
       controller.abort();
       window.clearTimeout(timer);
     };
@@ -139,7 +151,8 @@ export default function AdminDashboard() {
   };
 
   const runAction = async (action: AdminAction) => {
-    const section = action.action === "move" ? "move" : action.action === "score-next" ? "scoring" :
+    const section = action.action === "move" || action.action === "gather" || action.action === "announce" ? "move" :
+      action.action === "score-next" ? "scoring" :
       action.action.startsWith("drill-") || action.action.endsWith("-drill") ? "drill" : "games";
     setBusy(true);
     setFeedback(null);
@@ -159,6 +172,7 @@ export default function AdminDashboard() {
       if (!response.ok) throw new Error(result.error ?? "Could not update the event.");
       setStats((current) => current && current.updatedAt > result.stats.updatedAt ? current : result.stats);
       setFeedback({ section, text: result.message });
+      if (action.action === "announce") setAnnouncement("");
     } catch (cause) {
       setFeedback({ section, text: cause instanceof Error ? cause.message : "Could not update the event.", failed: true });
     } finally {
@@ -216,7 +230,7 @@ export default function AdminDashboard() {
         player.name.toLowerCase().includes(search.toLowerCase()) &&
         (filter === "all" ||
           (filter === "online"
-            ? player.status !== "reconnecting"
+            ? player.status !== "away"
             : player.status === filter)),
     )
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -224,7 +238,7 @@ export default function AdminDashboard() {
     {
       label: "Online now",
       value: stats.online,
-      note: `of ${stats.capacity} available places`,
+      note: `${stats.inOffice} of ${stats.capacity} places held`,
     },
     {
       label: "Actively playing",
@@ -232,14 +246,14 @@ export default function AdminDashboard() {
       note: "Input in the last 60 seconds",
     },
     {
-      label: "Reconnecting",
-      value: stats.reconnecting,
-      note: "Place held for 20 seconds",
+      label: "Away",
+      value: stats.away,
+      note: "Place held while they are away",
     },
     {
       label: "Peak online",
       value: stats.peak,
-      note: "Highest attendance this event",
+      note: "Highest simultaneous attendance",
     },
   ];
   const race = stats.rcRace;
@@ -263,6 +277,7 @@ export default function AdminDashboard() {
   const drillObjective = serverDrillObjective(drill, Date.now());
   const drillSteps = serverDrillSteps(drill, Date.now());
   const canPrepareGame = !busy && !lobby && !race && !shootout && !swagSprint && !hunt && !cardEvent && !golf;
+  const gatheringBlocked = Boolean(lobby || race || shootout || swagSprint || hunt || cardEvent || golf || drill.phase === "active");
   const onSourceFloor = stats.players.filter((player) => player.floor === from).length;
   const gameSetup = (game: HostedGameId) => {
     if (lobby?.game !== game) return (
@@ -500,15 +515,16 @@ export default function AdminDashboard() {
           <div className="admin-panel-head admin-group-game">
             <div>
               <h2>{HUNT_TITLE}</h2>
-              <p>{HUNT_CLUES.length} shared clues across the office floors in {HUNT_ROUND_MS / 60_000} minutes. A scored hunt awards a personal reindeer to the winner.</p>
+              <p>{HUNT_CLUE_STAGES.length} clue stops plus a finale across the office floors in {HUNT_ROUND_MS / 60_000} minutes. Four 3D puzzle types; a scored hunt pays coins and awards a personal reindeer to the winner. A solo scored hunt pays only on a full {HUNT_STAGES.length}-stop finish.</p>
               {stats.huntResults && <p>{topHunters.length
-                ? `Last top score · ${topHunters.map((row) => row.name).join(", ")} · ${topHunters[0].solved} ${topHunters[0].solved === 1 ? "clue" : "clues"}`
-                : "No clues found in the last hunt."}</p>}
+                ? `Last top score · ${topHunters.map((row) => row.name).join(", ")} · ${topHunters[0].solved} ${topHunters[0].solved === 1 ? "stop" : "stops"}`
+                : "No stops cleared in the last hunt."}</p>}
             </div>
             {hunt ? (
               <div className="admin-race-controls">
                 <span className="admin-player-status" role="status">
                   {hunt.phase === "countdown" ? "Starting" : "In progress"}
+                  {" · "}{hunt.scored ? "Scored" : "Practice"}
                   {" · "}{hunt.players} hunting · {hunt.finished} finished
                 </span>
                 <button type="button" className="admin-secondary" disabled={busy}
@@ -561,7 +577,7 @@ export default function AdminDashboard() {
           <div className="admin-panel-head">
             <div>
               <h2 id="event-standings-title">Event leaderboard</h2>
-              <p>Ranked by prize coins from scored multiplayer rounds. Hosted games switch to practice once their scored rounds are complete. Scored Dance-offs and Scavenger Hunts award personal trophy mounts.</p>
+              <p>Ranked by prize coins from scored rounds. Hosted games switch to practice once their scored rounds are complete. A solo scored Scavenger Hunt pays the first-place coins only on a full 13-stop finish. Scored Dance-offs and Scavenger Hunts award personal trophy mounts.</p>
             </div>
           </div>
           <EventLeaderboard standings={stats.eventStandings ?? []} />
@@ -604,7 +620,7 @@ export default function AdminDashboard() {
                 <option value="online">Online</option>
                 <option value="active">Active</option>
                 <option value="idle">Idle</option>
-                <option value="reconnecting">Reconnecting</option>
+                <option value="away">Away</option>
               </select>
             </div>
           </div>
@@ -623,6 +639,22 @@ export default function AdminDashboard() {
                 Move {from === "" ? "players" : `${onSourceFloor} ${onSourceFloor === 1 ? "player" : "players"}`}
               </button>
             </form>
+            <form className="admin-transfer admin-announce" onSubmit={(event) => {
+              event.preventDefault();
+              const text = announcement.trim();
+              if (text) void runAction({ action: "announce", text });
+            }}>
+              <strong>Announce to the office</strong>
+              <input aria-label="Announcement" value={announcement} maxLength={160}
+                placeholder="Game 2 starts in five minutes." disabled={busy}
+                onChange={(event) => setAnnouncement(event.target.value)} />
+              <button type="submit" disabled={busy || !announcement.trim()}>Send</button>
+            </form>
+            <button type="button" className="admin-secondary admin-gather" disabled={busy || stats.online === 0 || gatheringBlocked}
+              title={gatheringBlocked ? "End the active activity before gathering everyone." : undefined}
+              onClick={() => void runAction({ action: "gather" })}>
+              Gather everyone at reception
+            </button>
             {feedback?.section === "move" && (
               <p className="admin-action-feedback" data-failed={feedback.failed} role={feedback.failed ? "alert" : "status"}>{feedback.text}</p>
             )}
@@ -656,7 +688,7 @@ export default function AdminDashboard() {
                           ? "Active"
                           : player.status === "idle"
                             ? "Idle"
-                            : "Reconnecting"}
+                            : "Away"}
                       </span>
                     </td>
                     <td>{floorLabel(player.floor)}</td>

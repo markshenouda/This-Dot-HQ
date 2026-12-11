@@ -1,3 +1,5 @@
+import { audioMuted, subscribeAudioMuted } from "../../game/audio";
+
 export const RADIO_STATIONS = [
   { name: "Lo-fi Desk", dial: "88.3", tagline: "Soft keys. Steady focus.", bpm: 76, roots: [57, 53, 60, 55], wave: "triangle" as OscillatorType },
   { name: "Pixel FM", dial: "101.8", tagline: "A little more 8-bit energy.", bpm: 112, roots: [60, 57, 65, 67], wave: "square" as OscillatorType },
@@ -18,6 +20,7 @@ export class RadioAudio {
   private generation = 0;
   private station = 0;
   private volume = .35;
+  private readonly unsubscribeMuted = subscribeAudioMuted(() => this.applyGain());
 
   async play(station: number, volume: number) {
     const generation = ++this.generation;
@@ -54,7 +57,11 @@ export class RadioAudio {
   }
   setVolume(volume: number) {
     this.volume = Math.max(0, Math.min(1, volume));
-    if (this.context && this.master) this.master.gain.setTargetAtTime(this.volume * .55, this.context.currentTime, .025);
+    this.applyGain();
+  }
+  private applyGain() {
+    if (this.context && this.master)
+      this.master.gain.setTargetAtTime(audioMuted() ? 0 : this.volume * .55, this.context.currentTime, .025);
   }
   pause() {
     const generation = ++this.generation;
@@ -70,6 +77,7 @@ export class RadioAudio {
   }
   dispose() {
     ++this.generation;
+    this.unsubscribeMuted();
     window.clearInterval(this.timer);
     this.clearVoices();
     void this.context?.close().catch(() => {});
@@ -106,7 +114,7 @@ export class RadioAudio {
   }
   private schedule() {
     const context = this.context;
-    if (!context || context.state !== "running") return;
+    if (!context || context.state !== "running" || document.hidden) return;
     const station = RADIO_STATIONS[this.station], beat = 60 / station.bpm, interval = beat / 4;
     // Skip missed beats rather than emitting a burst after a background-tab stall.
     if (this.next < context.currentTime) {
