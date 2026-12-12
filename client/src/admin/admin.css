@@ -312,6 +312,11 @@
 .admin-race-controls {
   flex-wrap: wrap;
 }
+.admin-duel .admin-race-controls { align-items: end; }
+.admin-duel label { display: grid; gap: 4px; color: var(--admin-muted); font-size: 14px; }
+.admin-duel summary { margin-top: 9px; cursor: pointer; color: var(--admin-accent); }
+.admin-duel ol { list-style: none; padding: 0; font-size: 14px; max-height: 260px; overflow: auto; }
+.admin-duel li { padding: 5px 0; border-bottom: 1px solid var(--admin-line); overflow-wrap: anywhere; }
 .admin-shell .admin-secondary {
   color: var(--admin-text);
   background: transparent;

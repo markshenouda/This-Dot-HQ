@@ -10,6 +10,7 @@ import { canAlignMonitor, CRT_HEIGHT, CRT_WIDTH, monitorLayoutWidth, subscribeMo
 import { canAlignCopier, COPIER_SCREEN_HEIGHT, COPIER_SCREEN_WIDTH, copierLayoutWidth, subscribeCopierViewport } from "../game/copierView";
 import { net } from "../game/net";
 import { CARD_EVENT_PANEL, CARD_LONG_TABLE_PANEL } from "@shared/cardGames";
+import { DUEL_PANEL } from "@shared/duel";
 import { GROUP_GOLF_PANEL } from "@shared/deskGolf";
 import { useGame } from "../store";
 import { ComputerDesktop } from "./ComputerDesktop";
@@ -42,7 +43,7 @@ function GameMenu({ onLeave }: { onLeave: () => void }) {
       action: () => setScoreboard("swag"),
     }] : []),
     ...(cardEventResults ? [{
-      name: "This.Cards results", detail: "See the latest table or Long Table standings.", Icon: CoinIcon,
+      name: "This.Cards results", detail: "See the latest card event standings.", Icon: CoinIcon,
       action: () => setScoreboard("card-event"),
     }] : []),
     ...(golfResults ? [{
@@ -99,7 +100,7 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
   }, [panel]);
 
   if (!panel || panel === "basketball" || panel === SHOOTOUT_ID || panel === GROUP_RC_PANEL || panel === GROUP_SWAG_PANEL || panel === "card-table" ||
-    panel === CARD_EVENT_PANEL || panel === CARD_LONG_TABLE_PANEL ||
+    panel === CARD_EVENT_PANEL || panel === CARD_LONG_TABLE_PANEL || panel === DUEL_PANEL ||
     panel === GROUP_GOLF_PANEL || panel === PHOTO_BOOTH.id || isSoloGame(panel)) return null;
   const whiteboard = panel === "whiteboard";
   const computer = panel === "computer";

@@ -2,6 +2,10 @@ import { CARD_CATALOG, CARD_BY_ID, type CardFamily, type CardId } from "../../sh
 import type { FloorId } from "../../shared/constants";
 import { CARD_TABLE } from "../../shared/world";
 import type { GamePerformance, RecordGame } from "./EventStandings";
+import { DUEL_TITLE, type DuelSettings } from "../../shared/duel";
+import {
+  createTournament, duelStandings, lockDuel, pauseDuel, tickDuel, tournamentView, withdraw, type Tournament,
+} from "./DuelTournament";
 import {
   BLUFF_RULES, CARD_EVENT_COUNTDOWN_MS, CARD_EVENT_DURATION_MS, CARD_EVENT_TITLE, CARD_GAMES, CLASH_RULES,
   EVENT_BLUFF_RULES, LONG_TABLE_COUNTDOWN_MS, LONG_TABLE_DURATION_MS, LONG_TABLE_RULES, LONG_TABLE_TITLE,
@@ -77,6 +81,7 @@ interface ActiveCardEvent<T> {
   tables: T[] | null;
 }
 export interface CardGamesSaved extends CardRoomSaved {
+  duel?: Tournament | null;
   solo?: Array<{ ownerId: string; game: CardGameId; state: CardRoomSaved }>;
   event?: ActiveCardEvent<{ seats: CardEventSeat[]; state: CardRoomSaved }> | null;
   eventResults?: CardEventResults | null;
@@ -678,6 +683,7 @@ class CardRoom {
 
 /** Office tables and isolated practice matches share the same authoritative rules. */
 export class CardGames {
+  private duel: Tournament | null = null;
   private readonly office: CardRoom;
   private readonly solo = new Map<string, { game: CardGameId; room: CardRoom }>();
   private event: ActiveCardEvent<EventTable> | null = null;
@@ -693,17 +699,20 @@ export class CardGames {
     scoreClash: () => boolean,
   ) {
     this.office = new CardRoom(officePlayers, (id, view) => {
-      if (!this.solo.has(id) && !this.eventTableFor(id)) this.send(id, view);
+      if (this.inDuel(id)) this.send(id, { ...view, duelLock: this.duel!.locks.get(id) });
+      else if (!this.solo.has(id) && !this.eventTableFor(id)) this.send(id, view);
     }, warn, "office", recordGame, scoreClash);
   }
 
   get deadlines(): number[] {
     const event = this.event;
     return [...this.office.deadlines, ...[...this.solo.values()].flatMap(({ room }) => room.deadlines),
+      ...(this.duel?.pausedAt === null ? [this.duel.deadline] : []),
       ...(event?.tables ? [event.endsAt, ...event.tables.flatMap(({ room }) => room.deadlines)] : event ? [event.startsAt] : [])];
   }
 
   viewFor(id: string, now = Date.now()): CardGamesView {
+    if (this.inDuel(id)) return { ...this.office.viewFor(id, now), duelLock: this.duel!.locks.get(id) };
     return (this.eventTableFor(id)?.room ?? this.solo.get(id)?.room ?? this.office).viewFor(id, now);
   }
 
@@ -717,12 +726,14 @@ export class CardGames {
     return this.event?.tables?.find(({ seats }) => seats.some((seat) => !seat.left && seat.id === id));
   }
 
-  inEvent(id: string): boolean { return Boolean(this.eventTableFor(id)); }
+  inDuel(id: string): boolean { return this.duel?.players.get(id)?.left === false; }
+  inEvent(id: string): boolean { return this.inDuel(id) || Boolean(this.eventTableFor(id)); }
   inLongTable(id: string): boolean { return this.event?.format === "long-table" && Boolean(this.eventTableFor(id)); }
-  get eventRunning(): boolean { return this.event !== null; }
+  get eventRunning(): boolean { return this.event !== null || this.duel !== null; }
   get eventResults(): CardEventResults | null { return this.lastEventResults; }
 
   get eventView(): CardEventView | null {
+    if (this.duel) return tournamentView(this.duel);
     const event = this.event;
     if (!event) return null;
     const format = event.format ?? "tables";
@@ -738,7 +749,7 @@ export class CardGames {
   }
 
   startEvent(scored: boolean, format: CardEventFormat = "tables", now = Date.now()): boolean {
-    if (this.event || [...this.officePlayers().values()].filter((player) => player.connected).length < CARD_GAMES["dot-bluff"].minPlayers)
+    if (this.eventRunning || [...this.officePlayers().values()].filter((player) => player.connected).length < CARD_GAMES["dot-bluff"].minPlayers)
       return false;
     const startsAt = now + (format === "long-table" ? LONG_TABLE_COUNTDOWN_MS : CARD_EVENT_COUNTDOWN_MS);
     const duration = format === "long-table" ? LONG_TABLE_DURATION_MS : CARD_EVENT_DURATION_MS;
@@ -747,9 +758,48 @@ export class CardGames {
   }
 
   endEvent(id: string, now = Date.now()): boolean {
-    if (this.event?.id !== id) return false;
+    if (this.duel && this.duel.id === id) {
+      this.finishDuel(this.duel, "host-ended", now);
+      return true;
+    }
+    if (!this.event || this.event.id !== id) return false;
     this.finishEvent("host-ended", now);
     return true;
+  }
+
+  startDuel(scored: boolean, settings: DuelSettings, now = Date.now()): boolean {
+    const entrants = shuffle([...this.officePlayers()].filter(([, p]) => p.connected))
+      .map(([id,p]) => ({ id, name: p.name, profileId: this.profileFor(id), returnFloor: p.floor }));
+    if (this.eventRunning || entrants.length < 2) return false;
+    this.duel = createTournament(crypto.randomUUID(), entrants, settings, scored, now);
+    for (const { id } of entrants) {
+      this.remove(id, now);
+      this.place(id, CARD_TABLE.floor);
+    }
+    this.publish();
+    return true;
+  }
+
+  pauseTournament(id: string, paused: boolean, now = Date.now()): boolean {
+    return !!this.duel && this.duel.id === id && pauseDuel(this.duel, paused, now);
+  }
+
+  private finishDuel(t: Tournament, reason: CardEventResults["reason"], now: number) {
+    const ranked = duelStandings(t, true);
+    const active = ranked.filter(row => !row.left && t.players.get(row.id)!.played);
+    const performances: GamePerformance[] = active.map(({ id, name, score, place, wins, draws, losses }) => ({
+      id, name, score, place, profileId: t.players.get(id)!.profileId,
+      performance: score / (2 * t.completed), detail: `${DUEL_TITLE} · ${wins}W ${draws}D ${losses}L`,
+    }));
+    const awards = this.recordGame("dot-clash", t.id, now, t.scored && active.length >= 2, performances);
+    this.lastEventResults = {
+      id: t.id, title: DUEL_TITLE, format: "duel", reason, scored: awards.scored, duelRounds: t.completed,
+      tables: [{ number: 1, finished: t.completed === t.rounds, standings: ranked.map(
+        ({ id, name, score, place, left, ...duel }) => ({ id, name, score, place, left, duel, coins: awards.coins.get(id) ?? 0 })) }],
+    };
+    this.duel = null;
+    for (const p of t.players.values()) if (!p.left) this.place(p.id, p.returnFloor);
+    this.publish();
   }
 
   private makeEventTable(seats: CardEventSeat[], format: CardEventFormat): CardRoom {
@@ -787,6 +837,15 @@ export class CardGames {
   }
 
   leaveEvent(id: string, returnToOffice: boolean, now = Date.now()): void {
+    if (this.duel && this.inDuel(id)) {
+      const t = this.duel;
+      withdraw(t, id, now);
+      if (returnToOffice) this.place(id, t.players.get(id)!.returnFloor);
+      if (this.officePlayers().get(id)?.connected) this.send(id, this.viewFor(id, now));
+      const reason = tickDuel(t, now);
+      if (reason) this.finishDuel(t, reason, now);
+      return;
+    }
     const table = this.eventTableFor(id);
     const seat = table?.seats.find((seat) => seat.id === id);
     if (!table || !seat) return;
@@ -862,6 +921,14 @@ export class CardGames {
     // Only real office connections can send commands; synthetic IDs are server-only.
     if (!this.officePlayers().get(id)?.connected || !object(payload) || !isCardGame(payload.game)) return;
     const game = payload.game;
+    if (this.duel && this.inDuel(id)) {
+      if (game !== "dot-clash" || payload.eventId !== this.duel.id) return;
+      if (payload.action === "leave-duel") this.leaveEvent(id, true, now);
+      else if (payload.action === "duel" && lockDuel(this.duel, id, payload, now))
+        this.send(id, this.viewFor(id, now));
+      return;
+    }
+    if (payload.action === "duel" || payload.action === "leave-duel") return;
     const table = this.eventTableFor(id);
     if (table) {
       if (game !== "dot-bluff") return;
@@ -892,6 +959,10 @@ export class CardGames {
   tick(now = Date.now()) {
     this.office.tick(now);
     for (const { room } of this.solo.values()) room.tick(now);
+    if (this.duel) {
+      const reason = tickDuel(this.duel, now);
+      if (reason) this.finishDuel(this.duel, reason, now);
+    }
     const event = this.event;
     if (!event || now < event.startsAt) return;
     if (now >= event.endsAt) { this.finishEvent("time-limit", now); return; }
@@ -909,12 +980,13 @@ export class CardGames {
   }
 
   serialize(): CardGamesSaved {
-    return { ...this.office.serialize(), solo: [...this.solo].map(([ownerId, { game, room }]) =>
+    return { ...this.office.serialize(), duel: this.duel, solo: [...this.solo].map(([ownerId, { game, room }]) =>
       ({ ownerId, game, state: room.serialize() })), eventResults: this.lastEventResults,
       event: this.event && { ...this.event, tables: this.event.tables?.map(({ seats, room }) => ({ seats, state: room.serialize() })) ?? null } };
   }
 
   restore(saved: CardGamesSaved | undefined) {
+    this.duel = saved?.duel ?? null;
     this.lastEventResults = saved?.eventResults
       ? {
         ...saved.eventResults,

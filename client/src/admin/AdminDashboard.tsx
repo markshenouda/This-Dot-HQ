@@ -6,6 +6,7 @@ import { RC_ROUND_MS } from "@shared/rcRace";
 import { BASKETBALL, SHOOTOUT_ID, SHOOTOUT_ROUND_MS } from "@shared/basketball";
 import { SWAG_ROUND_MS, SWAG_SPRINT, formatSwagAccuracy } from "@shared/swagSprint";
 import { CARD_EVENT_DURATION_MS, LONG_TABLE_DURATION_MS } from "@shared/cardGames";
+import { DUEL, DUEL_SECONDS, DUEL_TITLE, maxDuelRounds, type DuelSeconds } from "@shared/duel";
 import { GOLF_ID, GOLF_ROUND_MS, GOLF_TITLE } from "@shared/deskGolf";
 import { DESK_GOLF } from "@shared/soloGames";
 import { formatDrillClock, serverDrillObjective, serverDrillSteps } from "@shared/serverDrill";
@@ -52,6 +53,8 @@ export default function AdminDashboard() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [practice, setPractice] = useState(false);
+  const [roundCount, setRoundCount] = useState<number>(DUEL.rounds);
+  const [seconds, setSeconds] = useState<DuelSeconds>(50);
   const [stats, setStats] = useState<EventStats | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -270,6 +273,12 @@ export default function AdminDashboard() {
   const golf = stats.groupGolf;
   const golfWinners = stats.golfResults?.standings.filter(({ place }) => place === 1) ?? [];
   const lobby = stats.hostedLobby;
+  const duel = cardEvent?.duel;
+  const duelResults = stats.cardEventResults?.format === "duel" ? stats.cardEventResults : null;
+  const roundLimit = maxDuelRounds(stats.online >= 2 ? stats.online : stats.capacity);
+  const rounds = Math.min(roundLimit, lobby?.duel?.rounds ?? roundCount);
+  const duelSeconds = lobby?.duel?.seconds ?? seconds;
+  const duration = rounds * (duelSeconds + DUEL.pickMs / 1000);
   const drill = stats.serverDrill;
   const drillObjective = serverDrillObjective(drill, Date.now());
   const drillSteps = serverDrillSteps(drill, Date.now());
@@ -513,9 +522,9 @@ export default function AdminDashboard() {
             <div>
               <h2>This.Cards</h2>
               <p>Dot Bluff seats everyone at tables of 3–8 for {CARD_EVENT_DURATION_MS / 60_000} minutes. The Long Table seats everyone in one room for {LONG_TABLE_DURATION_MS / 60_000} minutes, one speaking turn each.</p>
-              {cardWinnerNames.length ? <p>Last winners · {cardWinnerLabel}</p> : null}
+              {!duelResults && cardWinnerNames.length ? <p>Last winners · {cardWinnerLabel}</p> : null}
             </div>
-            {cardEvent ? (
+            {cardEvent && !duel ? (
               <div className="admin-race-controls">
                 <span className="admin-player-status" role="status">
                   {cardEvent.phase === "countdown" ? "Starting" :
@@ -529,6 +538,47 @@ export default function AdminDashboard() {
                 </button>
               </div>
             ) : cardEventSetup()}
+          </div>
+          <div className="admin-panel-head admin-group-game admin-duel">
+            <div>
+              <h2>{DUEL_TITLE}</h2>
+              {duel && cardEvent ? <>
+                <p role="status">{duel.pausedAt !== null ? "Paused" : duel.scored ? "Scored" : "Practice"} · Round {duel.round} of {duel.rounds} · {duel.phase === "picking" ? "Picking creatures" : `Turn ${cardEvent.turn} of ${cardEvent.turns}`} · {cardEvent.finishedTables}/{cardEvent.tableCount} matches finished</p>
+                <details>
+                  <summary>Live standings and pairings</summary>
+                  <ol>{duel.standings.map(p => {
+                    const match = duel.matches.find(m => m.ids.includes(p.id));
+                    const rival = duel.standings.find(s => s.id !== p.id && match?.ids.includes(s.id));
+                    return <li key={p.id}>{p.place ? `#${p.place}` : "—"} {p.name} · {p.score} pts · {p.left ? "Left" :
+                      rival ? `vs ${rival.name}${match?.outcome ? " · Finished" : ""}` : "Rest"}</li>;
+                  })}</ol>
+                </details>
+              </> : <>
+                <p>Random 1v1 matches with no repeats. A different player rests each round for odd groups. Shares the Dot Clash prize slot.</p>
+                <p>{rounds} rounds · {duelSeconds}s battles + 8s picks · up to {Math.floor(duration/60)}m {duration%60}s</p>
+                {duelResults && <details><summary>Last tournament · {duelResults.duelRounds} rounds</summary>
+                  <ol>{duelResults.tables[0]?.standings.map(p => <li key={p.id}>{p.place ? `#${p.place}` : "—"} {p.name} · {p.score} pts · {p.coins} coins</li>)}</ol>
+                </details>}
+              </>}
+            </div>
+            {duel && cardEvent ? <div className="admin-race-controls">
+              <button type="button" disabled={busy} onClick={() => void runAction({
+                action: duel.pausedAt !== null ? "resume-duel" : "pause-duel", eventId: cardEvent.id,
+              })}>{duel.pausedAt !== null ? "Resume" : "Pause"} duels</button>
+              <button type="button" className="admin-secondary" disabled={busy}
+                onClick={() => void runAction({ action: "end-card-event", eventId: cardEvent.id })}>End {DUEL_TITLE}</button>
+            </div> : lobby?.game === "dot-clash" ? gameSetup("dot-clash") : <div className="admin-race-controls">
+              <label>Rounds<select disabled={!canPrepareGame} value={rounds} onChange={e => setRoundCount(Number(e.target.value))}>
+                {Array.from({length:roundLimit}, (_,i) => <option key={i+1}>{i+1}</option>)}
+              </select></label>
+              <label>Battle time<select disabled={!canPrepareGame} value={seconds} onChange={e => setSeconds(Number(e.target.value) as DuelSeconds)}>
+                {DUEL_SECONDS.map(time => <option key={time} value={time}>{time}s</option>)}
+              </select></label>
+              <button type="button" disabled={!canPrepareGame}
+                onClick={() => void runAction({ action: "prepare-game", game: "dot-clash", scored: !practice, duel: { rounds, seconds } })}>
+                Prepare {DUEL_TITLE}
+              </button>
+            </div>}
           </div>
           <div className="admin-panel-head admin-group-game">
             <div>

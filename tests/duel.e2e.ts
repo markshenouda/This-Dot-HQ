@@ -1,0 +1,103 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { EventStats } from "../shared/event";
+
+async function join(page: Page, name: string) {
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
+  await page.getByRole("button", { name: "Enter office", exact: true }).click();
+  await page.getByRole("textbox", { name: "Your first name" }).fill(name);
+  await page.getByRole("button", { name: "Enter the office" }).click();
+  await expect(page.locator(".scene-name.is-local")).toContainText(name);
+  return page.evaluate(() => (window as any).__officeNet.selfId as string);
+}
+
+async function stats(admin: Page): Promise<EventStats> {
+  return (await admin.request.get("/api/admin/state")).json();
+}
+
+test("Dot Clash Duel keeps picks secret, resumes, evolves and ranks a live match", async ({page: admin, browser}) => {
+  test.setTimeout(90_000);
+  const first = await browser.newPage();
+  const second = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  const players = [first, second];
+  const click = (page: Page, name: RegExp) => page.getByRole("button", { name }).click();
+  try {
+    await admin.goto("/admin");
+    await admin.getByLabel("Admin password").fill("DotHQ-Event-2026!");
+    await click(admin, /^Sign in$/);
+    await expect(admin.getByRole("heading", { name: "Event overview" })).toBeVisible();
+    const alice = await join(first,"DuelAlice");
+    const bob = await join(second,"DuelBob");
+    await expect(admin.getByLabel("Online now", { exact:true })).toHaveText("2");
+    await admin.getByLabel("Start hosted games as practice").check();
+    await admin.getByRole("combobox", { name:"Rounds", exact:true }).selectOption("1");
+    await admin.getByLabel("Battle time").selectOption("50");
+    await click(admin,/^Prepare Dot Clash Duel$/);
+    await expect(first.getByText("Waiting for the host to start the game.")).toBeVisible();
+    await click(admin,/^Start game$/);
+    await expect(first.getByRole("group",{name:"Choose your creature"})).toBeVisible();
+    await click(admin,/^Pause duels$/);
+    await expect(second.getByRole("button",{name:/Dotember/})).toBeDisabled();
+    await second.keyboard.press("Escape");
+    await click(second, /^Leave$/);
+    await click(second, /^Stay$/);
+    const paused = (await stats(admin)).cardEvent!;
+    expect(paused.seats).toHaveLength(2);
+    expect(paused.duel?.pausedAt).toBeTruthy();
+    expect(paused.duel?.rounds).toBe(1);
+    if (process.env.DUEL_PREVIEW) {
+      await first.screenshot({path:process.env.DUEL_PREVIEW+"/pick.png"});
+      await second.screenshot({path:process.env.DUEL_PREVIEW+"/mobile-pick.png"});
+      await admin.locator(".admin-duel").screenshot({path:process.env.DUEL_PREVIEW+"/admin.png"});
+    }
+    await click(admin,/^Resume duels$/);
+    await click(first,/Dotsprout/);
+    await expect(first.getByRole("button",{name:/Dotsprout/})).toHaveAttribute("aria-pressed","true");
+    await expect(first.getByRole("button",{name:/Dotember/})).toBeDisabled();
+    const hidden = (await stats(admin)).cardEvent;
+    expect(hidden?.duel?.matches[0].fighters).toBeNull();
+    expect(JSON.stringify(hidden)).not.toContain("plant");
+    await click(second,/Dotember/);
+    await expect(second.getByRole("heading",{name:"Dotsprout"})).toBeVisible();
+    await click(first,/^Strike/);
+    await expect(first.getByRole("button",{name:/^Strike/})).toHaveAttribute("aria-pressed","true");
+    expect((await stats(admin)).cardEvent?.duel?.matches[0].last).toBeNull();
+    await click(second,/^Charge/);
+    await expect(first.getByRole("heading",{name:"Dotwrath"})).toBeVisible();
+    await expect(second.getByRole("button",{name:/^Inferno/})).toBeEnabled();
+    if (process.env.DUEL_PREVIEW) {
+      await first.screenshot({path:process.env.DUEL_PREVIEW+"/duel.png"});
+      await second.screenshot({path:process.env.DUEL_PREVIEW+"/mobile.png"});
+    }
+    const moves = [[/^Guard/,/^Inferno/],[/^Charge/,/^Guard/],[/^Guard/,/^Strike/],[/^Feint/,/^Guard/]];
+    for (const [i,[a,b]] of moves.entries()) {
+      await Promise.all(players.map(p => expect.poll(() => p.evaluate(() => {
+        const event = (window as any).__officeNet.latest.cardEvent;
+        return [event?.turn, event?.duel?.phase];
+      }), { intervals: [80, 150, 250] }).toEqual([i + 2, "choosing"])));
+      await Promise.all([click(first,a),click(second,b)]);
+    }
+    for (const p of players) await expect(p.getByRole("dialog",{name:"Dot Clash Duel results"})).toBeVisible();
+    const results = (await stats(admin)).cardEventResults!;
+    expect(results).toMatchObject({id:paused.id,format:"duel",reason:"complete",scored:false,duelRounds:1});
+    expect(results.tables[0].standings).toMatchObject([
+      {id:alice,place:1,score:2,coins:0,duel:{margin:12}},
+      {id:bob,place:2,score:0,coins:0,duel:{margin:-12}},
+    ]);
+    if (process.env.DUEL_PREVIEW) await second.screenshot({path:process.env.DUEL_PREVIEW+"/results.png"});
+    await click(admin,/^Prepare Dot Clash Duel$/);
+    await click(admin,/^Start game$/);
+    await click(admin,/^End Dot Clash Duel$/);
+    await expect.poll(async ()=>(await stats(admin)).cardEventResults?.reason).toBe("host-ended");
+    expect((await stats(admin)).cardEventResults?.duelRounds).toBe(0);
+    await expect(first.getByText("No ranked finishers",{exact:true})).toBeVisible();
+  } finally {
+    const state = await stats(admin);
+    if (state.cardEvent?.duel) await admin.request.post("/api/admin/action",{data:{action:"end-card-event",eventId:state.cardEvent.id}});
+    if (state.hostedLobby?.duel) await admin.request.post("/api/admin/action",{data:{action:"cancel-game",lobbyId:state.hostedLobby.id}});
+    for (const p of players) {
+      await p.request.post("/api/leave");
+      await p.close();
+    }
+  }
+});

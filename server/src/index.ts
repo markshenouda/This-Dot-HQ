@@ -7,6 +7,7 @@ import { isFloorId, type FloorId } from "../../shared/constants";
 import type { EmployeeActivationProfile, JoinOptions } from "../../shared/protocol";
 import { HOSTED_GAME_MIN_PLAYERS, isHostedGame } from "../../shared/event";
 import { EVENT_GAMES } from "../../shared/eventStandings";
+import { DUEL_SECONDS, maxDuelRounds, type DuelSettings } from "../../shared/duel";
 
 interface Env {
   ASSETS: Fetcher;
@@ -633,7 +634,15 @@ export class EventServer implements DurableObject {
           return json({ error: "Choose a card event format." }, 400);
         if (body.format !== undefined && body.game !== "dot-bluff")
           return json({ error: "Card event formats only apply to This.Cards." }, 400);
-        const lobby = this.engine.prepareHostedGame(body.game, body.scored !== false, body.format);
+        let duel: DuelSettings | undefined;
+        if (body.game === "dot-clash") {
+          const { rounds, seconds } = body.duel ?? {};
+          if (!Number.isInteger(rounds) || rounds < 1 || rounds > maxDuelRounds(this.engine.capacity) ||
+              !DUEL_SECONDS.includes(seconds))
+            return json({ error: "Choose a valid round count and a 30, 40 or 50 second duel." }, 400);
+          duel = { rounds, seconds };
+        } else if (body.duel !== undefined) return json({ error: "Duel settings only apply to Dot Clash Duel." }, 400);
+        const lobby = this.engine.prepareHostedGame(body.game, body.scored !== false, body.format, duel);
         if (!lobby) return json({ error: "A group game is already waiting or running." }, 409);
         message = `The waiting room for ${lobby.title ?? EVENT_GAMES[lobby.game]} is open.`;
         break;
@@ -669,10 +678,18 @@ export class EventServer implements DurableObject {
           return json({ error: "That sprint has already ended." }, 409);
         message = "The Swag Box Sprint has ended.";
         break;
+      case "pause-duel":
+      case "resume-duel": {
+        const pause = body.action === "pause-duel";
+        if (!body.eventId || !this.engine.cards.pauseTournament(body.eventId, pause))
+          return json({ error: "This tournament has already changed." }, 409);
+        message = pause ? "Duels paused." : "Duels resumed.";
+        break;
+      }
       case "end-card-event":
         if (!this.engine.cards.endEvent(body.eventId))
           return json({ error: "That card event has already ended." }, 409);
-        message = "The This.Cards event has ended.";
+        message = `${this.engine.cards.eventResults?.title ?? "This.Cards"} has ended.`;
         break;
       case "end-golf":
         if (!this.engine.golf.end(body.golfId))

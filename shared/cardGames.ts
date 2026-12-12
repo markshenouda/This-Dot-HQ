@@ -1,4 +1,5 @@
 import type { CardFamily, CardId } from "./cardCatalog";
+import type { DuelAction, DuelLock, DuelStats, DuelView } from "./duel";
 
 export type CardGameId = "dot-clash" | "dot-bluff";
 export const CARD_GAMES = {
@@ -32,7 +33,8 @@ export function cardEventTitle(format: CardEventFormat | undefined): string {
 
 export interface CardEventView {
   id: string;
-  format: CardEventFormat;
+  format: CardEventFormat | "duel";
+  duel?: DuelView;
   phase: "countdown" | "playing";
   startsAt: number;
   endsAt: number;
@@ -46,14 +48,15 @@ export interface CardEventView {
 
 export interface CardEventResults {
   id: string;
-  format: CardEventFormat;
+  format: CardEventFormat | "duel";
+  duelRounds?: number;
   title: string;
   scored?: boolean;
   reason: "complete" | "time-limit" | "host-ended" | "not-enough-players";
   tables: {
     number: number;
     finished: boolean;
-    standings: { id: string; name: string; score: number; place: number | null; coins: number; left: boolean }[];
+    standings: { id: string; name: string; score: number; place: number | null; coins: number; left: boolean; duel?: DuelStats }[];
   }[];
 }
 
@@ -115,6 +118,7 @@ export interface BluffView {
   winners: string[];
 }
 export interface CardGamesView {
+  duelLock?: DuelLock;
   serverTime: number;
   mode: "office" | "solo" | "event" | "long-table";
   clash: ClashView;
@@ -122,6 +126,7 @@ export interface CardGamesView {
 }
 
 export type CardGameAction =
+  | DuelAction
   | { game: CardGameId; action: "join" | "leave" | "start" | "rematch" | "solo" | "office" }
   | { game: "dot-clash"; action: "family"; family: CardFamily }
   | { game: "dot-clash"; action: "choose"; roundKey: string; move: ClashMove; targetId?: string }

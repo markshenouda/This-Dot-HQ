@@ -1,4 +1,5 @@
 import type { FloorId } from "./constants";
+import type { DuelSettings } from "./duel";
 import type { GroupRcSummary, RcRaceResults } from "./rcRace";
 import type { EventGameId, EventScoring, EventStanding, LocalScoredGame } from "./eventStandings";
 import { SHOOTOUT_ID, type ShootoutResults, type ShootoutSummary } from "./basketball";
@@ -16,6 +17,7 @@ export const HOSTED_GAME_MIN_PLAYERS = {
   [SHOOTOUT_ID]: 1,
   "swag-sprint": 1,
   "dot-bluff": CARD_GAMES["dot-bluff"].minPlayers,
+  "dot-clash": 2,
   [GOLF_ID]: 1,
 } as const satisfies Partial<Record<EventGameId, number>>;
 
@@ -31,6 +33,7 @@ export interface HostedGameLobby {
   scored: boolean;
   /** Card-event format for the hosted Dot Bluff game. */
   format?: CardEventFormat;
+  duel?: DuelSettings;
   /** Human-readable title, including the card-event format. */
   title?: string;
 }
@@ -81,7 +84,8 @@ export type AdminAction =
   | { action: "move"; from: FloorId; to: FloorId; playerId?: string }
   | { action: "gather" }
   | { action: "announce"; text: string }
-  | { action: "prepare-game"; game: HostedGameId; scored?: boolean; format?: CardEventFormat }
+  | { action: "prepare-game"; game: HostedGameId; scored?: boolean; format?: CardEventFormat; duel?: DuelSettings }
+  | { action: "pause-duel" | "resume-duel"; eventId: string }
   | { action: "start-game" | "cancel-game"; lobbyId: string }
   | { action: "end-race"; raceId: string }
   | { action: "end-shootout"; shootoutId: string }

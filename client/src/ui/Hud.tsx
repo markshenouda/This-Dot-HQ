@@ -7,6 +7,7 @@ import { GROUP_RC_PANEL } from "@shared/rcRace";
 import { SHOOTOUT_ID } from "@shared/basketball";
 import { GROUP_SWAG_PANEL } from "@shared/swagSprint";
 import { CARD_EVENT_PANEL, CARD_LONG_TABLE_PANEL } from "@shared/cardGames";
+import { DUEL_PANEL } from "@shared/duel";
 import { GOLF_ID, GROUP_GOLF_PANEL } from "@shared/deskGolf";
 import { useGame } from "../store";
 import { BasketballHud } from "./BasketballHud";
@@ -37,6 +38,7 @@ const SoloGameHud = lazy(() =>
 );
 const CardTable = lazy(() => import("./cards/CardTable").then((module) => ({ default: module.CardTable })));
 const LongTable = lazy(() => import("./cards/LongTable").then((module) => ({ default: module.LongTable })));
+const DuelTournament = lazy(() => import("./cards/DuelTournament").then(module => ({ default: module.DuelTournament })));
 const PhotoBoothPanel = lazy(() => import("./PhotoBoothPanel").then((module) => ({ default: module.PhotoBoothPanel })));
 
 export function Hud() {
@@ -87,6 +89,7 @@ export function Hud() {
         return;
 
       if (event.key === "Escape") {
+        if (worldPanel === DUEL_PANEL) return;
         if (worldPanel) {
           event.preventDefault();
           setWorldPanel(null);
@@ -141,6 +144,7 @@ export function Hud() {
       <PaperPlaneHitFeedback />
     </>
   );
+  if (worldPanel === DUEL_PANEL) return <Suspense fallback={null}><DuelTournament /><Toasts /></Suspense>;
   if (worldPanel === CARD_LONG_TABLE_PANEL) return (
     <>
       <Suspense fallback={null}>

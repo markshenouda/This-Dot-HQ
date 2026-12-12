@@ -162,6 +162,36 @@ creatures return in their basic form. First to three knockout points wins;
 after twelve rounds the highest score wins, including ties. Unanswered turns
 default to guard so the table keeps moving.
 
+**Dot Clash Duel** is the hosted 1v1 tournament. In **/admin → Group games**,
+choose the round count and a 30, 40 or 50 second battle. Select **Prepare Dot
+Clash Duel**, then **Start game**. Everyone online at start enters a shuffled
+round robin. With 20 players, 10 matches run at once for up to 19 rounds.
+With 19, nine matches run and a different player rests each round. The server
+caps rounds at the number possible without a repeat. If someone leaves, they
+forfeit their current match and their future opponents get a rest.
+
+Each match starts with an 8-second secret pick. Both creatures are revealed
+with 12 HP and 1 energy. Each turn both players secretly pick one of three
+moves. Strike deals 3 and gains 1 energy. Guard blocks a Strike or special
+and counters for 2. Charge adds 2 energy. At 3 energy the creature evolves,
+and the choices become its special, Guard and Feint. Feint deals 5 against
+Guard or 1 otherwise and keeps your energy. A special spends all 3 energy.
+
+| Starter → evolution | Special |
+| --- | --- |
+| Dotsprout → Dotcanopy | Bloom deals 4 and heals 3. |
+| Dotember → Dotwrath | Inferno deals 7. |
+| Dotdrop → Dotmare | Tidal Wave deals 5 and blocks 2. |
+| Dotling → Dotterault | Surge deals 5 and drains up to 2 energy. |
+
+A knockout wins. After five turns, higher HP wins. A missed move defaults to
+Guard. Missing every move forfeits the match. A win earns 2 points, a draw or
+rest earns 1 and a loss earns 0. The leaderboard updates after each round.
+Ties use cumulative HP difference, then wins. Exact ties share a place.
+The host can pause, resume or stop early. Only completed rounds count. A
+scored tournament uses one prize slot shared with regular Dot Clash and
+requires at least two active players. Practice awards no coins.
+
 **Dot Bluff** supports 3–8 players. Only the speaker sees the drawn creature.
 They claim a card name, then everyone else votes Believe or Bluff. Correct
 voters earn a point, and the speaker earns a point for every fooled voter.

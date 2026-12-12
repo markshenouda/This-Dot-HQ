@@ -218,6 +218,36 @@ export function CardEventResultsDialog() {
   const tables = results?.tables ?? [];
   const longTable = results?.format === "long-table";
   const title = results?.title ?? CARD_EVENT_TITLE;
+  if (results?.format === "duel") {
+    const rows = results.tables[0]?.standings ?? [];
+    const winners = rows.filter(row => row.place === 1).map(row => row.name);
+    const completed = results.duelRounds ?? 0;
+    const status = results.reason === "not-enough-players" ? "Fewer than two players remain" : cardEventLabels[results.reason];
+    return <MatchResultsDialog title="Dot Clash Duel results" game={title} status={status} scored={results.scored}
+      headline={winners.length ? `${winners.join(" & ")} · 1st place` : "No ranked finishers"}>
+      <section className="card-event-result">
+        <h3>Final standings · {completed} completed {completed === 1 ? "round" : "rounds"}</h3>
+        <div className="rc-result-table-wrap">
+          <table className="rc-result-table" aria-label="Dot Clash Duel standings">
+            <thead><tr><th>Place</th><th>Player</th><th>W–D–L</th><th>HP +/−</th><th>Pts</th><th>Coins</th></tr></thead>
+            <tbody>{rows.map(({id,name,place,left,duel,score,coins}) => <tr key={id} className={place === 1 ? "is-winner" : undefined}>
+              <td>{place ? rcPlace(place) : "—"}</td>
+              <th scope="row">{name}{id === selfId && <small>You</small>}{left && <small>Left</small>}
+                {!!duel?.rests && <small>Rest +{duel.rests}</small>}</th>
+              <td>{duel && `${duel.wins}–${duel.draws}–${duel.losses}`}</td>
+              <td>{duel?.margin}</td><td>{score}</td><td>{coins ? `+${coins}` : "0"}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </section>
+      <details className="rc-reward-rules">
+        <summary>How tournament scoring works</summary>
+        <p>Win 2 points, draw or rest 1, loss 0. Only completed rounds count. Ties use total HP difference, then wins. Exact ties share a place.</p>
+        <PayoutRanges game="dot-clash" />
+        <p>This tournament shares one prize slot with Dot Clash. Play a move to qualify. At least two active competitors are required.</p>
+      </details>
+    </MatchResultsDialog>;
+  }
   const hasWinners = tables.some(({ standings }) => standings.some(({ place }) => place === 1));
   const longWinners = longTable ? (tables[0]?.standings ?? []).filter((row) => row.place === 1).map(({ name }) => name) : [];
   const longWinnerLabel = longWinners.length > 4
