@@ -1,10 +1,10 @@
-/** B1's walk-up reaction/memory game, built into the server-room floor. */
+/** Standalone reaction/memory game retained for the Game Lab. */
 export const FIREWALL_FLOOR = {
   id: "firewall-floor",
   title: "Firewall Floor",
   sign: "FIREWALL FLOOR",
-  x: 0.4,
-  z: 4.65,
+  x: -7.42,
+  z: 3.57,
   columns: 5,
   rows: 6,
   tile: 0.54,

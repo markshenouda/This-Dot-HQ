@@ -1,0 +1,38 @@
+.machine-wait { margin: 1em; color: var(--dim); }
+.machine header, .machine dl > div, .machine-ports {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1ch;
+  flex-wrap: wrap;
+}
+.machine header, .machine dl, .machine-ports { margin: 0; padding: .47em 0; }
+.machine header { color: var(--rule); text-transform: uppercase; padding-top: 0; }
+.machine dl, .machine-ports { border-top: 1px dashed #468581; }
+.machine dl { display: grid; gap: .2em; }
+.machine dt, .machine-ports { color: var(--ink); text-transform: uppercase; }
+.machine dd { margin: 0 0 0 auto; color: var(--field); text-align: right; }
+.machine dl > div::after {
+  order: 1;
+  content: "";
+  border-bottom: 1px dotted #3f7963;
+  flex: 1;
+}
+.machine dd { order: 2; }
+.machine dl > .machine-meter::after { display: none; }
+.machine-meter dt { width: 18ch; }
+.machine-meter dd { display: flex; align-items: center; gap: 2ch; flex: 1; }
+.machine-meter dd span {
+  flex: 1;
+  color: var(--ink);
+  letter-spacing: .03em;
+  text-align: left;
+  white-space: nowrap;
+}
+.machine-ports b { color: var(--field); }
+.machine-ports .private-link { color: var(--key); }
+@container (max-width: 614px) {
+  .machine-meter dd span { display: none; }
+  .machine-meter dd { justify-content: end; }
+  .machine-meter dt { width: auto; }
+}

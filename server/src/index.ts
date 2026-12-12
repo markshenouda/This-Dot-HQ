@@ -1,9 +1,12 @@
+import { Tanner } from "./Tanner";
+import { filesystem } from "./DotFiles";
+import { redactConsoleText } from "../../shared/mainframe";
 import { EventEngine } from "./EventEngine";
 import { EMPLOYEES } from "./employees";
 import { createNewcomer } from "./newcomers";
 import { OfficeUpdates } from "./OfficeUpdates";
 import { readAppearance } from "../../shared/avatar";
-import { isFloorId, type FloorId } from "../../shared/constants";
+import { BASEMENT_FLOOR, isFloorId, type FloorId } from "../../shared/constants";
 import type { EmployeeActivationProfile, JoinOptions } from "../../shared/protocol";
 import { HOSTED_GAME_MIN_PLAYERS, isHostedGame } from "../../shared/event";
 import { EVENT_GAMES } from "../../shared/eventStandings";
@@ -14,6 +17,7 @@ interface Env {
   EVENT: DurableObjectNamespace;
   EVENT_CAPACITY?: string;
   ADMIN_PASSWORD?: string;
+  OPENCODE_KEY?: string;
 }
 
 // Fixed event password, exclusively in the server bundle. A Cloudflare
@@ -123,12 +127,17 @@ export default {
 
 export class EventServer implements DurableObject {
   private engine: EventEngine;
+  private readonly tanner = new Tanner();
   private readonly officeUpdates = new OfficeUpdates();
   private adminSessions = new Map<string, number>();
   private activations = new Map<string, ActivationSession>();
   private employeeSessions = new Map<string, EmployeeSession>();
   private newcomers = new Map<string, NewcomerSession>();
   private attempts = new Map<string, { count: number; until: number }>();
+  // A separate value per operator keeps a full office's files out of the event checkpoint.
+  private savedOperators = new Map<string,string>();
+  private b1Sent = new Map<string,string>();
+  private privateMode = false;
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -160,6 +169,11 @@ export class EventServer implements DurableObject {
         newcomers?: Map<string, NewcomerSession>;
       }>("state");
       if (saved) {
+        if (saved.event.blackout?.phase === "running") {
+          const records = await ctx.storage.list<import("./Blackout").Session>({prefix:"b1:"+saved.event.blackout.runId+":"});
+          saved.event.entries = new Map([...records.values()].map(s => [s.id,s]));
+          for (const [key,value] of records) this.savedOperators.set(key,JSON.stringify(value));
+        }
         this.engine.restore(saved.event);
         this.adminSessions = saved.admins;
         this.activations = new Map([...(saved.activations ?? [])].map(([token, activation]) =>
@@ -194,8 +208,10 @@ export class EventServer implements DurableObject {
       this.officeUpdates.collect(snapshot);
       if (active.size) {
         // Sockets can outlive this instance. Rebuild their baseline after waking.
-        const message = JSON.stringify({ type: "snapshot", payload: snapshot });
-        for (const socket of this.sockets()) this.send(socket, message);
+        for (const socket of this.sockets()) {
+          const { id } = socket.deserializeAttachment() as Attachment;
+          this.send(socket, JSON.stringify({type:"snapshot",payload:this.engine.snapshotFor(id,snapshot)}));
+        }
       }
       // Persist legacy identity/name migration and discard expired sessions.
       await this.checkpoint();
@@ -281,13 +297,30 @@ export class EventServer implements DurableObject {
       if (session.until <= now) this.employeeSessions.delete(employeeId);
     for (const [id, newcomer] of this.newcomers)
       if (newcomer.until <= now) this.newcomers.delete(id);
-    await this.ctx.storage.put("state", {
-      event: this.engine.serialize(),
+    const event = this.engine.serialize();
+    const pending: Promise<unknown>[] = [];
+    const activeKeys = new Set<string>();
+    for (const [id,s] of event.entries) {
+      const key = "b1:" + event.blackout.runId + ":" + id;
+      activeKeys.add(key);
+      const signature = JSON.stringify(s);
+      if (this.savedOperators.get(key) !== signature) {
+        pending.push(this.ctx.storage.put(key,s));
+        this.savedOperators.set(key,signature);
+      }
+    }
+    for (const key of this.savedOperators.keys()) if (!activeKeys.has(key)) {
+      pending.push(this.ctx.storage.delete(key));
+      this.savedOperators.delete(key);
+    }
+    pending.push(this.ctx.storage.put("state", {
+      event: {...event,entries:undefined},
       admins: this.adminSessions,
       activations: this.activations,
       employeeSessions: this.employeeSessions,
       newcomers: this.newcomers,
-    });
+    }));
+    await Promise.all(pending);
     await this.scheduleAlarm();
   }
   private scheduleFlush() {
@@ -317,30 +350,48 @@ export class EventServer implements DurableObject {
     }
     const snapshot = this.engine.view();
     const { delta, motionByFloor } = this.officeUpdates.collect(snapshot);
-    const shared = delta.players || delta.removed || delta.world;
-    if (!shared && !motionByFloor.size) return;
-
-    let legacy: string | undefined;
-    const messages = new Map<FloorId | undefined, string>();
+    const active = this.engine.blackout.active;
+    const transition = active !== this.privateMode;
+    this.privateMode = active;
+    const common = new Map<FloorId | undefined,string>();
+    const connected = new Set<string>();
     for (const socket of sockets) {
-      const { id, deltas } = socket.deserializeAttachment() as Attachment;
+      const {id,deltas} = socket.deserializeAttachment() as Attachment;
       const floor = this.engine.state.players.get(id)?.floor;
       if (floor === undefined) continue;
-      if (!deltas) {
-        legacy ??= JSON.stringify({ type: "snapshot", payload: snapshot });
-        this.send(socket, legacy);
+      connected.add(id);
+      const basement = floor === BASEMENT_FLOOR;
+      const wasInB1 = this.b1Sent.has(id);
+      const personal = basement ? this.engine.b1View(id,snapshot.serverTime) : null;
+      const key = personal ? JSON.stringify(personal) : "";
+      const change = basement && key !== this.b1Sent.get(id);
+      if (basement) this.b1Sent.set(id,key);
+      else this.b1Sent.delete(id);
+      const motion = motionByFloor.get(floor);
+      if (transition || basement !== wasInB1 || !deltas) {
+        this.send(socket, JSON.stringify({type:"snapshot",payload:this.engine.snapshotFor(id,snapshot)}));
         continue;
       }
-      const motion = motionByFloor.get(floor);
-      if (!shared && !motion) continue;
-      const key = motion ? floor : undefined;
-      let message = messages.get(key);
-      if (message === undefined) {
-        message = JSON.stringify({ type: "office:delta", payload: { ...delta, motion } });
-        messages.set(key, message);
+      if (basement) {
+        const privateMotion = active ? motion?.filter(p => p.id === id) : motion;
+        const players = active ? delta.players?.filter(p => p.floor !== BASEMENT_FLOOR || p.id === id) : delta.players;
+        const hidden = active ? delta.players?.filter(p => p.floor === BASEMENT_FLOOR && p.id !== id).map(p => p.id) : undefined;
+        const removed = hidden?.length ? [...(delta.removed ?? []), ...hidden] : delta.removed;
+        if (!change && !privateMotion?.length && !players?.length && !removed && !delta.world) continue;
+        const world = change ? {...delta.world,...personal} : delta.world;
+        this.send(socket, JSON.stringify({type:"office:delta",payload:{...delta,players,removed,motion:privateMotion,world}}));
+        continue;
       }
-      this.send(socket, message);
+      if (!motion && !delta.players && !delta.removed && !delta.world) continue;
+      const group = motion ? floor : undefined;
+      let message = common.get(group);
+      if (!message) {
+        message = JSON.stringify({type:"office:delta",payload:{...delta,motion}});
+        common.set(group,message);
+      }
+      this.send(socket,message);
     }
+    for (const id of this.b1Sent.keys()) if (!connected.has(id)) this.b1Sent.delete(id);
   }
   private scheduleCheckpoint(immediate = false) {
     if (immediate) this.ctx.waitUntil(this.checkpoint());
@@ -365,13 +416,41 @@ export class EventServer implements DurableObject {
       const previousCardEvent = this.engine.cards.eventResults;
       const previousGolf = this.engine.golf.results;
       const previousStandings = this.engine.eventStandings.view;
+      const previousBlackout = this.engine.blackout.view;
       this.engine.tick();
-      if (this.engine.rcRace.results !== previousResults || this.engine.shootout.results !== previousShootout ||
+      if (this.engine.blackout.view !== previousBlackout ||
+        this.engine.rcRace.results !== previousResults || this.engine.shootout.results !== previousShootout ||
         this.engine.swagSprint.results !== previousSwag ||
         this.engine.cards.eventResults !== previousCardEvent || this.engine.golf.results !== previousGolf ||
         this.engine.eventStandings.view !== previousStandings)
         await this.checkpoint();
       this.scheduleFlush();
+      if ((pathname === "/api/b1/tanner" || pathname === "/api/b1/files") && request.method === "POST") {
+        const body = await readBody(request);
+        const player = this.playerSession(request);
+        if (!player || body?.selfId !== player.id) return json({ error: "Join the event first." }, 401);
+        const ctx = this.engine.consoleContext(player.id, body.runId);
+        if (!ctx) return json({ error: "Sign in at an active B1 console." }, 403);
+        if (pathname === "/api/b1/files") {
+          const path = body.path;
+          if (typeof path !== "string" || path.length > 110 || !path.startsWith("/"))
+            return json({error: "Invalid path."}, 400);
+          if (!ctx.mainframe.channels) return json({error: "No active storage channels."}, 409);
+          const tree = filesystem(ctx.os, ctx.mainframe, ctx.cluster);
+          const content = tree.get(path);
+          if (content === undefined) return json({error: "Path unavailable. Refresh the parent folder."}, 404);
+          if (content !== null) return json({path, text: redactConsoleText(content)});
+          const prefix = path === "/" ? "/" : path + "/";
+          const entries = [...tree].filter(([name]) => name !== path && name.startsWith(prefix) &&
+            !name.slice(prefix.length).includes("/")).map(([name,value]) => ({ path: name, folder: value === null }));
+          return json({ path, entries });
+        }
+        const valid = () => this.playerSession(request)?.id === player.id &&
+          this.engine.consoleContext(player.id, body.runId)?.cluster === ctx.cluster;
+        const reply = await this.tanner.chat(this.ctx.id.toString() + "/" + player.employeeId,
+          player.id + "/" + body.runId + "/" + this.engine.blackout.view.phase, body.question, ctx, this.env.OPENCODE_KEY?.trim(), valid);
+        return json(reply, "status" in reply ? reply.status : 200);
+      }
       if (pathname === "/api/activate" && request.method === "POST") {
         const key = `activate:${request.headers.get("CF-Connecting-IP") ?? "local"}`;
         const now = Date.now();
@@ -545,6 +624,8 @@ export class EventServer implements DurableObject {
         if (url.searchParams.get("selfId") !== session.id)
           return json({ error: "Your access changed in another tab. Enter your access code again." }, 401);
         const { id, employeeId } = session;
+        if (!this.engine.allowEntry(id, employeeId))
+          return json({ error: "Your access changed. Enter the office again." }, 401);
         const [client, server] = Object.values(new WebSocketPair());
         const oldSockets = this.sockets(id);
         const now = Date.now();
@@ -583,26 +664,20 @@ export class EventServer implements DurableObject {
     this.engine.tick();
     let message: string;
     switch (body?.action) {
-      case "start-drill":
-        if (!this.engine.startServerDrill())
-          return json({ error: "A B1 drill is already active." }, 409);
-        message = "B1 drill started. The office has been alerted.";
-        break;
-      case "end-drill":
-        this.engine.endServerDrill();
-        message = "The B1 drill has ended.";
-        break;
-      case "drill-taunt":
-        if (typeof body.text !== "string" || !body.text.trim())
-          return json({ error: "Write a line for DOT-9 first." }, 400);
-        this.engine.tauntServerDrill(body.text);
-        message = "DOT-9 said it.";
-        break;
-      case "drill-extend":
-        if (typeof body.ms !== "number" || !Number.isFinite(body.ms) || body.ms < 5_000 || body.ms > 60_000)
-          return json({ error: "Choose a drill extension between 5 and 60 seconds." }, 400);
-        this.engine.extendServerDrill(body.ms);
-        message = `Drill extended by ${Math.round(body.ms / 1000)} seconds.`;
+      case "trigger-blackout":
+      case "start-blackout":
+      case "extend-blackout":
+      case "end-blackout":
+      case "cancel-blackout":
+        if (!this.engine.controlBlackout(body))
+          return json({error:"Operation unavailable. Check the current round and remaining scored games."},409);
+        message = ({
+          "trigger-blackout":"Office on emergency lighting. Brief the team before starting.",
+          "start-blackout":"Clock started. Private machines released.",
+          "extend-blackout":"Added five minutes.",
+          "end-blackout":"Services restored. Results published.",
+          "cancel-blackout":"Services restored. No results recorded.",
+        } as Record<string,string>)[body.action];
         break;
       case "move": {
         if (!isFloorId(body.from) || !isFloorId(body.to) || body.from === body.to ||
@@ -615,17 +690,18 @@ export class EventServer implements DurableObject {
         break;
       }
       case "gather": {
+        if (this.engine.blackout.active) return json({error:"Finish Blackout before gathering players."},409);
         const gathered = this.engine.gatherAtReception();
         if (!gathered) return json({ error: "No one is connected to gather." }, 409);
         message = `Gathered ${gathered} ${gathered === 1 ? "player" : "players"} at reception.`;
         break;
       }
       case "announce": {
-        if (typeof body.text !== "string" || !body.text.trim())
-          return json({ error: "Write an announcement first." }, 400);
-        if (!this.engine.announce(body.text))
-          return json({ error: "Write an announcement first." }, 400);
-        message = "Announcement sent to the office.";
+        const result = this.engine.announce(body.text, body.priority === true);
+        if (!result) return json({ error: "Write an announcement first." }, 400);
+        if (result === "full")
+          return json({ error: "An announcement is already queued. Send now or wait until recovery." }, 409);
+        message = result === "queued" ? "Announcement queued until recovery." : "Announcement sent to the office.";
         break;
       }
       case "prepare-game": {
@@ -749,7 +825,11 @@ export class EventServer implements DurableObject {
     }
     if (packet.type === "ping" || packet.type === "activity") {
       this.engine.handle(attachment.id, packet.type, packet.payload);
-      if (packet.type === "activity") this.scheduleCheckpoint();
+      if (packet.type === "activity") {
+        this.scheduleCheckpoint();
+        // Opening or closing the B1 console changes the shared telemetry section.
+        if (!(packet.payload as { input?: boolean } | null)?.input) this.scheduleFlush();
+      }
       return;
     }
     const previousResults = this.engine.rcRace.results;
@@ -758,25 +838,28 @@ export class EventServer implements DurableObject {
     const previousCardEvent = this.engine.cards.eventResults;
     const previousGolf = this.engine.golf.results;
     const previousStandings = this.engine.eventStandings.view;
+    const previousBlackout = this.engine.blackout.view;
     this.engine.tick();
-    this.engine.handle(attachment.id, packet.type, packet.payload);
+    const outcome = this.engine.handle(attachment.id, packet.type, packet.payload);
     const continuousInput = packet.type === "move" || (packet.type === "rc-race" &&
       (packet.payload as { action?: unknown } | null)?.action === "drive");
-    const resultsChanged = this.engine.rcRace.results !== previousResults ||
+    const resultsChanged = this.engine.blackout.view !== previousBlackout ||
+      this.engine.rcRace.results !== previousResults ||
       this.engine.shootout.results !== previousShootout ||
       this.engine.swagSprint.results !== previousSwag ||
       this.engine.cards.eventResults !== previousCardEvent ||
       this.engine.golf.results !== previousGolf ||
       this.engine.eventStandings.view !== previousStandings;
-    // Ordinary interactions are checkpointed on the next durable save; only
-    // finished games need an immediate write. All discrete actions broadcast
-    // immediately so sitting, standing and game inputs are not held back by
-    // the movement batching window.
-    this.changed(resultsChanged, !continuousInput);
+    // Console replies go directly to their owner. Coalesce dashboard and telemetry
+    // updates from simultaneous operators instead of flushing the whole office per command.
+    const consoleInput = packet.type === "b1" || packet.type === "dot-os";
+    const privateInput = consoleInput && this.engine.blackout.active;
+    const immediate = resultsChanged || outcome === "blackout-verified" || (consoleInput && !privateInput);
+    this.changed(immediate, !continuousInput && !privateInput);
   }
   async webSocketClose(socket: WebSocket, code: number, reason: string) {
     try {
-      socket.close(code === 1006 ? 1000 : code, reason);
+      socket.close(code === 1005 || code === 1006 ? 1000 : code, reason);
     } catch {
       /* Already closed. */
     }

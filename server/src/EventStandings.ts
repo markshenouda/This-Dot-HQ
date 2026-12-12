@@ -91,7 +91,7 @@ export class EventStandings {
       const coins = scored && result.place !== null ? eventRoundCoins(game, result.place, performance ?? 0) : 0;
       coinsById.set(id, coins);
       const best = result.score === null ? previous.best : previous.best === null ? result.score :
-        game === "rc-race" || game === GOLF_ID ? Math.min(previous.best, result.score) : Math.max(previous.best, result.score);
+        game === "blackout" || game === "rc-race" || game === GOLF_ID ? Math.min(previous.best, result.score) : Math.max(previous.best, result.score);
       this.profiles.set(profileId, { ...profile, coins: profile.coins + coins, prizeCoins: (profile.prizeCoins ?? 0) + coins,
         rounds: profile.rounds + 1, scoredRounds: (profile.scoredRounds ?? 0) + Number(scored),
         games: { ...profile.games, [game]: {

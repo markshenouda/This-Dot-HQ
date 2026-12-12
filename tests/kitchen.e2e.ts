@@ -26,12 +26,8 @@ async function requestFood(page: Page, payload: unknown) {
   await page.evaluate(async (payload) => {
     const url = performance.getEntriesByType("resource").find(({ name }) => new URL(name).pathname === "/src/game/net.ts")?.name;
     if (!url) throw new Error("The game network module has not loaded.");
-    const [{ net }, { bus }] = await Promise.all([import(url), import("/src/game/bus.ts")]);
-    await new Promise<void>((resolve, reject) => {
-      const timer = window.setTimeout(() => { off(); reject(new Error("No response to food action")); }, 3_000);
-      const off = bus.on("snapshot", () => { window.clearTimeout(timer); off(); resolve(); });
-      net.food(payload);
-    });
+    const { net } = await import(url);
+    net.food(payload);
   }, payload);
 }
 async function walk(page: Page, key: string, axis: "x" | "y", limit: number, increasing: boolean) {
@@ -147,9 +143,11 @@ test("appliance ownership and carried food are shared; remote and invalid food a
     // The guest is at reception: a raw request cannot take food from distant appliances.
     await requestFood(peer, { action: "take-lunch", id: "rice" });
     await requestFood(peer, { action: "collect-lunch" });
-    await expect.poll(async () => (await state(peer)).self?.food).toBeNull();
-    await expect.poll(async () => (await state(peer)).kitchen?.microwave.food?.id).toBe("curry");
+    // Rejected requests do not change the world. The next server-confirmed
+    // walk on the same socket establishes that both requests were processed.
     await peer.bringToFront(); await approachKitchen(peer);
+    expect((await state(peer)).self?.food).toBeNull();
+    expect((await state(peer)).kitchen?.microwave.food?.id).toBe("curry");
     await walk(peer, "w", "y", -7.4, false);
     const guestOven = await microwave(peer);
     await expect(guestOven).toContainText("LunchOwner’s lunch");

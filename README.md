@@ -77,7 +77,7 @@ To override the fixed password on Cloudflare:
 npx wrangler secret put ADMIN_PASSWORD
 ```
 
-For a local override, create an ignored `.dev.vars` file:
+For a local override, add the password to the ignored `.env` file.
 
 ```dotenv
 ADMIN_PASSWORD=your-event-password
@@ -90,7 +90,8 @@ The dashboard updates every two seconds and shows:
 - **Away:** participants whose place is held while their tab is hidden or connection is interrupted.
 - **Peak online:** highest simultaneous attendance, persisted for this event.
 - A searchable player list with status, floor, activity and join time.
-- An **Announcement** box that sends a line to every screen and the browser tab title.
+- An **Announcement** box that sends a line to every screen and browser tab title.
+  During Operation Blackout, choose **Queue for recovery** or **Send now**.
 - **Gather everyone at reception** for a demo, group photo or game start.
 
 ## Deploy to Cloudflare
@@ -139,7 +140,7 @@ choice in this browser. It never affects the video call or other tabs.
 
 Walk up to activity stations for individual rounds: shuffleboard, Cup
 Catch, Coffee Corner Pour-Off, Swag Box Sprint, Sticker Flick, Find the Bug,
-Office RC Grand Prix, Firewall Floor, basketball and Desk Golf. The Floor 3 card
+Office RC Grand Prix, basketball and Desk Golf. The Floor 3 card
 table offers **Dot Clash** and **Dot Bluff**. Sit in any of its eight chairs,
 or use **Game menu → Card table** to travel to a free seat. Sitting switches
 to a first-person view of the actual table. Choose the game and mode by
@@ -234,35 +235,220 @@ the on-screen buttons, or pressing **1–3**. Five batches produce a recorded
 inspection result; the bench shows who checked it and whether it is verified
 or needs review. One coworker uses the bench at a time.
 
-B1 is the building's server room: a gray anti-static floor, two rows of racks,
-cooling units, the on-call console, spares shelves and a maintenance workbench.
-Placards label **SERVER ROOM**, **COOLING & POWER**, **MAINTENANCE** and
-**SPARES**; a power cabinet sits between the console and the elevator. The
-faulty rack light turns red while an incident is active. Its **Firewall Floor** is a 60-second
-reaction game: memorize the flashing safe route, then tap or use the arrow keys
-and Space to cross it one row at a time. Cleared boards add time and points;
-three breaches end the run.
+### B1 machine hall
 
-**Use the on-call terminal** to diagnose the shared production incident. The
-simulator has five randomized failure modes: a bad release, a full disk, an
-invalid database port, an oversized connection pool, and a runaway worker.
-Investigate with `status`, `logs`, `metrics`, `ps`, and `cat`; apply a fix with
-`rollback`, `set`, `restart`, `clean`, or `kill`; then run `healthcheck`. The
-rack and server room stay red until the actual underlying problem is fixed.
-Hints are available in the terminal, and resolved incidents are recorded for
-everyone in the office. A new incident can be started from the same screen.
+Select B1 in the elevator and enter `admin1234` on every visit. At any of the six
+desks, sign in as `root` using the same password. The game checks these credentials
+separately from event access and the host dashboard. Leaving B1 ends the root session.
+Use **V** to toggle first person and **E** or the touch prompt to inspect equipment.
+Only controls on the nearby cabinet can change hardware. The rack map is read-only.
 
-The admin dashboard also hosts **On Call · B1**, a three-minute physical drill.
-Starting it broadcasts a backup call and turns the faulty rack light red. Entering B1
-automatically switches to eye-level first person; **V** toggles the view, **E**
-interacts, and dragging looks around. Find rack B05, open its door, isolate
-circuit 4 at the power cabinet, swap the failed drive from the west spare
-shelf, wait for the rebuild, arm the console key, then have a second player
-flip the main breaker within five seconds. DOT-9 taunts the room, fakes one
-green healthcheck, and can be voiced live by the admin. The result records
-time, points, mistakes and an MVP. Players can still use the practice terminal
-when no drill is running. On phones the joystick moves, dragging looks, and the
-touch action button uses the current prompt.
+### DOT/OS 95
+
+Walk left from the elevator and use **E** or the touch prompt at T01 through T06.
+Each CRT has the same apps. **Start** lists them with keyboard shortcuts. Drag
+a title bar to move a window, double-click to maximize, or use the taskbar to
+switch apps. **Tile** keeps Tanner AI beside the current tool. **Stack** returns
+to overlapping windows. On small screens, swipe the icon row or select Start.
+Use **Exit**, **Escape** or **F3** to return to the aisle.
+
+Each terminal remembers your window layout, shell history and working directory
+in this browser tab for the session. A new round starts fresh. Jobs continue
+when you leave a terminal. Free play uses one shared mainframe. In Operation
+Blackout, every player gets a private copy and the same tools at every desk.
+
+| Shortcut | Application | Use |
+|---|---|---|
+| F1 | Manual | Read the operator guide and request optional Blackout hints. |
+| F2 | Terminal | Enter DOT/OS commands and inspect processes. Type =5 for Jobs or =9 for Rack Map. |
+| F4 | Mainframe | Check CPU, memory, power, cooling and I/O. |
+| F5 | Jobs | Submit and hold batch jobs, read output and control booking intake. |
+| F6 | Storage | Inspect volumes and reconcile journal receipts. |
+| F7 | Network | Inspect active links and probe web and mobile clients. |
+| F8 | System Monitor | Compare cached and live samples. Choose Services to inspect building counters. |
+| F9 | Rack Map | Locate a cabinet and inspect its readings. |
+| F10 | Event Log | Filter booking and deployment events. |
+| F11 | Deployments | Compare release compatibility and deploy a build. |
+| F12 | Verify live | Run the end-to-end service check. |
+| Start | Files | Browse the simulated volumes. Use Terminal to edit your files in /work. |
+| Start | Tanner AI | Ask a question or get a progressive hint based on the current machine. |
+
+If OPS halts, the desktop drops into the recovery terminal. Choose **Boot OPS**
+to restart it. This leaves the underlying service, disk and queue state intact.
+
+### Tanner AI setup
+
+Tanner uses DeepSeek V4.1 Flash (`deepseek-v4.1-flash`) through
+[OpenCode Go](https://opencode.ai/docs/console/go/). For local play, set
+`OPENCODE_KEY` in the ignored `.env` file beside `wrangler.jsonc` and restart
+the Worker. If you use `.dev.vars`, put all local secrets there because
+[Wrangler skips `.env` when `.dev.vars` exists](https://developers.cloudflare.com/workers/configuration/secrets/).
+For a deployed event, run `npx wrangler secret put OPENCODE_KEY` and enter
+the OpenCode Go key at the prompt.
+Keep the secret out of Vite variables, version control, game chat and logs.
+Tanner uses the local field guide if the key is missing, the simulated link
+goes down, or the provider fails to return a usable hint within 12 seconds.
+
+The Worker checks the player session, desk proximity, root login and round before
+answering. It rate-limits questions to 10 per player and 240 per event per
+minute, with one in flight per player. The Worker checks questions and replies
+locally. It sends OpenCode Go the question, selected simulated readings and
+booking events, a hint and up to three recent DeepSeek exchanges. Each
+conversation has a random session ID that changes between players and rounds.
+The game excludes operator files, command history and profile names from
+telemetry. Players should keep personal details and secrets out of questions.
+
+The last ten turns stay in event server memory for the player and round, across
+all six desks. Inactive conversations expire after 30 minutes and server
+restarts can clear them earlier. Tanner AI cannot issue commands or operate
+cabinets. The game selects every navigation button from a fixed list.
+
+Walk up the center aisle and press **E** or tap **Inspect** at a cabinet.
+The camera frames its local display and controls. The complete map stays on
+the Operations CRTs. Round standings appear on a CRT at the end of a run
+and can be reopened from the sign-in screen while the results are current.
+
+| Row | Left | Right |
+|---|---|---|
+| Front · Operations | T01, T02, T03 | T04, T05, T06 |
+| Middle · Storage and services | A07 tape, B07 archive, B02 file catalog, A05 disk array | B05 journal, A06 network, B03 office data, B04 dispatch |
+| Back · DOT-9 and utilities | UPS, P04 circuit 4, B06 job spooler, A02 memory, A01 processor | B01 DOT/OS, A03 and A04 I/O channels, C01 and C02 cooling |
+
+The layout in `shared/serverLayout.ts` supplies the cabinet geometry, walking
+obstacles, interaction points and repair locations. Equipment tags stay
+stable across layout changes.
+
+Run `submit verify` and watch B06 take a job slot while A01 shows processor
+load. A03 and A04 show their share of bus traffic. The fans follow the cooling
+controller and the tape picker moves with write throughput.
+
+Choose **Mainframe** at any desk to open the read-only DOT-9
+hardware monitor. Connected players, active desks, live DotNet page reads,
+whiteboard posts, access checks, elevator trips and office announcements
+generate simulated transactions. The monitor shows processor and memory use, storage, network
+traffic, cooling, power, UPS runtime and tape activity. Private links count toward
+load and appear as `[REDACTED]`. Hardware load alone never interrupts gameplay.
+
+The server owns the hardware and counters in `server/src/Mainframe.ts`.
+One-second simulation steps run on the office clock. The machine saves with the
+office and accounts for quiet periods when it wakes. While B1 is occupied,
+its players get an equipment update every second, even with the console
+closed. This feed contains no floor destinations, shell history, identities
+or file contents. When B1 is empty the machine adds no wake-up alarm.
+Ratings in `shared/mainframe.ts` are game parameters.
+
+### DOT/OS
+
+Choose **Terminal** at any of the six B1 desks to enter the shared OPS partition.
+The operating system starts automatically. The terminal has a separate prompt,
+working directory and command history for each operator. Up and Down recall
+commands, Tab completes command names and Ctrl+L clears the display. The
+shortcuts work with touch. System events use UTC.
+
+Try this first session in the virtual shell.
+
+```text
+cat /sys/guide
+ps
+write handover Check the tape drive
+cat handover
+submit report
+jobs
+```
+
+Read the result with `output ID` using the number returned by `submit`.
+The **Mainframe** panel shows the same machine under load. The shell interprets
+only the built-in simulation commands and has no access to host files or processes.
+
+| Task | Commands |
+|---|---|
+| Inspect the system | `help`, `status`, `whoami`, `uptime`, `partitions`, `hardware`, `memory`, `network`, `diagnose`, `logs` |
+| Check building services | `building` shows whiteboard and DotNet traffic, elevator trips, access decisions and announcements. It also works while OPS is halted. |
+| Browse volumes | `volumes`, `pwd`, `cd /work`, `ls /proc`, `cat /etc/scheduler.conf` |
+| Edit shared text files | `mkdir notes`, `write notes/log Day one`, `append notes/log Day two`, `cp notes/log copy`, `rm copy` |
+| Run or schedule jobs | `submit verify`, `submit report 30` (delay in seconds), `hold ID`, `release ID`, `cancel ID`, `ls /spool` |
+| Archive and search | `backup` replaces the shared tape snapshot on completion. `restore PATH` restores one entry you own. `submit index` rebuilds the path catalog for `find NAME`. |
+| Manage workers | `services`, `service spooler stop`, `service spooler start`, `service archive restart`, `config slots 1` |
+| Manage the shared partition | `shutdown confirm`, `boot`, `reboot confirm`. Run `submit update` and reboot after completion to unlock `config slots 3` in DOT/OS 1.1. |
+
+Everyone at B1 can read WORK and control OPS services. Only the owner can
+change an existing entry or control a submitted job. WORK holds 64 entries of
+up to 512 characters each. The spool retains 24 records with up to eight active
+jobs and three per operator. The latest 48 system events are available in
+`/log/system`. Command replies go only to the requesting operator.
+
+OPS uses mainframe memory and up to a quarter of available transaction
+capacity. Boot, shutdown, jobs and I/O run on the hardware clock. Paused
+jobs keep their progress across a restart. Stopping OPS leaves the office
+available. Each competition uses private copies of the machine. The normal shared environment survives the round.
+
+### Building services
+
+The protected **SYSTEM** partition runs five services. Open **System Monitor → Services**
+in B1 to inspect them. Operators can see counts and the last elevator route.
+Private stops appear as `[REDACTED]` on both legs of a trip. The terminal omits
+rider identities, credentials, note contents and announcement text.
+
+Only **Trigger blackout** on the admin dashboard changes service availability.
+OPS shutdown, hardware load and other hosted games leave
+these services live.
+
+| Service | Normal operation | Operation Blackout |
+|---|---|---|
+| Whiteboard | Every board shares the latest six posts. | **Queue note** holds up to six new posts. If full, keep your draft until recovery. |
+| DotNet | The newest post appears first, alongside the directory, floor counts and awards. | The last published board and a timestamped directory and awards snapshot remain readable. |
+| Elevator | The server checks boarding position and dispatches the rider and mount together. | All elevator stops remain available. |
+| Access | SYSTEM checks the authenticated profile at entry and authorizes each elevator request. | Sign-in and reconnection stay available. The normal B1 password applies. |
+| Announcements | **Send** delivers the host's message to players and updates the tab title for one minute. | **Queue for recovery** holds one message. **Send now** sends an immediate priority message without clearing the queue. |
+
+Queued notes publish in arrival order when service returns. Queued notices get
+a full minute from delivery. Checkpoints preserve drafts and the frozen snapshot.
+
+### Operation Blackout
+
+1. In the dashboard, choose practice or scored play and press **Trigger blackout**.
+   The office dims, DotNet goes offline and whiteboards queue new posts. B1 switches
+   to amber emergency lighting. Equipment displays and the elevator cabin stay lit.
+   There is no public alert, lobby or teleport. Brief players verbally and share the B1 password.
+2. Press **Start clock** while players are upstairs to include the elevator trip
+   in the race. You can also wait for the B1 ready count. Anyone already in B1
+   stays in place and gets a private room. Sign-in opens when the clock starts.
+3. Everyone shares the same 25-minute deadline. Each player signs in and
+   investigates their own copy of the incident. The first verified
+   recovery wins, and the remaining players can continue. **Add 5 minutes** extends
+   everyone's deadline. Individual hints are optional and carry no penalty.
+4. **End round** or timeout restores the office. The results appear on each
+   operator's active CRT or the next console they open.
+   **Cancel blackout** restores services without awarding coins. A host cannot start
+   another hosted game, move players or gather the office while Blackout is active.
+
+The **Static Pressure** score starts with the clock. It builds when a player
+signs in, intensifies during hardware repairs, final checks and the last two
+minutes, then fades when that player verifies recovery. Use the speaker button
+or **M** in the office to mute all game audio, including the music.
+
+The competitor Northstar Digital has introduced a release with an incompatible
+mobile response. The cached health report is green while requests are retried.
+The booking ledger and affected hardware retain the evidence. Inspect **Event Log**,
+**Network**, **System Monitor**, **Jobs**, **Deployments** and **Storage**
+or use their DOT/OS equivalents. **Manual** explains the commands and equipment.
+
+| Investigation | Example commands |
+|---|---|
+| Compare clients | `probe web`, `probe mobile`, `trace \| grep HQ-815` |
+| Review capacity | `cloud`, `scale 2`, `queue pause`, `queue replay`, `queue resume` |
+| Check releases and monitoring | `releases`, `deploy TAG`, `monitor origin` |
+| Recover bookings | `ledger`, `journal restore`, `reconcile ID` |
+| Verify service | `verify-live` tests both contracts, delivery, storage, monitoring and a new transaction. |
+
+A verified time is final. Ranked times use the common start and server acceptance
+order for millisecond ties. Unfinished entries show progress and earn no coins.
+Practice awards no coins. One scored round is available. Placement awards are
+100, 70, 50 and 30 for fourth or lower, plus the integer part of 20 times the
+fastest time divided by the player's time. The winner earns one additional coin
+for 121 total. Disconnecting does not stop the clock. Rejoin on the same profile.
+
+### Swag Box Sprint
 
 Swag Box Sprint opens at the Swag Store counter in first person. Fulfill ten
 orders by clicking supply boxes, return an item by clicking it on the desk,
@@ -358,10 +544,9 @@ delete/undo, and the last selected note restored on return. Existing Notepad
 text is carried into the new notebook. Notes are personal, stored only in
 this browser, and report when browser storage is unavailable.
 
-DotNet is the office intranet: a live coworker directory with name and floor
-filters, a four-floor building directory, and announcements from the shared
-whiteboard. Post announcements at the physical whiteboard; DotNet displays
-them throughout the office.
+DotNet is the office intranet with a searchable coworker directory, four
+public floor listings and announcements from the shared whiteboard.
+See [Building services](#building-services) for the Blackout and recovery flow.
 
 Seven more programs live in the desktop and launcher:
 
@@ -427,6 +612,8 @@ need no server.
 npm run dev:client
 open 'http://localhost:5173/lab.html?game=firewall-floor&seed=7'
 ```
+
+Firewall Floor is available only in the Game Lab.
 
 Supported games are `cup-catch`, `coffee-pour`, `pizza-shuffle`, `sticker-flick`,
 `firewall-floor`, `swag-sprint` and `find-bug`; the last two need a live server

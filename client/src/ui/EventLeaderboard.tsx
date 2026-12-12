@@ -57,7 +57,7 @@ export function EventScoringTable({ scoring, onScoreNext, busy }: {
   return <details className="event-scoring">
     <summary>Scoring and round limits</summary>
     <p>Each player can earn up to {EVENT_TOTAL_COIN_BUDGET} prize coins across the event. The placement ranges include the performance bonus for one scored round.</p>
-    <p>Scored Dance-offs also award the winner a personal unicorn.</p>
+    <p>The fastest Blackout recovery includes one extra coin. Scored Dance-offs also award the winner a personal unicorn.</p>
     <div className="event-board-scroll" tabIndex={0} role="region" aria-label="Multiplayer payout table">
       <table className="event-board event-scoring-table">
         <thead><tr><th scope="col">Game</th><th scope="col">Rounds scored</th><th scope="col">Game cap</th><th scope="col">1st</th>

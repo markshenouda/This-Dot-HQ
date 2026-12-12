@@ -3,6 +3,7 @@ import {
   WATER_DRINK_MS,
   EMOTE_MS,
   EMOTES,
+  BASEMENT_FLOOR,
   GROUND_FLOOR,
   MAX_NET_SPEED,
   PLAYER_RADIUS,
@@ -27,7 +28,7 @@ import {
   type SeatDef,
   type StationDef,
 } from "../../shared/world";
-import { BOARD_CAPACITY, BOARD_NOTE_LIMIT } from "../../shared/activities";
+import { BOARD_NOTE_LIMIT } from "../../shared/activities";
 import { SOLO_GAMES, isSoloGame } from "../../shared/soloGames";
 import {
   ACTIVE_MS,
@@ -57,7 +58,15 @@ import { Kitchen } from "./Kitchen";
 import { createMaintenance, createPlayerMaintenance } from "../../shared/maintenance";
 import { createIncidentState } from "../../shared/incident";
 import { Maintenance } from "./Maintenance";
-import { ServerDrill } from "./ServerDrill";
+import { createMainframe, MAINFRAME_STEP_MS, measureLoad, readMainframe, type MainframeState } from "./Mainframe";
+import { nearOperations } from "../../shared/serverLayout";
+import { advanceSystem, createDotOS, dotOSView, serverRoomView, logOS, partitionLoad, type DotOS } from "./DotOS";
+import { announce, buildingStatus, checkAccess, createBuilding, dispatchElevator, dotNetView, postNote, readPage, syncBuilding } from "./Building";
+import { runDotCommand } from "./DotShell";
+import { B1_PASSWORD, BlackoutRace, execute, updateSession, type Session } from "./Blackout";
+import { commitLog, advanceCluster, createCluster, operate, sample } from "./Operations";
+import type { HostBlackout, Blackout, Cluster } from "../../shared/blackout";
+import { EQUIPMENT } from "../../shared/serverRoom";
 import { CardGames } from "./CardGames";
 import { CARD_EVENT_TITLE, LONG_TABLE_TITLE, cardEventTitle, type CardEventFormat } from "../../shared/cardGames";
 import { DUEL_TITLE, type DuelSettings } from "../../shared/duel";
@@ -109,6 +118,9 @@ interface Presence {
   /** A page close is waiting for a short refresh grace before removal. */
   exitAt: number;
   activity: string;
+  atConsole?: boolean;
+  root?: boolean;
+  b1Reply?: string;
 }
 export interface EventTransport {
   send(id: string, type: string, payload: unknown): void;
@@ -173,11 +185,10 @@ export class EventEngine {
   };
   private kitchen = new Kitchen(this.state, (id, text) => this.toast(this.client(id), text));
   private maintenance = new Maintenance(this.state, (id, text) => this.toast(this.client(id), text));
-  private serverDrill = new ServerDrill(
-    this.state,
-    (id, text) => this.toast(this.client(id), text),
-    (text, tone) => this.broadcast("toast", { text, tone }),
-  );
+  private mainframe = createMainframe(Date.now());
+  private dotOS = createDotOS(this.mainframe.sampledAt);
+  readonly blackout = new BlackoutRace();
+  private cluster = createCluster(this.mainframe.sampledAt);
   readonly cards = new CardGames(
     () => this.state.players,
     (id, view) => this.transport.send(id, "cards:state", view),
@@ -216,7 +227,6 @@ export class EventEngine {
   private sessions = new Map<string, string>();
   private presence = new Map<string, Presence>();
   private waitingGame: HostedGameLobby | null = null;
-  private notice: { id: string; text: string; until: number } | null = null;
   private peak = 0;
   private lastEmoteAt = new Map<string, number>();
   private lastWaterAt = new Map<string, number>();
@@ -250,7 +260,7 @@ export class EventEngine {
   }
 
   get hostedGameRunning(): boolean {
-    return Boolean(this.rcRace.summary || this.shootout.summary || this.swagSprint.summary || this.cards.eventRunning || this.golf.summary);
+    return Boolean(this.blackout.active || this.rcRace.summary || this.shootout.summary || this.swagSprint.summary || this.cards.eventRunning || this.golf.summary);
   }
 
   get hostedLobby(): HostedGameLobby | null {
@@ -296,11 +306,13 @@ export class EventEngine {
     return true;
   }
 
-  announce(text: unknown): string | null {
+  announce(text: unknown, priority: boolean) {
     const clean = cleanNotice(text);
     if (!clean) return null;
-    this.notice = { id: crypto.randomUUID(), text: clean, until: Date.now() + 60_000 };
-    return clean;
+    const now = Date.now();
+    const result = announce(this.dotOS.system, this.mainframe, { id: crypto.randomUUID(), text: clean }, now, priority);
+    if (result !== "full") logOS(this.dotOS, now, "SYS   Office announcement " + result);
+    return result;
   }
 
   /** A closing page gets a short grace so a refresh can reconnect first. */
@@ -333,20 +345,123 @@ export class EventEngine {
     return connected.length;
   }
 
-  startServerDrill(): boolean {
-    return this.serverDrill.start();
+  controlBlackout(action: HostBlackout) {
+    if (action.action === "trigger-blackout" && (this.waitingGame || this.hostedGameRunning ||
+        (action.scored && !this.eventStandings.canScore("blackout")))) return false;
+    const now = Date.now();
+    if (!this.blackout.host(action, now, this.recordGame, () => crypto.randomUUID())) return false;
+    if (action.action !== "extend-blackout") this.transition(now);
+    return true;
   }
 
-  endServerDrill(by = "The event host"): void {
-    this.serverDrill.end(by);
+  private transition(now: number) {
+    for (const [id,p] of this.presence) {
+      p.root = false;
+      p.b1Reply = "";
+      const player = this.state.players.get(id);
+      if (player?.floor === BASEMENT_FLOOR && player.connected && this.blackout.view.phase === "running")
+        this.blackout.enter({ id:this.profileIds.get(id) ?? id, name:player.name });
+    }
+    this.syncBuilding(now);
   }
 
-  tauntServerDrill(text: string): void {
-    this.serverDrill.taunt(text);
+  private syncBuilding(now: number) {
+    const event = syncBuilding(this.dotOS.system, this.mainframe, this.blackout.view,
+      this.state.players, this.state.dots, now);
+    if (event) logOS(this.dotOS, now, "SYS   " + event);
   }
 
-  extendServerDrill(ms: number): void {
-    this.serverDrill.extend(ms);
+  /** This projection is sent only to the socket owning the profile. */
+  b1View(id: string, now = Date.now()) {
+    const p = this.state.players.get(id), presence = this.presence.get(id);
+    const empty = { operator:null, mainframe:null, dotOS:null, serverRoom:null };
+    if (!p || p.floor !== BASEMENT_FLOOR || !presence) return empty;
+    const session = this.blackout.entries.get(this.profileIds.get(id) ?? id);
+    if (this.blackout.active && !session) return empty;
+    const os = session?.os ?? this.dotOS;
+    const machine = session?.machine ?? this.mainframe;
+    const c = session?.cluster ?? this.cluster;
+    const reading = session ? updateSession(session,now) : this.machineReading();
+    const authenticated = !!presence.root;
+    const consoleOpen = authenticated && presence.atConsole;
+    return {
+      operator: { strip:authenticated && c.cabinet.door ? commitLog : undefined, authenticated, time:session?.time ?? null, cabinet:authenticated ? c.cabinet : null,
+        cluster:consoleOpen ? c : null, reply:presence.b1Reply ?? "", hints:session?.hints ?? [] },
+      serverRoom: serverRoomView(os,machine.hardware,reading),
+      mainframe: consoleOpen ? reading : null,
+      dotOS: consoleOpen ? dotOSView(os) : null,
+    };
+  }
+
+  snapshotFor(id: string, snapshot = this.view()): OfficeView {
+    const privateRoom = this.blackout.active && this.state.players.get(id)?.floor === BASEMENT_FLOOR;
+    const players = privateRoom ? snapshot.players.filter(p => p.id === id || p.floor !== BASEMENT_FLOOR) : snapshot.players;
+    return { ...snapshot, players, ...this.b1View(id) };
+  }
+
+  /** Only authenticated, connected players standing at a console can read this projection. */
+  consoleContext(id: string, runId: string) {
+    const player = this.state.players.get(id);
+    const presence = this.presence.get(id);
+    const b = this.blackout.view;
+    if (!player?.connected || player.floor !== BASEMENT_FLOOR || !presence?.root || !presence.atConsole ||
+        !nearOperations(player.x, player.y, 0.4) || this.waitingGame || this.hostedActivity(id) ||
+        player.seatId || player.drinking || player.eatingUntil || ridingCreature(this.state, id) ||
+        this.personalMountFor(id) || b.runId !== runId || b.phase === "briefing") return;
+    const entry = this.blackout.entries.get(this.profileIds.get(id) ?? id);
+    if (b.phase === "running" && (!entry || entry.time !== null || Date.now() >= b.endsAt)) return;
+    const { operator, mainframe } = this.b1View(id);
+    const os = entry?.os ?? this.dotOS;
+    if (!operator?.cluster || !mainframe || os.phase !== "online") return;
+    return { cluster: operator.cluster, os, mainframe, links: (entry?.machine ?? this.mainframe).hardware.networkLinks };
+  }
+
+  private handleB1(id: string, player: PlayerState, presence: Presence, type:string, payload:any) {
+    const now = presence.lastSeenAt;
+    const client = this.client(id);
+    const physical = type === "b1" && payload?.action === "hardware";
+    const deny = (error:string) => {
+      if (type === "dot-os") client.send("dot-os:reply",{cwd:"/work",input:"",text:error,error:true});
+      else if (payload?.action === "login") client.send("b1:access",{target:"root",ok:false,error});
+      else presence.b1Reply = error;
+    };
+    if (player.floor !== BASEMENT_FLOOR || this.waitingGame || this.hostedActivity(id) ||
+        player.seatId || player.drinking || player.eatingUntil || ridingCreature(this.state,id) || this.personalMountFor(id))
+      return deny("Use the B1 console on foot.");
+    if (this.blackout.view.phase === "briefing" || (payload?.runId ?? "") !== this.blackout.view.runId)
+      return deny("Session changed. Reopen this console.");
+    if (!physical && (!presence.atConsole || !nearOperations(player.x,player.y,0.4))) return deny("Move closer to Operations.");
+    presence.lastActiveAt = now;
+    if (type === "b1" && payload?.action === "login") {
+      if (payload.user !== "root" || payload.password !== B1_PASSWORD) return deny("Incorrect user or password.");
+      presence.root = true;
+      presence.b1Reply = "";
+      client.send("b1:access",{target:"root",ok:true});
+      return;
+    }
+    if (!presence.root) return deny("Sign in as root at an Operations desk.");
+    const actor = { id:this.profileIds.get(id) ?? id, name:player.name };
+    const session = this.blackout.enter(actor);
+    if (session && session.time !== null) return deny("Recovery recorded.");
+    this.advanceMachine(now);
+    const reading = session ? updateSession(session,now) : this.machineReading();
+    const c = session?.cluster ?? this.cluster;
+    const machine = session?.machine ?? this.mainframe;
+    const os = session?.os ?? this.dotOS;
+    if (physical) {
+      const device = EQUIPMENT.find(d => d.label === payload.device);
+      if (!device || distance(device.approachX,device.approachZ,player.x,player.y) > 1.1)
+        return deny("Walk to the cabinet to operate it.");
+      presence.b1Reply = operate(c,machine,payload);
+      return;
+    }
+    if (type === "b1" && payload?.action !== "execute") return;
+    const command = type === "dot-os" ? payload : {cwd:"/work",line:payload.command};
+    const reply = execute(c,os,machine,reading,actor,command,now,session?.hints ?? []);
+    if (reply.verified && session) this.blackout.verify(session,now);
+    if (type === "dot-os") client.send("dot-os:reply",reply);
+    else presence.b1Reply = reply.text;
+    if (session?.time != null) return "blackout-verified" as const;
   }
 
   join(token: string | null, options: JoinOptions) {
@@ -392,6 +507,10 @@ export class EventEngine {
     const player = this.state.players.get(id);
     if (player) this.eventStandings.register(profileId, player.name);
   }
+  allowEntry(id: string, authenticatedProfile: string) {
+    return checkAccess(this.dotOS.system, this.mainframe,
+      this.state.players.has(id) && this.profileIds.get(id) === authenticatedProfile);
+  }
   connect(id: string) {
     const player = this.state.players.get(id);
     const presence = this.presence.get(id);
@@ -410,8 +529,9 @@ export class EventEngine {
       this.peak,
       [...this.state.players.values()].filter((p) => p.connected).length,
     );
+    if (player.floor === BASEMENT_FLOOR) this.blackout.enter({id:this.profileIds.get(id) ?? id, name:player.name});
     this.transport.send(id, "welcome", { selfId: id });
-    this.transport.send(id, "snapshot", this.view());
+    this.transport.send(id, "snapshot", this.snapshotFor(id));
     this.cards.publish();
     return true;
   }
@@ -419,7 +539,9 @@ export class EventEngine {
     const player = this.state.players.get(id);
     const presence = this.presence.get(id);
     if (!player || !presence) return;
+    this.advanceMachine(Date.now());
     player.connected = false;
+    presence.atConsole = false;
     player.moving = false;
     player.drinking = false;
     this.rcRace.disconnect(id);
@@ -429,7 +551,6 @@ export class EventEngine {
     this.releaseCreature(id);
     this.releasePersonalMount(id);
     this.maintenance.release(id);
-    this.serverDrill.release(id);
     // Keep card seats and private games during the existing reconnect grace period.
     if (leave || player.floor !== CARD_TABLE.floor || !isCardTableSeat(player.seatId)) {
       this.standUp(id, player);
@@ -462,7 +583,6 @@ export class EventEngine {
     this.releaseCreature(id);
     this.releasePersonalMount(id);
     this.maintenance.release(id);
-    this.serverDrill.release(id);
     this.kitchen.release(id);
     this.cards.remove(id);
     this.state.players.delete(id);
@@ -492,9 +612,13 @@ export class EventEngine {
       this.handlePersonalMount(client, player, payload);
       return;
     }
-    if (this.waitingGame) return;
     if (type === "activity") {
       const activity = payload?.activity;
+      presence.atConsole = activity === "server-console" && player.floor === BASEMENT_FLOOR;
+      // Input updates repeat the active station. Only a new visit clears the display.
+      if (!payload?.input && (presence.atConsole || activity === "rack-inspection")) presence.b1Reply = "";
+      if (presence.atConsole) this.advanceMachine(presence.lastSeenAt);
+      if (this.waitingGame) return;
       const riding = ridingCreature(this.state, id);
       const personal = this.personalMountFor(id);
       presence.activity = this.hostedActivity(id) ?? (this.danceOff.isDancing(id) ? "Dance-off" : riding ? `Riding the ${riding}` : personal ? `Riding ${personalMountLabel(personal.ownerName, personal.kind)}` : isSoloGame(activity)
@@ -515,6 +639,10 @@ export class EventEngine {
       if (payload?.input === true) presence.lastActiveAt = Date.now();
       return;
     }
+    if (type === "dot-os" || type === "b1") {
+      return this.handleB1(id,player,presence,type,payload);
+    }
+    if (this.waitingGame) return;
     if (type !== "move" || payload?.moving === true)
       presence.lastActiveAt = Date.now();
     if (type === "rc-race") {
@@ -577,9 +705,6 @@ export class EventEngine {
       case "maintenance":
         this.maintenance.handle(id, payload);
         break;
-      case "server-drill":
-        this.serverDrill.handle(id, payload);
-        break;
       case "cards":
         this.cards.handle(id, payload);
         break;
@@ -594,14 +719,33 @@ export class EventEngine {
         break;
     }
   }
+  private advanceMachine(now: number) {
+    if (now >= this.mainframe.sampledAt + MAINFRAME_STEP_MS) {
+      advanceCluster(this.cluster,this.dotOS,this.mainframe,now);
+      advanceSystem(this.mainframe, this.dotOS, now, measureLoad(this.state.players.values()));
+      sample(this.cluster,this.machineReading());
+    }
+  }
+  private machineReading() {
+    return readMainframe(this.mainframe, measureLoad(this.state.players.values()), partitionLoad(this.dotOS));
+  }
+  private get basementOccupied() {
+    for (const p of this.state.players.values()) if (p.connected && p.floor === BASEMENT_FLOOR) return true;
+    return false;
+  }
   tick(now = Date.now()) {
-    if (this.notice && now >= this.notice.until) this.notice = null;
+    this.advanceMachine(now);
+    const system = this.dotOS.system;
+    if (system.notice && now >= system.notice.until) system.notice = null;
     this.rcRace.tick(now);
     this.shootout.tick(now);
     this.swagSprint.tick(now);
     this.golf.tick(now);
     this.maintenance.tick(now);
-    this.serverDrill.tick(now);
+    if (this.blackout.deadline && now >= this.blackout.deadline) {
+      this.blackout.finish(this.blackout.deadline,this.recordGame);
+      this.transition(now);
+    }
     this.kitchen.tick(now);
     for (const [id, presence] of this.presence) {
       const player = this.state.players.get(id)!;
@@ -628,7 +772,7 @@ export class EventEngine {
   }
   get nextDeadline(): number | null {
     const deadlines = [
-      this.notice?.until ?? 0,
+      this.dotOS.system.notice?.until ?? 0,
       this.paperPlanes.deadline ?? 0,
       ...this.danceOff.deadlines,
       this.photoBooth.deadline,
@@ -638,7 +782,9 @@ export class EventEngine {
       this.golf.deadline,
       ...this.kitchen.deadlines,
       ...this.maintenance.deadlines,
-      this.serverDrill.deadline,
+      // Between operator visits the machine catches up on the next office event.
+      this.basementOccupied ? this.mainframe.sampledAt + MAINFRAME_STEP_MS : 0,
+      this.blackout.deadline,
       ...this.cards.deadlines,
       ...this.waterUntil.values(),
       ...[...this.presence.values()].map((presence) => presence.exitAt),
@@ -657,18 +803,22 @@ export class EventEngine {
   }
   view(): OfficeView {
     const now = Date.now();
+    const notice = this.dotOS.system.notice;
     return {
       serverTime: now,
-      notice: this.notice && this.notice.until > now ? this.notice : null,
+      notice: notice && notice.until > now ? notice : null,
       players: [...this.state.players].map(([id, p]) => {
         const profile = this.eventStandings.profile(this.profileIds.get(id));
         return { id, ...p, eventCoins: profile?.prizeCoins ?? 0, eventStandingId: profile?.id, profileId: this.profileIds.get(id) };
       }),
-      board: this.state.board,
+      board: this.dotOS.system.board,
+      building: buildingStatus(this.dotOS.system),
+      dotNet: dotNetView(this.dotOS.system, this.state.players, this.state.dots),
       dots: this.state.dots,
       kitchen: this.state.kitchen,
       maintenance: this.state.maintenance,
-      serverDrill: this.serverDrill.view,
+      serverRoom:null, mainframe:null, dotOS:null, operator:null,
+      blackout:this.blackout.view,
       personalMounts: [...this.state.personalMounts.values()].map((mount) => ({
         ...mount,
         ownerName: this.personalMountOwnerName(mount.ownerId, mount.ownerName),
@@ -722,7 +872,9 @@ export class EventEngine {
       peak: this.peak,
       players,
       hostedLobby: this.waitingGame,
-      serverDrill: this.serverDrill.view,
+      blackout:this.blackout.admin(new Map(players.filter(p => p.status !== "away").map(p =>
+        [this.profileIds.get(p.id) ?? p.id, {name:p.name,ready:p.floor === BASEMENT_FLOOR}]))),
+      building: buildingStatus(this.dotOS.system),
       rcRace: this.rcRace.summary,
       rcResults: this.rcRace.results,
       shootout: this.shootout.summary,
@@ -741,11 +893,12 @@ export class EventEngine {
   serialize() {
     return {
       players: this.state.players,
-      board: this.state.board,
       dots: this.state.dots,
       kitchen: this.state.kitchen,
       maintenance: this.state.maintenance,
-      serverDrill: this.serverDrill.serialize(),
+      mainframe: this.mainframe,
+      dotOS: this.dotOS,
+      blackout: this.blackout.view, cluster:this.cluster, entries:this.blackout.entries,
       personalMounts: this.state.personalMounts,
       unicorn: this.state.unicorn,
       reindeer: this.state.reindeer,
@@ -754,7 +907,6 @@ export class EventEngine {
       danceOff: this.danceOff.serialize(),
       photoBooth: this.photoBooth.view,
       hostedLobby: this.waitingGame,
-      notice: this.notice,
       rcRace: this.rcRace.serialize(),
       shootout: this.shootout.serialize(),
       swagSprint: this.swagSprint.serialize(),
@@ -772,7 +924,7 @@ export class EventEngine {
       lastBoardAt: this.lastBoardAt,
     };
   }
-  restore(saved: Omit<ReturnType<EventEngine["serialize"]>, CreatureId | "personalMounts" | "creatureHomeVersion" | "danceOff" | "photoBooth" | "hostedLobby" | "rcRace" | "shootout" | "swagSprint" | "golf" | "eventStandings" | "profileIds" | "serverDrill"> &
+  restore(saved: Omit<ReturnType<EventEngine["serialize"]>, CreatureId | "personalMounts" | "creatureHomeVersion" | "danceOff" | "photoBooth" | "hostedLobby" | "rcRace" | "shootout" | "swagSprint" | "golf" | "eventStandings" | "profileIds" | "blackout" | "cluster" | "entries" | "mainframe" | "dotOS"> &
     Partial<Pick<OfficeView, CreatureId>> & {
     personalMounts?: Map<string, PersonalMountState> | PersonalMountState[];
     /** Legacy camel-only saves from before prestige mounts. */
@@ -781,7 +933,13 @@ export class EventEngine {
     danceOff?: ReturnType<DanceOff["serialize"]>;
     photoBooth?: PhotoBooth["view"];
     hostedLobby?: HostedGameLobby | null;
-    serverDrill?: Parameters<ServerDrill["restore"]>[0];
+    mainframe?: MainframeState;
+    dotOS?: DotOS;
+    board?: OfficeView["board"]; // legacy, before SYSTEM owned the whiteboard
+    notice?: OfficeView["notice"];
+    blackout?:Blackout;
+    cluster?:Cluster;
+    entries?:Map<string,Session>;
     rcRace?: Parameters<GroupRcRace["restore"]>[0];
     shootout?: Parameters<BasketballShootout["restore"]>[0];
     swagSprint?: Parameters<GroupSwagSprint["restore"]>[0];
@@ -790,7 +948,6 @@ export class EventEngine {
     profileIds?: Map<string, string>;
   }) {
     this.waitingGame = saved.hostedLobby ?? null;
-    this.notice = saved.notice ?? null;
     this.profileIds = saved.profileIds ?? new Map();
     const rebalancePrizes = this.eventStandings.restore(saved.eventStandings);
     const legacyCoins = this.rcRace.restore(saved.rcRace);
@@ -805,6 +962,19 @@ export class EventEngine {
       player.food ??= null;
       player.eatingUntil ??= 0;
       player.maintenance ??= createPlayerMaintenance();
+      // A saved position may now be inside the new racks or operator desks.
+      if (player.floor === BASEMENT_FLOOR && (player.seatId ||
+        !isWalkable(player.x, player.y, PLAYER_RADIUS, BASEMENT_FLOOR))) {
+        player.x = ELEVATOR.landingX;
+        player.y = ELEVATOR.z;
+        player.seatId = "";
+        player.usingComputer = false;
+        player.moving = false;
+        player.relocationId = (player.relocationId ?? 0) + 1;
+        saved.chairApproaches.delete(id);
+        const presence = saved.presence.get(id);
+        if (presence) presence.atConsole = false;
+      }
       // A saved standing position may be covered by the new booth footprint.
       if (player.floor === PHOTO_BOOTH.floor && !player.seatId &&
         !isWalkable(player.x, player.y, PLAYER_RADIUS, player.floor)) {
@@ -816,10 +986,20 @@ export class EventEngine {
     this.state.kitchen = saved.kitchen ?? createKitchen();
     this.state.maintenance = saved.maintenance ?? createMaintenance();
     this.state.maintenance.incident ??= createIncidentState();
-    this.serverDrill.restore(saved.serverDrill);
+    this.mainframe = saved.mainframe?.version === 1 ? saved.mainframe : createMainframe(Date.now());
+    this.dotOS = saved.dotOS?.version === 1 ? saved.dotOS : createDotOS(this.mainframe.sampledAt);
+    // Earlier saves may have a standalone board, or SYSTEM with a standalone notice.
+    this.dotOS.system = {
+      ...createBuilding(saved.board?.map((note) => ({ ...note, author: cleanName(note.author) }))),
+      notice: saved.notice ?? null,
+      ...saved.dotOS?.system,
+    };
+    if (saved.blackout) this.blackout.view = saved.blackout;
+    this.blackout.entries = saved.entries ?? new Map();
+    this.cluster = saved.cluster ?? createCluster(this.mainframe.sampledAt);
     this.cards.restore(saved.cards);
-    this.state.board = saved.board.map((note) => ({ ...note, author: cleanName(note.author) }));
     this.state.dots = saved.dots;
+    this.syncBuilding(Date.now());
     this.sessions = saved.sessions;
     for (const [token, id] of this.sessions)
       if (!this.state.players.has(id)) this.sessions.delete(token);
@@ -1170,17 +1350,27 @@ export class EventEngine {
   }
 
   /** Attach owned trophies to the public event standings. */
+  // OfficeUpdates uses array identity to avoid broadcasting the whole leaderboard on every move.
+  private trophyCache?: { standings: EventStandings["view"]; owners: string; rows: EventStandings["view"] };
+
   private standingsWithTrophies() {
+    const standings = this.eventStandings.view;
+    if (!this.state.personalMounts.size) return standings;
     const byOwner = new Map<string, PersonalMountKind[]>();
     for (const mount of this.state.personalMounts.values()) {
       const trophies = byOwner.get(mount.ownerId) ?? [];
       if (!trophies.includes(mount.kind)) trophies.push(mount.kind);
       byOwner.set(mount.ownerId, trophies);
     }
-    return this.eventStandings.view.map((standing) => {
+    const owners = JSON.stringify([...byOwner]);
+    const cache = this.trophyCache;
+    if (cache?.standings === standings && cache.owners === owners) return cache.rows;
+    const rows = standings.map((standing) => {
       const trophies = byOwner.get(standing.id);
       return trophies ? { ...standing, trophies } : standing;
     });
+    this.trophyCache = { standings, owners, rows };
+    return rows;
   }
 
   /** Create a personal mount beside its owner. Returns null when they already own that kind. */
@@ -1657,6 +1847,8 @@ export class EventEngine {
     )
       return;
     if (payload.action === "open") player.usingComputer = true;
+    if (payload.action === "dotnet" && player.usingComputer && ["home", "people", "floors"].includes(payload.page))
+      readPage(this.dotOS.system, this.mainframe);
   }
 
   private drinkWater(client: Client, player: PlayerState, station: StationDef) {
@@ -1709,16 +1901,27 @@ export class EventEngine {
     if (!isWalkable(ELEVATOR.landingX, ELEVATOR.z, radius, payload.to))
       return;
 
+    const basement = payload.to === BASEMENT_FLOOR;
+    const authorized = this.profileIds.has(client.sessionId) && (!basement || payload.password === B1_PASSWORD);
+    const trip = dispatchElevator(this.dotOS.system, this.mainframe, authorized, player.floor, payload.to);
+    if (basement) client.send("b1:access", {target:"elevator",ok:!!trip,error:trip ? undefined : "Incorrect B1 password."});
+    if (!trip) return;
+    const presence = this.presence.get(client.sessionId)!;
+    presence.root = false;
+    presence.atConsole = false;
+    presence.b1Reply = "";
+    if (basement) this.blackout.enter({id:this.profileIds.get(client.sessionId)!, name:player.name});
+    logOS(this.dotOS, Date.now(), "SYS   Elevator " + trip.route);
     this.paperPlanes.release(client.sessionId);
     this.danceOff.release(client.sessionId);
     this.photoBooth.release(client.sessionId);
-    player.floor = payload.to;
+    player.floor = trip.destination;
     player.x = ELEVATOR.landingX;
     player.y = ELEVATOR.z;
     player.dir = "left";
     player.moving = false;
     this.syncCreatureToRider(client.sessionId, player);
-    if (personalRiding) personalRiding.floor = payload.to;
+    if (personalRiding) personalRiding.floor = trip.destination;
     this.lastMove.set(client.sessionId, {
       x: player.x,
       y: player.y,
@@ -1727,6 +1930,7 @@ export class EventEngine {
   }
 
   movePlayers(from: FloorId, to: FloorId, playerId?: string): number {
+    if (this.blackout.active) return 0;
     const moving = [...this.state.players].filter(([id, player]) => player.floor === from &&
       (playerId === undefined || id === playerId));
     for (const [id] of moving) {
@@ -1755,7 +1959,6 @@ export class EventEngine {
     this.releasePersonalMount(id);
     this.kitchen.release(id);
     this.maintenance.release(id);
-    this.serverDrill.release(id);
     this.waterUntil.delete(id);
     player.drinking = false;
     if (player.eatingUntil) player.food = null;
@@ -1772,6 +1975,9 @@ export class EventEngine {
     }
     this.lastMove.set(id, { x: player.x, y: player.y, at: Date.now() });
     this.presence.get(id)!.activity = this.hostedActivity(id) ?? "Exploring";
+    this.presence.get(id)!.atConsole = false;
+    this.presence.get(id)!.root = false;
+    this.presence.get(id)!.b1Reply = "";
   }
 
   private nearStation(player: PlayerState, station: StationDef): boolean {
@@ -1795,14 +2001,17 @@ export class EventEngine {
     if (
       !text ||
       !station ||
-      !this.nearStation(player, station) ||
-      now - (this.lastBoardAt.get(client.sessionId) ?? 0) < 900
+      !this.nearStation(player, station)
     )
       return;
+    if (now - (this.lastBoardAt.get(client.sessionId) ?? 0) < 900)
+      return client.send("board:reply", { error: "Give the board a moment, then try again." });
     const note = { id: crypto.randomUUID(), author: player.name, text };
+    const result = postNote(this.dotOS.system, this.mainframe, note);
+    if (result === "full") return client.send("board:reply", { error: "Queue full. Post your draft after recovery." });
     this.lastBoardAt.set(client.sessionId, now);
-    if (this.state.board.length >= BOARD_CAPACITY) this.state.board.shift();
-    this.state.board.push(note);
+    logOS(this.dotOS, now, "SYS   Whiteboard post " + result);
+    client.send("board:reply", { text, queued: result === "queued" });
   }
 
   private uniqueName(base: string, exceptId?: string): string {

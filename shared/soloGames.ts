@@ -24,7 +24,7 @@ export const DESK_GOLF = {
 interface SoloStation {
   title: string;
   sign: string;
-  floor: FloorId;
+  floor: FloorId | null;
   x: number;
   z: number;
 }
@@ -41,7 +41,7 @@ export const SOLO_GAMES = {
   "firewall-floor": {
     title: FIREWALL_FLOOR.title,
     sign: FIREWALL_FLOOR.sign,
-    floor: 0,
+    floor: null, // Game Lab only
     x: FIREWALL_FLOOR.x,
     z: FIREWALL_FLOOR.z,
   },

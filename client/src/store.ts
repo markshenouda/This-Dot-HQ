@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { OperatorDesk } from "@shared/serverLayout";
 import type {
   JoinOptions,
   OfficeView,
@@ -48,6 +49,7 @@ type WorldPanel =
   | typeof SHOOTOUT_ID
   | KitchenStation
   | "server-console"
+  | "rack-inspection"
   | "card-table"
   | typeof CARD_EVENT_PANEL
   | typeof CARD_LONG_TABLE_PANEL
@@ -84,7 +86,9 @@ interface GameState {
   firstPerson: boolean;
   worldPanel: WorldPanel | null;
   scoreboard: "event" | "race" | "shootout" | "swag" | "card-event" | "golf" | null;
+  blackoutReport: string | null;
   inspectedRackId: string | null;
+  operatorDesk: OperatorDesk | null;
   basketballRound: BasketballRound | null;
   golfRound: GolfRound | null;
   stationRound: StationRound | null;
@@ -176,7 +180,9 @@ export const useGame = create<GameState>((set, get) => ({
   firstPerson: false,
   worldPanel: null,
   scoreboard: null,
+  blackoutReport: null,
   inspectedRackId: null,
+  operatorDesk: null,
   basketballRound: null,
   golfRound: null,
   stationRound: null,
@@ -459,6 +465,8 @@ function applySnapshot() {
     view,
     selfId: net.selfId,
     scoreboard,
+    ...(view.blackout.phase === "results" && state.view?.blackout.phase === "running" &&
+      { blackoutReport: view.blackout.runId }),
     ...(closePanel && { worldPanel: null }),
     ...(resetControls && {
       worldPanel: hosted,
@@ -469,6 +477,7 @@ function applySnapshot() {
       computerViewReady: false,
       copierViewReady: false,
       inspectedRackId: null,
+      operatorDesk: null,
       paperPlaneMode: false,
       prompt: null,
     }),

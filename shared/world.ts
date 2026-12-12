@@ -2,9 +2,9 @@ import { BASEMENT_FLOOR, DISCO_FLOOR, GROUND_FLOOR, PLAYER_RADIUS, type FloorId 
 import { BASKETBALL } from "./basketball";
 import { ACTIVITY_MOUNTS, COFFEE_CORNER, DESK_GOLF, SOLO_GAME_IDS, SOLO_GAMES } from "./soloGames";
 import { CUP_CATCH } from "./cupCatch";
-import { SERVER_RACKS } from "./maintenance";
+import { EQUIPMENT } from "./serverRoom";
+import { FRONT, HALL_HEIGHT, OPERATIONS } from "./serverLayout";
 import { PHOTO_BOOTH } from "./photoBooth";
-import { DRILL_BREAKER } from "./serverDrill";
 
 /** Shared geometry and seats for the first-person card games. */
 export const CARD_TABLE = {
@@ -123,7 +123,6 @@ export type PropKind =
   | "cooling-unit"
   | "server-console"
   | "breaker-panel"
-  | "firewall-floor"
   | "photo-booth"
   | "placard";
 
@@ -551,50 +550,18 @@ const EXECUTIVE_PROPS: PropDef[] = [
   { id: "exec-hall-plant", kind: "plant", x: -10.2, z: 5.6, solid: false },
 ];
 
-const BASEMENT_WALLS: WallRun[] = [
-  ...SHELL.map((wall) => ({ ...wall, windows: undefined })),
-  { id: "data-hall-south", axis: "x", at: -0.47, from: -10.85, to: 4.12, height: 2.48, thickness: 0.12, style: "glass", doors: [[-8.6, -6.9], [0.5, 2.4]] },
-  { id: "data-hall-east", axis: "z", at: 4.12, from: -8.85, to: -0.47, height: 2.48, thickness: 0.12, style: "glass" },
-];
+const BASEMENT_WALLS: WallRun[] = SHELL.map(wall => ({ ...wall, height: HALL_HEIGHT, windows: undefined }));
 
+// The operator chairs belong to the console footprint. They have no
+// separate Sit prompt competing with the terminal interaction.
 const BASEMENT_PROPS: PropDef[] = [
-  ...SERVER_RACKS.map(({ id, label, x, z }): PropDef => ({
-    id,
-    kind: "server-rack",
-    x,
-    z,
-    w: 1.02,
-    d: 1.12,
-    solid: { w: 1.02, d: 1.12 },
-    label,
+  ...EQUIPMENT.map(({ id, x, z, width, depth, height }): PropDef => ({
+    id, kind: "server-rack", x, z, h: height, solid: { w: width, d: depth },
   })),
-  { id: "server-hall-sign", kind: "placard", label: "SERVER ROOM", x: -3.04, z: -0.39, y: 2.31, w: 2.25, solid: false },
-  { id: "cooling-sign", kind: "placard", label: "COOLING & POWER", x: 8.15, z: -8.85, y: 2.34, w: 2.37, solid: false },
-  { id: "cooling-north", kind: "cooling-unit", x: 9.33, z: -7.84, w: 1.45, d: 1.0, solid: { w: 1.45, d: 1.0 } },
-  { id: "cooling-south", kind: "cooling-unit", x: 7.56, z: -7.84, w: 1.45, d: 1.0, solid: { w: 1.45, d: 1.0 } },
-  { id: "backup-power", kind: "server-rack", label: "UPS", x: 5.73, z: -7.81, w: 1.02, d: 1.12, solid: { w: 1.02, d: 1.12 } },
-  { id: "server-console", kind: "server-console", x: 5.55, z: 2.52, w: 2.65, d: 0.9, solid: { w: 2.65, d: 0.9 } },
-  { id: "server-console-chair", kind: "chair", x: 7.32, z: 2.75, variant: "gray", solid: { w: 0.58, d: 0.58 } },
-  { id: "breaker-panel", kind: "breaker-panel", x: DRILL_BREAKER.x, z: DRILL_BREAKER.z, w: 0.62, d: 0.52, h: 1.82,
-    label: "POWER", solid: { w: 0.62, d: 0.52 } },
-  { id: "server-spares", kind: "hardware-shelf", x: -9.94, z: 2.24, w: 2.28, d: 0.64, h: 2.1, rotation: Math.PI / 2, solid: { w: 0.64, d: 2.28 } },
-  { id: "server-workbench", kind: "tech-bench", x: -6.63, z: 2.41, w: 2.65, d: 0.94, solid: { w: 2.65, d: 0.94 } },
-  { id: "server-workbench-chair", kind: "chair", x: -5.25, z: 3.37, variant: "gray", solid: { w: 0.58, d: 0.58 } },
-  { id: "server-maintenance-sign", kind: "placard", label: "MAINTENANCE", x: -8.03, z: 0.66, y: 1.95, w: 1.68, variant: "post", solid: { w: 1.25, d: 0.12 } },
-
-  // ---- south bay -------------------------------------------------------
-  // The half of the basement nearest the elevator was bare tile. A spare
-  // parts bench, mat and plant make it read as a working room instead of
-  // an empty floor.
-  { id: "basement-console-mat", kind: "rug", x: 6.2, z: 3.9, w: 2.6, d: 1.7, variant: "mat", solid: false },
-  { id: "basement-spares-bench", kind: "tech-bench", x: -2.4, z: 5.5, w: 2.2, d: 0.86, solid: { w: 2.2, d: 0.86 } },
-  { id: "basement-spares-chair", kind: "chair", x: -2.4, z: 6.5, rotation: Math.PI, variant: "gray", solid: { w: 0.58, d: 0.58 } },
-  { id: "basement-spares-rug", kind: "rug", x: -2.4, z: 5.5, w: 3.4, d: 2.3, variant: "mat", solid: false },
-  { id: "basement-spares-shelf", kind: "hardware-shelf", x: -10.35, z: 5.1, w: 2.2, d: 0.6, h: 1.9, rotation: Math.PI / 2, solid: { w: 0.6, d: 2.2 } },
-  { id: "basement-spares-sign", kind: "placard", label: "SPARES", x: -2.4, z: 4.92, y: 1.92, w: 1.25, variant: "post", solid: false },
-  { id: "basement-hall-poster", kind: "poster", x: -10.885, z: 3.6, y: 1.72, rotation: Math.PI / 2, w: 1.15, h: 0.76, solid: false },
-  { id: "basement-elevator-plant", kind: "plant-small", x: 9.55, z: 7.1, solid: false },
-  { id: "basement-trash", kind: "trash", x: 0.9, z: 5.7, solid: false },
+  ...OPERATIONS.flatMap(({ id, x }): PropDef[] => [
+    { id, kind: "server-console", x, z: FRONT.z, solid: { w: FRONT.width, d: FRONT.depth } },
+    { id: id + "-chair", kind: "server-console", x, z: FRONT.chairZ, h: 1, solid: { w: .56, d: .56 } },
+  ]),
 ];
 
 // Keep the dance floor and the route from the elevator to both mounts open.
@@ -632,10 +599,6 @@ function soloStations(floor: FloorId): StationDef[] {
 function soloProps(floor: FloorId): PropDef[] {
   return SOLO_GAME_IDS.filter((id) => SOLO_GAMES[id].floor === floor).flatMap((id) => {
     if (id === "cup-catch") return [];
-    if (id === "firewall-floor") {
-      const game = SOLO_GAMES[id];
-      return [{ id, kind: "firewall-floor", x: game.x, z: game.z, solid: false }];
-    }
     if (id === "coffee-pour") {
       return [{ id: `${id}-sign`, kind: "placard", variant: "post", label: SOLO_GAMES[id].sign,
         x: COFFEE_CORNER.x, z: COFFEE_CORNER.z - COFFEE_CORNER.depth / 2 - 0.08,
@@ -674,13 +637,20 @@ export const OFFICE_LEVELS: Record<FloorId, OfficeLevel> = {
   },
   [BASEMENT_FLOOR]: {
     name: "Server Room",
-    description: "Server racks, cooling and IT maintenance",
+    description: "DOT-9 mainframe, DOT/OS and IT maintenance",
     surfaces: [{ ...MAIN_SURFACE, material: "basement" }],
     walls: BASEMENT_WALLS,
-    props: [...BASEMENT_PROPS, ...ELEVATOR_PROPS, ...soloProps(0)],
+    props: [...BASEMENT_PROPS, ELEVATOR_PROPS[0]],
     stations: [
-      { id: "server-console", label: "Use the on-call terminal", shortLabel: "On-call terminal", x: 5.55, z: 3.65, radius: 1.23, network: false, icon: "computer" },
-      ELEVATOR_STATION, ...soloStations(0),
+      ...OPERATIONS.map(({ id, x, z, radius, address }): StationDef => ({
+        id, label: "Use the DOT-9 console · " + address, shortLabel: address, x, z, radius, network: false, icon: "computer",
+      })),
+      ...EQUIPMENT.map(({ id, label, name, approachX, approachZ }): StationDef => ({
+        id: "inspect:" + id, label: "Inspect " + label + " · " + name, shortLabel: label,
+        x: approachX, z: approachZ, radius: 0.95,
+        network: false, icon: "computer",
+      })),
+      ELEVATOR_STATION,
     ],
   },
   1: {

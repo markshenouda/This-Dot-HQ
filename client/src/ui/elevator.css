@@ -175,3 +175,40 @@
 @media (prefers-reduced-motion: reduce) {
   .elevator-button-disc { transition: none; }
 }
+
+.elevator-access {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5%;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font: 700 clamp(11px, 5cqw, 16px)/1.3 ui-monospace, monospace;
+}
+.elevator-access label { text-transform: uppercase; }
+.elevator-access input, .elevator-access button {
+  width: 100%;
+  min-height: clamp(32px, 18cqw, 58px);
+  padding: 3px;
+  font: inherit;
+  box-sizing: border-box;
+  border: 2px outset #a8a99a;
+  border-radius: 3px;
+  background: linear-gradient(#ebe8d9, #aaa99c);
+  color: #1c3127;
+  cursor: pointer;
+}
+.elevator-access input {
+  display: block;
+  margin-top: 4px;
+  font-size: 16px;
+  cursor: text;
+  color: #ffda80;
+  background: #101c18;
+  border-style: inset;
+  padding-inline: 8px;
+}
+.elevator-access p { color: #7b1414; margin: 0; }
+.elevator-access button:active { border-style: inset; }
+.elevator-access button[type="submit"] { background: linear-gradient(#ffe6a8, #caac65); }

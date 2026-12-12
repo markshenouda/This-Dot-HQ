@@ -1,4 +1,5 @@
 import type {
+  ServerMessages,
   CorrectionPayload,
   EmoteEventPayload,
   FxPayload,
@@ -12,12 +13,16 @@ import type { CardGamesView } from "@shared/cardGames";
 import type { PaperPlaneView, PaperPlaneImpact } from "@shared/paperPlanes";
 import type { DanceMove } from "@shared/danceOff";
 import type { GroupPhoto } from "@shared/photoBooth";
+import type { DotReply } from "@shared/dotOS";
 
 export interface GameBusEvents {
   welcome: WelcomePayload;
   snapshot: OfficeView;
   motion: OfficeView;
   "cards:state": CardGamesView;
+  "dot-os:reply": DotReply;
+  "b1:access": ServerMessages["b1:access"];
+  "board:reply": ServerMessages["board:reply"];
   "photo-booth:photo": GroupPhoto;
   "cards:control": string;
   "dance:layout": { height: number };

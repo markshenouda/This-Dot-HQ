@@ -1,0 +1,199 @@
+/* The scene camera projects each terminal or cabinet face onto this exact rectangle. */
+.computer-monitor.server-monitor[open] {
+  color-scheme: dark;
+  max-width: 100vw;
+  background: #02080b;
+}
+.computer-monitor.server-monitor::backdrop { background: transparent; }
+.bo-console {
+  --ink: #83ff99;
+  --field: #f5ffed;
+  --rule: #49dfe5;
+  --key: #ffc872;
+  --dim: #84bcad;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  container-type: size;
+  color: var(--ink);
+  background: radial-gradient(ellipse, #051214 15%, #020807 100%);
+  text-shadow: 0 0 5px #48ff9740;
+  overflow: hidden;
+  position: relative;
+  text-align: left;
+  font: 15px/1.35 Menlo, Consolas, "Liberation Mono", monospace;
+}
+.bo-console::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(transparent 0 2px, #00100d32 2px 3px);
+  box-shadow: inset 0 0 18px #0006;
+  pointer-events: none;
+}
+.bo-console > * { font-size: clamp(13px, 1.91cqw, 21px); }
+.bo-console * { scrollbar-color: #31716b transparent; scrollbar-width: thin; }
+.bo-console :is(h2, h3, h4, button, input, pre, small) { font: inherit; letter-spacing: 0; }
+.bo-console :is(h2, h3, h4) { margin: 0; text-transform: uppercase; }
+.bo-console :is(button, input) {
+  color: var(--field);
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.bo-console button {
+  cursor: pointer;
+  color: var(--key);
+  text-shadow: inherit;
+  min-height: 1.8em;
+}
+.bo-console .dot-actions button {
+  margin-right: 1ch;
+}
+.bo-console .dot-actions button::before { content: "[" / ""; }
+.bo-console .dot-actions button::after { content: "]" / ""; }
+.bo-console button:is(:hover, :focus-visible, [aria-pressed=true]):not(:disabled) {
+  color: #021015;
+  background: var(--rule);
+  text-shadow: none;
+}
+.bo-console button:disabled { opacity: .6; }
+.bo-console input {
+  min-width: 0;
+  border-bottom: 1px solid var(--ink);
+  padding: .18em 0;
+  caret-color: var(--key);
+}
+.bo-console input:focus { background: #132b26; outline: 0; border-color: var(--key); }
+.bo-console input::placeholder { color: var(--dim); }
+.bo-strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1ch;
+  margin: 0 1.8ch;
+  padding-block: .28em;
+  color: var(--rule);
+  text-transform: uppercase;
+}
+.bo-strip { border-bottom: 1px dashed var(--rule); padding-top: .58em; }
+.bo-strip h2 { font-weight: bold; color: var(--field); }
+.bo-strip strong { color: var(--ink); font-weight: normal; }
+.bo-strip span { color: var(--dim); }
+.bo-workspace {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: .3em 1.8ch .4em;
+  overscroll-behavior: contain;
+}
+.bo-console .b1-login, .bo-console .bo-results {
+  width: min(60ch, 92%);
+  margin: auto;
+  max-height: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: .75em 0;
+}
+.b1-login .logon-mark {
+  font-size: 3.3em;
+  line-height: 1.1;
+  font-weight: 900;
+  letter-spacing: .07em;
+  color: var(--ink);
+  text-shadow: 0 0 12px #54fa9445;
+}
+.b1-login h3, .bo-results h2 {
+  color: var(--rule);
+  display: flex;
+  gap: 1ch;
+  align-items: center;
+  margin-block: .5em;
+}
+.b1-login h3::after, .bo-results h2::after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed currentColor;
+}
+.b1-login p, .bo-results p { color: var(--field); }
+.b1-login [role="alert"] { color: #ff9075; }
+.b1-login label {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 19ch minmax(0, 1fr);
+  position: relative;
+  min-height: 2.35em;
+  text-transform: uppercase;
+}
+.b1-login label::after { position: absolute; left: 14ch; content: "===>"; color: var(--rule); }
+.b1-login button { margin-top: 1em; }
+.bo-results { color: var(--ink); }
+.bo-results table { width: 100%; border-collapse: collapse; }
+.bo-results td, .bo-results th { padding: .4em 0; overflow-wrap: anywhere; }
+.bo-results th { border-bottom: 1px dashed var(--rule); color: var(--rule); }
+.bo-results td:last-child { color: var(--key); }
+.bo-results button { margin-top: .75em; }
+.bo-scroll { overflow: auto; max-height: 42cqh; }
+.bo-tools h3, .bo-tools h4, .bo-tools strong, .bo-tools b { color: var(--field); }
+.bo-tools h3, .bo-tools h4 { margin: .8em 0 .38em; color: var(--rule); }
+.bo-tools h3 { display: flex; justify-content: space-between; flex-wrap: wrap; column-gap: 1ch; }
+.bo-tools h3:first-child { margin-top: 0; }
+.bo-tools small { display: block; color: var(--dim); }
+.bo-tools p { margin: .25em 0 .5em; }
+.bo-tools input { width: 100%; margin-bottom: .44em; }
+.bo-log { overflow-wrap: anywhere; }
+.bo-log div { padding-block: .2em; }
+.bo-row {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  gap: 1ch;
+  padding: .26em 0;
+  align-items: center;
+  border-bottom: 1px dotted #1e524d;
+  overflow-wrap: anywhere;
+}
+.bo-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(130px,100%),1fr));
+  gap: .5em;
+  margin-block: .4em;
+}
+.bo-metrics span { color: var(--dim); text-transform: uppercase; }
+.bo-metrics b { display: block; color: var(--ink); text-transform: none; }
+.bo-camera {
+  position: absolute;
+  top: 78px;
+  right: 16px;
+  display: grid;
+  justify-items: end;
+  pointer-events: auto;
+}
+.bo-camera b, .bo-camera button {
+  font: 600 13px ui-monospace, monospace;
+  color: #ffe8b0;
+  padding: 8px;
+  background: #17261fee;
+  border-radius: 6px;
+}
+.bo-camera button { cursor: pointer; color: #c1ffd7; border: 1px solid #426b58; }
+@container (max-width: 620px) {
+  .bo-strip span { display: none; }
+  .bo-strip { margin-inline: 1ch; }
+  .bo-workspace { padding-inline: 1ch; }
+  .bo-console input { font-size: 16px; }
+}
+@container (max-width: 440px) {
+  .bo-strip h2 { font-size: 12px; }
+  .bo-strip strong { font-size: 11px; }
+  .bo-tools .bo-row { font-size: 12px; }
+}
+@media (max-width: 640px) { .bo-camera { top: 65px; } }
+@container (max-height: 435px) {
+  .bo-strip { padding-block: .22em; }
+  .b1-login .logon-mark { display: none; }
+  .b1-login p, .b1-login h3, .b1-login button { margin: .15em 0; }
+}

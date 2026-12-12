@@ -2,7 +2,10 @@ import type { Direction, EmoteId, FloorId, PresetId } from "./constants";
 import type { AvatarAppearance } from "./avatar";
 import type { FoodItem, FoodPayload, KitchenState } from "./food";
 import type { MaintenancePayload, MaintenanceState, PlayerMaintenance } from "./maintenance";
-import type { ServerDrillAction, ServerDrillState } from "./serverDrill";
+import type { Blackout, BlackoutInput, OperatorView } from "./blackout";
+import type { ServerRoomView } from "./serverRoom";
+import type { MainframeView } from "./mainframe";
+import type { BuildingStatus, DotCommand, DotOSView, DotReply } from "./dotOS";
 import type { CardEventResults, CardEventView, CardGameAction, CardGamesView } from "./cardGames";
 import type { GroupGolfAction, GroupGolfResults, GroupGolfView } from "./deskGolf";
 import type { CreatureId, CreatureState } from "./creatures";
@@ -51,10 +54,16 @@ export interface OfficeView extends Record<CreatureId, CreatureState> {
   notice: OfficeNotice | null;
   personalMounts: PersonalMountState[];
   board: BoardNote[];
+  building: BuildingStatus;
+  dotNet: DotNetView | null;
   dots: DotAward[];
   kitchen: KitchenState;
   maintenance: MaintenanceState;
-  serverDrill: ServerDrillState;
+  serverRoom: ServerRoomView | null;
+  mainframe: MainframeView | null;
+  dotOS: DotOSView | null;
+  blackout: Blackout;
+  operator: OperatorView | null;
   paperPlanes: PaperPlaneView[];
   danceOff: DanceOffView;
   photoBooth: PhotoBoothView;
@@ -96,6 +105,18 @@ export interface DotAward {
   detail: string;
 }
 
+/** The board feed uses the same published notes as the physical whiteboards. */
+export interface DotNetView {
+  people: Array<{
+    id: string;
+    name: string;
+    floor: FloorId | null;
+    seated: boolean;
+    usingComputer: boolean;
+  }>;
+  awards: DotAward[];
+}
+
 export interface JoinOptions {
   /** Required by the join endpoint to bind this editor to its access profile. */
   employeeId?: string;
@@ -132,11 +153,10 @@ export interface InteractPayload {
 
 export interface BoardNotePayload { text: string; }
 
-export interface ComputerPayload {
-  action: "open" | "close";
-}
+export type ComputerPayload = { action: "open" | "close" } | { action: "dotnet"; page: "home" | "people" | "floors" };
 
 export interface ElevatorPayload {
+  password?: string;
   from: FloorId;
   to: FloorId;
 }
@@ -204,7 +224,8 @@ export interface ClientMessages {
   computer: ComputerPayload;
   food: FoodPayload;
   maintenance: MaintenancePayload;
-  "server-drill": ServerDrillAction;
+  "dot-os": DotCommand;
+  "b1": BlackoutInput & { runId: string };
   cards: CardGameAction;
   elevator: ElevatorPayload;
   "plane:throw": PaperPlaneThrowPayload;
@@ -221,6 +242,9 @@ export interface ClientMessages {
  * Server -> client message map.
  */
 export interface ServerMessages {
+  "b1:access": { ok: boolean; target: "elevator" | "root"; error?: string };
+  "board:reply": { text: string; queued: boolean } | { error: string };
+  "dot-os:reply": DotReply;
   welcome: WelcomePayload;
   toast: ToastPayload;
   emote: EmoteEventPayload;

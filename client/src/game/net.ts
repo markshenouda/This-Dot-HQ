@@ -13,7 +13,8 @@ import type {
 import type { EmoteId } from "@shared/constants";
 import type { FoodPayload } from "@shared/food";
 import type { MaintenancePayload } from "@shared/maintenance";
-import type { ServerDrillAction } from "@shared/serverDrill";
+import type { DotCommand } from "@shared/dotOS";
+import type { BlackoutInput } from "@shared/blackout";
 import type { CardGameAction } from "@shared/cardGames";
 import type { PaperPlaneThrowPayload } from "@shared/paperPlanes";
 import type { DanceOffAction } from "@shared/danceOff";
@@ -171,6 +172,9 @@ class NetClient {
           this.selfId = payload.selfId;
           bus.emit("welcome", payload);
         } else if (type === "toast") bus.emit("toast", payload);
+        else if (type === "dot-os:reply") bus.emit("dot-os:reply", payload);
+        else if (type === "b1:access") bus.emit("b1:access", payload);
+        else if (type === "board:reply") bus.emit("board:reply", payload);
         else if (type === "cards:state") bus.emit("cards:state", payload);
         else if (type === "photo-booth:photo") bus.emit("photo-booth:photo", payload);
         else if (type === "emote") bus.emit("emote", payload);
@@ -414,8 +418,11 @@ class NetClient {
   maintenance(payload: MaintenancePayload) {
     this.send("maintenance", payload);
   }
-  serverDrill(payload: ServerDrillAction) {
-    this.send("server-drill", payload);
+  dotOS(command: DotCommand) {
+    this.send("dot-os", {...command,runId:this.latest?.blackout.runId});
+  }
+  b1(payload: BlackoutInput) {
+    this.send("b1", {...payload,runId:this.latest?.blackout.runId});
   }
   cards(payload: CardGameAction) {
     if (!this.connected) {

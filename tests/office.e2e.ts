@@ -484,11 +484,8 @@ test("a custom avatar is visible to coworkers in the shared event", async ({ pag
 
 test("the elevator moves one coworker between the office floors and server room", async ({ page, browser }) => {
   async function walkToPrompt(keys: string[], label: string) {
-    // Opening the guest tab can leave the office page throttled in the
-    // background. Bring it forward and give a pending blur/focus a moment
-    // to settle before holding movement keys.
     await page.bringToFront();
-    await page.waitForTimeout(200);
+    await page.waitForFunction(() => document.hasFocus() && !document.hidden);
     for (const key of keys) await page.keyboard.down(key);
     try {
       await page.waitForFunction(
@@ -536,6 +533,11 @@ test("the elevator moves one coworker between the office floors and server room"
 
     await elevator.click();
     await dialog.getByRole("button", { name: /B1 · Server Room/ }).click();
+    await dialog.getByLabel("B1 password").fill("incorrect");
+    await dialog.getByRole("button",{name:"Unlock B1"}).click();
+    await expect(dialog.getByRole("alert")).toHaveText("Incorrect B1 password.");
+    await dialog.getByLabel("B1 password").fill("admin1234");
+    await dialog.getByRole("button",{name:"Unlock B1"}).click();
     await expect(page.locator(".floor-status")).toHaveText("B1 Server Room");
     await expect(guest.locator(".roster-row").filter({ hasText: "FloorTraveler" })).toContainText("B1");
     await expect(traveler).toHaveCount(0);
@@ -543,15 +545,11 @@ test("the elevator moves one coworker between the office floors and server room"
     await elevator.click();
     await expect(dialog.getByRole("button", { name: /B1 · Server Room/ })).toBeDisabled();
     await dialog.getByRole("button", { name: "Close elevator" }).click();
-    await walkToPrompt(["w", "a"], "Use the on-call terminal");
-    await page.getByRole("button", { name: /Use the on-call terminal/ }).click();
-    await expect(page.getByRole("heading", { name: "On-call terminal" })).toBeVisible();
+    await walkToPrompt(["a"], "Use the DOT-9 console");
+    await page.getByRole("button", { name: /Use the DOT-9 console/ }).click();
+    await expect(page.getByRole("heading", { name: "DOT-9 console" })).toBeVisible();
     await page.getByRole("button", { name: "Close panel" }).click();
-    // The drill breaker panel and console chair sit on the direct line, so
-    // route through the south hall below them.
-    await walkToCoordinate(page, 0, "a", "x", 3.6, false);
-    await walkToCoordinate(page, 0, "s", "y", 6.6, true);
-    await walkToCoordinate(page, 0, "d", "x", 8.6, true);
+    // The main approach connects the operator desk directly to the lift.
     await walkToPrompt(["d"], "Use the elevator");
     await elevator.click();
     await dialog.getByRole("button", { name: /Floor 1/ }).click();

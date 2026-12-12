@@ -1,0 +1,278 @@
+/* All positioning is relative to the game's camera-aligned CRT. */
+.os95, .bo-console.os-logon {
+  --face: #c5c5c5;
+  --navy: #000080;
+  --raised: inset -1px -1px #101010, inset 1px 1px #fff, inset -2px -2px #808080, inset 2px 2px #dedede;
+  --recess: inset 1px 1px #777, inset -1px -1px white, inset 2px 2px #111, inset -2px -2px #ddd;
+  --ink: #073372; --rule: #000070; --field: #111; --key: #842000; --dim: #414550;
+  color-scheme: light;
+  background: #008080;
+  color: #080808;
+  text-shadow: none;
+  position: relative;
+  isolation: isolate;
+  container-name: glass;
+  container-type: size;
+  overflow: hidden;
+  height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  font: 15px/1.25 Tahoma, Arial, sans-serif;
+  text-align: left;
+  user-select: none;
+}
+.os95::after, .bo-console.os-logon::after {
+  position: absolute;
+  z-index: 10;
+  content: "";
+  inset: 0;
+  box-shadow: inset 0 0 12px #10130f44;
+  background: repeating-linear-gradient(transparent 0 2px,#00161005 2px 3px);
+  pointer-events: none;
+}
+.os95 [hidden] { display: none !important; }
+.os95 * { scrollbar-width: thin; scrollbar-color: #999 #ddd; }
+.os95 :is(button, input, h3, h4, pre, small) {
+  font: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+  color: inherit;
+  border: 0;
+  margin: 0;
+}
+.os95 input, .bo-console.os-logon input, .os-inset {
+  color: #111;
+  background: #fff;
+  padding: .37em .5em;
+  box-shadow: var(--recess);
+  border-radius: 0;
+  min-width: 0;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.os95 input, .bo-console.os-logon input { flex: 1; caret-color: black; }
+.os95 input::placeholder, .bo-console.os-logon input::placeholder { color: #666; }
+.os95 button, .bo-console.os-logon button, .os-raised {
+  color: #090909;
+  background: var(--face);
+  box-shadow: var(--raised);
+  border-radius: 0;
+}
+.os95 button, .bo-console.os-logon button {
+  padding: .38em .73em;
+  line-height: 1.23;
+  min-height: 2em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.os95 button:disabled { cursor: default; color: #696969; text-shadow: 1px 1px white; }
+.os95 button:enabled:hover, .bo-console.os-logon button:hover { color: black; background: #dbdbdb; }
+.os95 button:enabled:is(:active,[aria-pressed=true]) { box-shadow: var(--recess); background: #e1e1e1; }
+.os95 button:focus-visible { outline: 1px dotted currentColor; outline-offset: -4px; }
+.os95 input:focus { outline: 1px dotted #555; outline-offset: -4px; }
+.os95 :is(pre, code) { white-space: pre-wrap; overflow-wrap: anywhere; font: 1em/1.35 Menlo, Consolas, monospace; }
+.os95 small { font-size: .91em; color: var(--dim); }
+.os-icon { flex: none; width: 1.32em; height: 1.32em; display: block; }
+.os-tanner { box-shadow: 0 0 0 1px #101040; }
+.os-shortcuts .os-tanner, .ta-line .os-tanner {
+  background: var(--face);
+  padding: 2px;
+  box-shadow: var(--raised);
+}
+.os95 > *, .bo-console.os-logon > * { font-size: clamp(13px,1.77cqw,20px); }
+.os-desk { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.os-shortcuts { position: absolute; inset: 0; display: grid; grid-template: repeat(6, 1fr) / 12.8% 12.8%; grid-auto-flow: column; justify-content: space-between; }
+.os95 .os-shortcuts button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .28em;
+  color: white;
+  font-size: .93em;
+  padding: 0;
+  min-width: 0;
+  text-shadow: 1px 1px #004545;
+}
+.os95 .os-shortcuts button:enabled:is(:hover,:active,[aria-pressed],:focus-visible) {
+  color: white;
+  background: none;
+  box-shadow: none;
+}
+.os95 .os-shortcuts button span { padding: .08em .18em; white-space: normal; }
+.os95 .os-shortcuts button:is(:hover,:focus-visible) span { outline: 1px dotted white; background: var(--navy); }
+.os-shortcuts .os-icon { height: min(3em,7cqh); width: min(3em,7cqh); }
+.os-taskbar, .os-tasks, .os-tray, .os-title, .os-row, .os-signal, .os95 .os-taskbar button, .os95 .os-menu button {
+  display: flex;
+  gap: .43em;
+  align-items: center;
+}
+.os-taskbar {
+  background: var(--face);
+  box-shadow: inset 0 1px #ddd,inset 0 2px #fff;
+  padding: .32em;
+  flex: none;
+  gap: .25em;
+}
+.os-tray { padding: .42em .58em; box-shadow: inset 1px 1px #888, inset -1px -1px #fff; font-variant-numeric: tabular-nums; }
+.os95 .os-taskbar button { padding: .28em .55em; min-height: 2.05em; }
+.os-tasks { flex: 1; overflow-x: auto; min-width: 0; gap: .2em; }
+.os-tasks button { flex: 1 1 9.6em; min-width: 2.6em; max-width: 12em; overflow: hidden; }
+.os-tasks span, .os-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.os-tasks [aria-pressed=true], .os95 button.os-start { font-weight: bold; }
+.os-menu { position: absolute; z-index: 6; left: 3px; bottom: 0; width: 16em; padding: 3px; max-height: 100%; overflow-y: auto; }
+.os-menu strong { display: block; font-size: 1.18em; background: var(--navy); color: white; padding: .4em; }
+.os95 .os-menu button { width: 100%; padding: .38em .55em; box-shadow: none; }
+.os-menu small { margin-left: auto; }
+.os95 .os-menu button:is(:hover,:focus-visible), .os95 .os-files button:hover { background: var(--navy); color: white; }
+.os-menu button:is(:hover,:focus-visible) small { color: white; }
+.os-window {
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  left: 13%;
+  top: 3%;
+  width: 74%;
+  height: 94%;
+  overflow: hidden;
+  container-type: size;
+  z-index: 1;
+}
+.os-window.active { z-index: 2; box-shadow: var(--raised), 1px 2px #0006; }
+.os-window.monitor { width: 62%; height: 56%; }
+.os-window.assistant { left: 26%; top: 46%; width: 61%; height: 52%; }
+.os-window.full { inset: 0; width: 100%; height: 100%; }
+.tiled .os-window { top: .7%; left: .4%; height: 98.6%; width: 49.4%; }
+.tiled .os-window.assistant { left: 50.2%; }
+.os-title {
+  flex: none;
+  color: white;
+  background: #777;
+  cursor: move;
+  touch-action: none;
+  padding: .21em .23em .21em .3em;
+  gap: .28em;
+}
+.os-title b { flex: 1; }
+.active > .os-title { background: var(--navy); }
+.os-title .os-icon { width: 1.2em; height: 1.2em; }
+.os95 .os-title button { font: bold 1.13em/1 Arial; padding: 0 1px 2px 0; width: 1.28em; min-height: 1.23em; height: 1.23em; }
+.os95 .os-title button.os-max { margin-left: -.22em; }
+.os-command { padding: .4em; font-size: .94em; }
+.os-command label { font-family: monospace; }
+.os95 .bo-workspace {
+  margin: .4em;
+  margin-top: 0;
+  padding: .76em;
+  color: #111;
+  user-select: text;
+}
+.os95 .os-tray em { font-style: normal; color: #830c00; }
+.os95 .os-tray b { color: var(--navy); }
+.os95 .bo-response { margin: 0 .38em .4em; flex: none; max-height: 17cqh; overflow: auto; background: #ffffd9; color: #161509; font-size: .92em; }
+.os95 .bo-tools h3, .os95 .bo-tools h4, .os95 .equipment-title h3 { color: var(--navy); font-weight: bold; margin-bottom: .45em; }
+.os95 .bo-tools :is(button,input) { margin: .15em .28em .28em 0; }
+.os95 .bo-tools button { white-space: normal; }
+.os95 .bo-tools input { border-bottom: 2px solid #aaa; }
+.os95 .bo-row, .os95 .bo-log div { padding: .43em; border-bottom: 1px solid #cacaca; }
+.os95 .bo-log div:nth-child(odd) { background: #eff2ff; }
+.os95 .bo-metrics span { background: #e8ebed; padding: .48em; }
+.os95 .equipment-row button { padding: .2em 0; color: #111; min-height: 3em; }
+.os95 .equipment-row button[aria-pressed=true] { color: #fff; background: var(--navy); }
+.os95 .equipment-row button[aria-pressed=true] small { color: white; }
+.os95 .equipment-value b { color: #111; }
+.os95 .equipment-title strong { background: #122130; padding: .18em .45em; }
+.os95 .equipment i { outline: 1px solid #444; }
+.os95 .machine dl, .os95 .machine-ports { border-color: #93999e; }
+.os95 .dot-os {
+  --field: #f1fff4; --rule: #5deeee; --ink: #85ff9f; --key: #ffd987;
+  background: #041211; color: var(--ink); padding: .68em;
+  flex: 1; min-height: 0; user-select: text;
+  font: .98em/1.32 Menlo, Consolas, monospace;
+}
+.os95 .dot-os input { background: #11322c; color: white; box-shadow: none; caret-color: white; }
+.os95 .dot-os input::placeholder { color: #9eb1af; }
+.os95 .dot-os button { padding: .23em .45em; }
+.os-files, .ta-chat, .os-monitor { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: .56em; padding: .62em; }
+.os-files > .os-inset, .ta-history { flex: 1; overflow: auto; min-height: 0; }
+.os95 .os-files .os-inset button { background: transparent; display: flex; gap: .4em; align-items: center; box-shadow: none; width: 100%; }
+.os95 .os-files .os-inset button:hover { background: var(--navy); }
+.os-files code { flex: 1; overflow-wrap: anywhere; }
+.ta-history { padding: .72em; line-height: 1.36; }
+.ta-line { display: flex; gap: .68em; margin-bottom: .72em; }
+.ta-line b { display: block; color: var(--navy); margin-bottom: .1em; }
+.ta-line .os-icon { width: 2.8em; height: 2.8em; }
+.ta-line svg.os-icon { padding: .35em; }
+.ta-line div { min-width: 0; white-space: pre-wrap; }
+.ta-chat [role=alert] { color: #8c190d; }
+.ta-chat form button { font-weight: bold; min-width: 4em; }
+.ta-chat > small, .os-monitor > small { box-shadow: inset 1px 1px #888, inset -1px -1px #fff; padding: .21em .46em; }
+.os-monitor { overflow: auto; }
+.os-overview { display: grid; flex: 1; min-height: 7.5em; grid-template-columns: 1.4fr 1fr; gap: .8em; }
+.os-plot { background: #001408; box-shadow: var(--recess); color: #6bff76; display: flex; flex-direction: column; padding: .4em; }
+.os-plot strong { display: flex; justify-content: space-between; font: bold .94em/1.45 Menlo, Consolas, monospace; }
+.os-plot svg {
+  flex: 1; min-height: 0; width: 100%;
+  background: linear-gradient(#00531c 1px,transparent 1px),linear-gradient(90deg,#00531c 1px,transparent 1px);
+  background-size: 6.25% 16.66%;
+}
+.os-overview dl { display: grid; margin: 0; align-content: space-evenly; gap: .16em; }
+.os-overview dl div { display: flex; justify-content: space-between; align-items: center; }
+.os-overview dd { margin: 0; padding: .21em .45em; width: 6em; text-align: right; box-shadow: var(--recess); font-weight: bold; }
+.os-signal { padding: .46em .72em; gap: .7em; }
+.os-signal .os-icon { width: 2em; height: 2em; }
+.os-signal b { color: #005527; display: block; }
+.os-signal:has(use[href$="#error"]) b { color: #9a2100; }
+.os-services { flex: 1; overflow-y: auto; min-height: 7em; }
+.os-services p { margin: .35em 0; }
+.os95 .os-services h3 { color: var(--navy); font-weight: bold; }
+.os-services svg { background: #052017; width: 100%; height: 4em; fill: #59ff85; }
+.os95 .ta-chat > small { flex: none; }
+.os95 .os-monitor > small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.os95 .os-monitor:has(+ .bo-response) > small { display: none; }
+.bo-console.os-logon .bo-strip { background: var(--navy); margin: 0; padding: .42em .65em; border: 0; }
+.bo-console.os-logon .bo-strip :is(h2,strong) { color: white; }
+.bo-console.os-logon :is(.b1-login,.bo-results) { background: var(--face); padding: 1.25em; box-shadow: var(--raised), 2px 3px #0005; width: min(88%,32em); }
+.bo-console.os-logon .logon-mark { color: var(--navy); text-shadow: 1px 1px white; letter-spacing: -.06em; }
+.os-logon .b1-login label { display: flex; gap: .5em; justify-content: space-between; font-weight: bold; text-transform: none; }
+.os-logon .b1-login label::after { display: none; }
+.os-logon .b1-login input { max-width: 62%; }
+.os-logon .b1-login button { padding-inline: 2em; }
+.os-logon .b1-login [role=alert] { color: #9c0011; }
+@container (max-width: 445px) {
+  .os-command label { font-size: 0; }
+  .os-command label::before { content: ">"; font-size: 16px; }
+  .os95 .os-row button { padding-inline: .46em; }
+  .os95 .os-row { gap: .26em; flex-wrap: wrap; }
+  .os-overview { grid-template-columns: 1fr; grid-template-rows: minmax(6em,1fr) auto; min-height: 12em; }
+  .os-overview dl { grid-template-columns: repeat(2,1fr); gap: .25em .64em; }
+  .os-overview dd { width: auto; }
+  .os95 .bo-workspace { padding: .55em; }
+}
+/* Keep large touch targets on narrow glass. The icon rail scrolls independently. */
+@container glass (max-width: 700px) or (max-height: 490px) {
+  .os-desk .os-window:not([hidden]) { inset: 0 0 0 0 !important; height: 100%; width: 100%; }
+  .os-desk .os-window:not(.active) { display: none; }
+  .os-desk { display: flex; flex-direction: column; padding-top: 4.4em; }
+  .os-desk .os-window:not([hidden]) { top: 4.4em !important; height: calc(100% - 4.4em); }
+  .os-shortcuts { display: flex; height: 4.4em; overflow-x: auto; gap: 0; }
+  .os95 .os-shortcuts button { min-width: 6.8em; font-size: 12px; }
+  .os-shortcuts .os-icon { height: 2em; width: 2em; }
+  .os95 .os-taskbar button.os-tile, .os95 .os-max, .os-taskbar button > span, .os-tray span { display: none; }
+  .os-title { cursor: default; }
+  .os95 .os-taskbar button { padding-inline: .45em; min-height: 2.24em; }
+  .os95 .os-tray { padding: .5em; }
+  .os95 input { font-size: 16px; }
+  .os-taskbar { gap: .2em; }
+}
+@container glass (max-height: 345px) {
+  .os95 .os-shortcuts button { min-width: 6em; }
+  .os-shortcuts .os-icon { display: none; }
+  .os-shortcuts { height: 2.5em; }
+  .os-desk .os-window:not([hidden]) { top: 2.5em !important; height: calc(100% - 2.5em); }
+  .os95 .ta-chat { gap: .32em; padding: .34em; }
+  .os95 .ta-chat > small { display: none; }
+  .bo-console.os-logon .b1-login { padding: .65em; }
+}

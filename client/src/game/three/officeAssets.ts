@@ -262,23 +262,36 @@ export function makeLinoFloor(): THREE.MeshStandardMaterial {
 }
 
 export function makeBasementFloor(): THREE.MeshStandardMaterial {
-  const texture = canvasTexture(128, 128, (ctx, w, h) => {
-    ctx.fillStyle = "#646d73";
+  const texture = canvasTexture(512, 512, (ctx, w, h) => {
+    ctx.fillStyle = "#232d35";
     ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 1300; i += 1) {
-      ctx.fillStyle = i % 2 ? "#737c80" : "#596167";
-      ctx.fillRect((i * 23) % w, (i * 39 + Math.floor(i / w) * 11) % h, 2, 1);
+    for (let row = 0; row < 2; row++) for (let col = 0; col < 2; col++) {
+      const x = col * 256, y = row * 256;
+      ctx.fillStyle = row === col ? "#495660" : "#4e5b65";
+      ctx.beginPath();
+      ctx.roundRect(x + 2, y + 2, 252, 252, 6);
+      ctx.fill();
+      ctx.strokeStyle = "#73808a";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      for (const sx of [10, 246]) for (const sy of [10, 246]) {
+        ctx.fillStyle = "#293742";
+        ctx.beginPath();
+        ctx.arc(x + sx, y + sy, 2.5, 0, 2 * Math.PI);
+        ctx.fill();
+      }
     }
-    ctx.fillStyle = "#414a50";
-    ctx.fillRect(0, 0, w, 2);
-    ctx.fillRect(0, 0, 2, h);
-    ctx.fillStyle = "#747d83";
-    ctx.fillRect(2, 2, w - 2, 1);
-    ctx.fillRect(2, 2, 1, h - 2);
+    let seed = 47;
+    const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    for (const color of ["#bdcee01c", "#0d161f24"]) {
+      ctx.fillStyle = color;
+      for (let i = 0; i < 8200; i++) ctx.fillRect(random() * w, random() * h, 2, 2);
+    }
   });
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(22, 17.5);
-  return new THREE.MeshStandardMaterial({ map: texture, roughness: 0.92 });
+  texture.repeat.set(10, 8);
+  texture.anisotropy = 4;
+  return new THREE.MeshStandardMaterial({ map: texture, roughness: 0.74, metalness: 0.12 });
 }
 
 function makeScreenTexture(): THREE.CanvasTexture {
@@ -470,7 +483,7 @@ export async function loadOfficeMaterials(onTextureLoaded?: () => void): Promise
   const materials: OfficeMaterials = {
     carpetFloor: standard({ map: carpet, color: 0xb6beb8, roughness: 0.96 }),
     operationsFloor: standard({ map: carpet, color: 0xa3b4c5, roughness: 0.96 }),
-    basementWall: standard({ map: wall, color: 0x9da4aa, roughness: 0.98 }),
+    basementWall: standard({ color: 0xede0ca, roughness: 0.86 }),
     woodFloor: standard({ map: wood, color: 0xc7a06b, roughness: 0.62 }),
     wall: standard({ map: wall, color: 0xe7ddc8, roughness: 0.95 }),
     wallWarm: standard({ map: wall, color: 0xf0e6d3, roughness: 0.94 }),

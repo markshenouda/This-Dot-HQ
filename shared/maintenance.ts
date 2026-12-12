@@ -1,11 +1,7 @@
 import { createIncidentState, type IncidentState } from "./incident";
+import { SERVER_RACKS } from "./serverLayout";
+export { SERVER_RACKS };
 
-export const SERVER_RACKS = [-6.52, -3.02].flatMap((z, row) =>
-  [-8.58, -6.76, -4.94, -3.12, -1.3, 0.52, 2.34].map((x, slot) => ({
-    id: `server-rack-${row}-${slot}`, label: `${row === 0 ? "A" : "B"}${String(slot + 1).padStart(2, "0")}`,
-    x, z, approachZ: z + 1.08,
-  })),
-);
 export const QA_DEFECTS = ["Status light", "USB module", "Antenna", "Battery clip", "Status light"];
 export const QA_LIMIT_MS = 50_000;
 export const MAINTENANCE_STEP_MS = 850;
@@ -23,9 +19,10 @@ export interface PlayerMaintenance {
 export interface RackState { id: string; status: "fault" | "online"; fault: string; repairedBy: string; repairedAt: number; }
 export interface MaintenanceState {
   qa: { ownerId: string; runId: string; startedAt: number; deadline: number; batch: number; faults: number[]; choices: number[]; nextAt: number; lastResult: QaResult | null };
-  /** Legacy cable-repair state retained for saved events; new repairs use incidents. */
+  /** Legacy cable-repair state retained for saved events; B1 uses its own equipment state. */
   patch: { ownerId: string; runId: string; rackId: string; startedAt: number; expiresAt: number; stage: number; connected: number[]; mistakes: number; nextAt: number };
   racks: RackState[];
+  /** Retain previous practice records when loading an older event. */
   incident: IncidentState;
 }
 export type MaintenancePayload =
@@ -33,9 +30,7 @@ export type MaintenancePayload =
   | { action: "select-rack" | "inspect-rack"; rackId: string }
   | { action: "flag-unit"; runId: string; batch: number; unit: number }
   | { action: "connect-port"; runId: string; stage: number; source: number; destination: number }
-  | { action: "cancel"; game: MaintenanceGame }
-  | { action: "incident-command"; command: string }
-  | { action: "new-incident" };
+  | { action: "cancel"; game: MaintenanceGame };
 export function createPlayerMaintenance(): PlayerMaintenance {
   return { targetRackId: "", inspectedRackId: "", qaResult: null, repairResult: null };
 }

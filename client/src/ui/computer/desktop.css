@@ -137,6 +137,9 @@
 .dotnet { display: flex; flex-direction: column; height: 100%; color: var(--branch-text); background: #f4f2e6; }
 .dotnet-address { display: flex; flex: none; align-items: center; gap: 7px; margin: 7px 9px 0; padding: 4px 8px; border: 1px inset #e1e2ce; background: #fdfbf1; color: var(--branch-muted); font: 10px/1.4 "Courier New", monospace; }
 .dotnet-address small { margin-left: auto; font: 9px Tahoma, sans-serif; }
+.dotnet.is-cached .branch-online-dot { background: #b37922; box-shadow: 0 0 0 2px #b379221c; }
+.dotnet-cache { flex: none; padding: 6px 14px; border-bottom: 1px solid #d9bd7f; background: #fbebc1; color: #674215; font-size: 11px; line-height: 1.45; }
+.dotnet-cache strong { margin-right: 6px; }
 .dotnet-header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 20px 7px; border-bottom: 1px solid var(--branch-line); }
 .dotnet-header > strong { display: flex; align-items: center; gap: 6px; font: bold 20px Georgia, serif; letter-spacing: -.04em; }
 .dotnet-logo { display: inline-grid; place-items: center; width: 25px; height: 25px; background: var(--branch-accent); color: #f5e7b9; font: bold 22px Georgia, serif; }
@@ -207,7 +210,7 @@
   .branch-note-list button { flex: none; width: 136px; gap: 3px; padding: 9px; border-right: 1px solid #d6dbc9; border-bottom: 0; }
   .branch-note-type { font-size: 7px; }
   .branch-note-editor { padding: 0 12px; }
-  .dotnet-header { padding: 9px 12px 7px; }
+  .dotnet-header { flex-wrap: wrap; padding: 9px 12px 7px; }
   .dotnet-header button { padding-inline: 8px; }
   .dotnet-page { padding: 12px 12px 0; }
   .dotnet-welcome { padding: 16px 14px; }
@@ -220,6 +223,10 @@
   .dotnet-board ul { grid-template-columns: minmax(0, 1fr); }
   .dotnet-presence { display: none; }
   .dotnet-floors article { padding: 10px; gap: 10px; }
+}
+@container workstation (max-width: 310px) {
+  .dotnet-header > strong { display: none; }
+  .dotnet-header nav, .dotnet-header button { flex: 1; }
 }
 .branch-desktop.is-compact .branch-titlebar { min-height: 38px; }
 .branch-desktop.is-compact .branch-titlebar button { width: 32px; height: 30px; }

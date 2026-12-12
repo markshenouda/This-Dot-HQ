@@ -1,3 +1,4 @@
+import { elapsed } from "./blackout";
 import { CARD_GAMES } from "./cardGames";
 import { SHOOTOUT_ID } from "./basketball";
 import { formatRcTime } from "./rcRace";
@@ -6,6 +7,7 @@ import { GOLF_ID, GOLF_TITLE } from "./deskGolf";
 import type { PersonalMountKind } from "./personalMounts";
 
 export const EVENT_GAMES = {
+  blackout: "Operation Blackout",
   "rc-race": "Group RC Grand Prix",
   [SHOOTOUT_ID]: "Basketball Shootout",
   "swag-sprint": "Swag Box Sprint",
@@ -24,6 +26,7 @@ export const EVENT_PERFORMANCE_BONUS = EVENT_GAME_BUDGET - EVENT_BASE_PAYOUT[0];
 export const LOCAL_SCORED_GAMES = ["dance-off", "dot-clash"] as const;
 export type LocalScoredGame = typeof LOCAL_SCORED_GAMES[number];
 export const EVENT_SCORED_ROUNDS = {
+  blackout: 1,
   "rc-race": 1, [SHOOTOUT_ID]: 1, "swag-sprint": 2, [GOLF_ID]: 1,
   "dance-off": 2, "dot-clash": 1, "dot-bluff": 3,
 } as const satisfies Record<EventGameId, number>;
@@ -34,7 +37,7 @@ export interface EventScoring {
 }
 
 export function eventGameCoinBudget(game: EventGameId): number {
-  return game === SHOOTOUT_ID ? 40 : EVENT_GAME_BUDGET;
+  return game === "blackout" ? 121 : game === SHOOTOUT_ID ? 40 : EVENT_GAME_BUDGET;
 }
 
 export function eventRoundCoinCap(game: EventGameId): number {
@@ -48,6 +51,7 @@ export function eventRoundCoins(game: EventGameId, place: number, performance: n
   if (game === "dot-bluff" && place === 1) return cap;
   const base = EVENT_BASE_PAYOUT[Math.min(place, EVENT_BASE_PAYOUT.length) - 1];
   const bonus = Math.floor(Math.max(0, Math.min(1, performance)) * EVENT_PERFORMANCE_BONUS);
+  if (game === "blackout") return place === 1 ? 121 : base + bonus;
   return Math.floor((base + bonus) * cap / EVENT_GAME_BUDGET);
 }
 
@@ -92,6 +96,7 @@ export interface EventStanding {
 }
 
 export function formatEventScore(game: EventGameId, score: number): string {
+  if (game === "blackout") return elapsed(score);
   if (game === "rc-race") return formatRcTime(score / 1000);
   if (game === "swag-sprint") return `${formatSwagAccuracy(score)} accuracy`;
   const unit = game === SHOOTOUT_ID ? "basket" : game === GOLF_ID ? "stroke" : "point";

@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+<symbol id="monitor" viewBox="0 0 32 32"><rect x="1" y="22" width="30" height="8" fill="#070707"/><rect x="2" y="23" width="28" height="6" fill="#555"/><rect x="2" y="23" width="27" height="5" fill="#fff"/><rect x="3" y="24" width="26" height="4" fill="#c0c0c0"/><rect x="21" y="25" width="6" height="1" fill="#070707"/><rect x="4" y="25" width="3" height="2" fill="#009000"/><rect x="11" y="18" width="10" height="5" fill="#070707"/><rect x="12" y="19" width="8" height="3" fill="#555"/><rect x="12" y="19" width="7" height="2" fill="#fff"/><rect x="13" y="20" width="6" height="1" fill="#c0c0c0"/><rect x="3" y="1" width="26" height="21" fill="#070707"/><rect x="4" y="2" width="24" height="19" fill="#555"/><rect x="4" y="2" width="23" height="18" fill="#fff"/><rect x="5" y="3" width="22" height="17" fill="#c0c0c0"/><rect x="6" y="4" width="19" height="15" fill="#555"/><rect x="7" y="5" width="18" height="14" fill="#000038"/><rect x="8" y="6" width="16" height="12" fill="#008080"/><path d="M8 12h4v-3h2v6h2v-4h2V8h2v4h4v1h-5v-2h-2v5h-4v-5h-1v2H8z" fill="#98ff86"/></symbol>
+<symbol id="map" viewBox="0 0 32 32"><path d="M0 9l10-6 11 3 10-5v23l-10 6-11-3-10 5z" fill="#070707"/><path d="M1 10l9-6 11 3 9-4v20l-9 6-11-3-9 4z" fill="#ffffba"/><path d="M10 4l11 3v22l-11-3z" fill="#d3c698"/><path d="M1 16l9-5 11 9 9-4v4l-9 4-11-9-9 5z" fill="#21b9ef"/><rect x="6" y="10" width="2" height="13" fill="#f03d19"/><rect x="7" y="10" width="7" height="5" fill="#f03d19"/></symbol>
+<symbol id="rack" viewBox="0 0 32 32"><rect x="4" y="0" width="24" height="32" fill="#070707"/><rect x="5" y="1" width="22" height="30" fill="#555"/><rect x="5" y="1" width="21" height="29" fill="#fff"/><rect x="6" y="2" width="20" height="28" fill="#555"/><rect x="6" y="2" width="20" height="6" fill="#070707"/><rect x="7" y="3" width="18" height="4" fill="#555"/><rect x="7" y="3" width="17" height="3" fill="#fff"/><rect x="8" y="4" width="16" height="2" fill="#c0c0c0"/><rect x="8" y="4" width="8" height="1" fill="#070707"/><rect x="20" y="4" width="3" height="2" fill="#009000"/><rect x="6" y="9" width="20" height="6" fill="#070707"/><rect x="7" y="10" width="18" height="4" fill="#555"/><rect x="7" y="10" width="17" height="3" fill="#fff"/><rect x="8" y="11" width="16" height="2" fill="#c0c0c0"/><rect x="8" y="11" width="8" height="1" fill="#070707"/><rect x="20" y="11" width="3" height="2" fill="#009000"/><rect x="6" y="16" width="20" height="6" fill="#070707"/><rect x="7" y="17" width="18" height="4" fill="#555"/><rect x="7" y="17" width="17" height="3" fill="#fff"/><rect x="8" y="18" width="16" height="2" fill="#c0c0c0"/><rect x="8" y="18" width="8" height="1" fill="#070707"/><rect x="20" y="18" width="3" height="2" fill="#009000"/><rect x="6" y="23" width="20" height="6" fill="#070707"/><rect x="7" y="24" width="18" height="4" fill="#555"/><rect x="7" y="24" width="17" height="3" fill="#fff"/><rect x="8" y="25" width="16" height="2" fill="#c0c0c0"/><rect x="8" y="25" width="8" height="1" fill="#070707"/><rect x="20" y="25" width="3" height="2" fill="#009000"/></symbol>
+<symbol id="log" viewBox="0 0 32 32"><rect x="3" y="3" width="23" height="28" fill="#070707"/><rect x="4" y="4" width="21" height="26" fill="#555"/><rect x="4" y="4" width="20" height="25" fill="#fff"/><rect x="5" y="5" width="19" height="24" fill="#b49850"/><rect x="6" y="6" width="17" height="22" fill="#fff"/><rect x="9" y="0" width="11" height="6" fill="#070707"/><rect x="10" y="1" width="9" height="4" fill="#555"/><rect x="10" y="1" width="8" height="3" fill="#fff"/><rect x="11" y="2" width="7" height="2" fill="#c0c0c0"/><rect x="8" y="9" width="2" height="2" fill="#000080"/><rect x="12" y="9" width="8" height="1" fill="#555"/><rect x="8" y="13" width="2" height="2" fill="#000080"/><rect x="12" y="13" width="8" height="1" fill="#555"/><rect x="8" y="17" width="2" height="2" fill="#000080"/><rect x="12" y="17" width="8" height="1" fill="#555"/><rect x="8" y="21" width="2" height="2" fill="#000080"/><rect x="12" y="21" width="8" height="1" fill="#555"/><path d="M13 24l13-13 5 5-13 13-7 2z" fill="#070707"/><path d="M14 24l11-11 4 3-12 12-4 1z" fill="#ffff00"/><path d="M23 15l3-3 4 4-3 3z" fill="#ff6355"/></symbol>
+<symbol id="shell" viewBox="0 0 32 32"><rect x="0" y="3" width="32" height="26" fill="#070707"/><rect x="1" y="4" width="30" height="24" fill="#555"/><rect x="1" y="4" width="29" height="23" fill="#fff"/><rect x="2" y="5" width="28" height="22" fill="#c0c0c0"/><rect x="2" y="5" width="27" height="4" fill="#000080"/><rect x="3" y="6" width="4" height="2" fill="#fff"/><rect x="2" y="10" width="27" height="16" fill="#070707"/><path d="M5 13h2v2h2v2h2v2H9v2H7v2H5v-3h2v-4H5z" fill="#fff"/><rect x="13" y="21" width="8" height="2" fill="#66ff88"/></symbol>
+<symbol id="manual" viewBox="0 0 32 32"><path d="M1 7l19-7 11 6v21l-19 5-11-5z" fill="#070707"/><path d="M3 7l17-6 9 5-17 5z" fill="#fff"/><path d="M2 9l9 4v17l-9-4z" fill="#000080"/><path d="M12 12l18-5v19l-18 5z" fill="#002bcb"/><path d="M4 8l16-5 5 2-16 5z" fill="#c0c0c0"/><rect x="18" y="14" width="7" height="2" fill="#ffff00"/><rect x="17" y="16" width="2" height="2" fill="#ffff00"/><rect x="23" y="16" width="2" height="3" fill="#ffff00"/><rect x="20" y="19" width="4" height="2" fill="#ffff00"/><rect x="20" y="21" width="2" height="1" fill="#ffff00"/><rect x="20" y="23" width="2" height="2" fill="#ffff00"/></symbol>
+<symbol id="ok" viewBox="0 0 32 32"><path d="M8 1h16v3h4v4h3v16h-3v4h-4v3H8v-3H4v-4H1V8h3V4h4z" fill="#070707"/><path d="M9 2h14v3h4v4h3v14h-3v4h-4v3H9v-3H5v-4H2V9h3V5h4z" fill="#008039"/><path d="M6 15h4v3h3v-3h3v-3h3V9h3V6h4v6h-3v3h-3v3h-3v3h-3v3h-4v-3H7z" fill="#fff"/></symbol>
+<symbol id="error" viewBox="0 0 32 32"><path d="M8 1h16v3h4v4h3v16h-3v4h-4v3H8v-3H4v-4H1V8h3V4h4z" fill="#070707"/><path d="M9 2h14v3h4v4h3v14h-3v4h-4v3H9v-3H5v-4H2V9h3V5h4z" fill="#cf0000"/><path d="M14 6h5v13h-5zM14 22h5v4h-5z" fill="#fff"/></symbol>
+<symbol id="logo" viewBox="0 0 32 32"><rect x="1" y="1" width="15" height="15" fill="#070707"/><rect x="2" y="2" width="13" height="13" fill="#555"/><rect x="2" y="2" width="12" height="12" fill="#fff"/><rect x="3" y="3" width="11" height="11" fill="#000080"/><rect x="16" y="1" width="15" height="15" fill="#070707"/><rect x="17" y="2" width="13" height="13" fill="#555"/><rect x="17" y="2" width="12" height="12" fill="#fff"/><rect x="18" y="3" width="11" height="11" fill="#008080"/><rect x="1" y="16" width="15" height="15" fill="#070707"/><rect x="2" y="17" width="13" height="13" fill="#555"/><rect x="2" y="17" width="12" height="12" fill="#fff"/><rect x="3" y="18" width="11" height="11" fill="#c00000"/><rect x="16" y="16" width="15" height="15" fill="#070707"/><rect x="17" y="17" width="13" height="13" fill="#555"/><rect x="17" y="17" width="12" height="12" fill="#fff"/><rect x="18" y="18" width="11" height="11" fill="#ffc300"/></symbol>
+<symbol id="clock" viewBox="0 0 32 32"><rect x="3" y="3" width="26" height="26" fill="#070707"/><rect x="4" y="4" width="24" height="24" fill="#555"/><rect x="4" y="4" width="23" height="23" fill="#fff"/><rect x="5" y="5" width="22" height="22" fill="#fff"/><rect x="15" y="7" width="2" height="10" fill="#070707"/><rect x="9" y="15" width="7" height="2" fill="#070707"/><rect x="16" y="17" width="6" height="1" fill="red"/></symbol>
+<symbol id="files" viewBox="0 0 32 32">
+  <path fill="#111" d="M1 6h11l3 3h14v4h3l-4 15H1z"/>
+  <path fill="#ffd949" d="M2 7h9l3 3h14v3H6L2 26z"/>
+  <path fill="#984e08" d="M2 8h9l3 3h13v2H6L2 26z"/>
+  <path fill="#ffff9b" d="M7 14h24l-4 13H3z"/>
+  <path fill="#ffcc39" d="M8 15h22l-3 11H5z"/>
+</symbol>
+<symbol id="jobs" viewBox="0 0 32 32">
+  <path fill="#111" d="M3 2h21v24H3z"/><path fill="#fff" d="M4 3h19v22H4z"/>
+  <path stroke="navy" stroke-width="2" d="M6 7h14M6 11h14M6 15h8M6 19h6"/>
+  <circle cx="21" cy="21" r="10" fill="#00a4bc" stroke="#000"/>
+  <circle cx="21" cy="21" r="8" fill="#fff" stroke="#003c7c"/>
+  <path stroke="#000" stroke-width="2" fill="none" d="M21 15v6h5"/>
+</symbol>
+<symbol id="network" viewBox="0 0 32 32">
+  <path d="M2 0h18v15H2zM14 11h18v15H14zM2 27h12v5H2zM18 27h13v5H18z" fill="#111"/>
+  <path fill="silver" d="M3 1h16v13H3zM15 12h16v13H15zM3 28h10v3H3zM19 28h11v3H19z"/>
+  <path fill="#000080" d="M5 3h12v8H5zM17 14h12v9H17z"/>
+  <path stroke="#00ffff" d="M6 4h10M18 15h10"/>
+  <path fill="#070" d="M7 15h3v12H7zM13 28h6v3h-6z"/>
+</symbol>
+<symbol id="deploy" viewBox="0 0 32 32">
+  <path fill="#000" d="M1 9l14-7 15 6v16l-14 7L1 25z"/>
+  <path fill="#c38017" d="M2 10l13 6v14L2 24z"/>
+  <path fill="#ffda6e" d="M2 9l13-6 13 5-12 6z"/>
+  <path fill="#875107" d="M16 16l13-6v13l-13 6z"/>
+  <path fill="#fff" d="M4 15l8 4v6l-8-4z"/>
+  <path fill="#008032" stroke="#000" d="M23 2l8 8h-5v9h-6v-9h-5z"/>
+</symbol>
+<symbol id="storage" viewBox="0 0 32 32">
+  <path fill="#000" d="M2 3h24l4 4v23H2z"/><path fill="#000080" d="M3 4h22l4 4v21H3z"/>
+  <path fill="silver" d="M8 4h15v9H8z"/><path fill="#151515" d="M17 5h4v7h-4z"/>
+  <path fill="white" d="M7 16h18v13H7z"/><path fill="#e33" d="M7 16h18v3H7z"/>
+  <path stroke="#667" d="M9 22h13M9 25h13"/>
+</symbol>
+</svg>

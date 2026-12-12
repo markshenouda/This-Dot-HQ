@@ -9,7 +9,7 @@ export class MaintenanceScene {
   private devices: ReturnType<typeof buildQaDevices> | null = null;
   private display: THREE.CanvasTexture | null = null;
   private signature = "";
-  constructor(parent: THREE.Group, floor: FloorId, private lights: Map<string, THREE.MeshBasicMaterial>) {
+  constructor(parent: THREE.Group, floor: FloorId) {
     if (floor === 2) {
       this.preview = new StationActivity(parent, "find-bug", (station) => {
         this.devices = buildQaDevices(station);
@@ -21,15 +21,7 @@ export class MaintenanceScene {
       this.preview.group.name = "qa-bench-devices";
     }
   }
-  update(view: OfficeView, time: number, inspecting: boolean) {
-    const drillRack = view.serverDrill?.phase === "active" ? view.serverDrill.rackId : "";
-    for (const rack of view.maintenance.racks) {
-      const lamp = this.lights.get(rack.id);
-      if (!lamp) continue;
-      const fault = rack.status !== "online" || rack.id === drillRack;
-      lamp.color.set(fault ? "#ff806c" : "#9feab4");
-      if (fault) lamp.color.multiplyScalar(0.85 + Math.sin(time * 0.004) * 0.15);
-    }
+  update(view: OfficeView, inspecting: boolean) {
     if (!this.preview || !this.devices || !this.display) return;
     this.preview.group.visible = !inspecting;
     const qa = view.maintenance.qa;

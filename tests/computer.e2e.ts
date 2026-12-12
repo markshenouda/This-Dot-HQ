@@ -138,6 +138,7 @@ test("DotNet follows live coworkers and floors, and Notepad reports a failed sav
     await page.setViewportSize(viewport);
     expect(await dotnet.locator(".dotnet-page").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     await expect(pages.getByRole("button", { name: "People", exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(pages.getByRole("button", { name: "Floors", exact: true })).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: `test-results/computer-dotnet-${viewport.width}.png` });
   }
   await computer.getByRole("button", { name: "This Dot OS apps" }).click();

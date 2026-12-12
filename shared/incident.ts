@@ -1,3 +1,5 @@
+import { redactConsoleText } from "./mainframe";
+
 export type IncidentScenario = "bad-deploy" | "disk-full" | "db-config" | "connection-pool" | "runaway-worker";
 export type IncidentServiceStatus = "online" | "degraded" | "down";
 export type TerminalLineKind = "input" | "output" | "error" | "success" | "system";
@@ -119,7 +121,7 @@ function randomItem<T>(items: readonly T[]): T {
 
 function append(incident: Incident, kind: TerminalLineKind, text: string): void {
   let seq = incident.terminal.length ? incident.terminal[incident.terminal.length - 1].seq + 1 : 1;
-  for (const line of text.split("\n")) incident.terminal.push({ seq: seq++, kind, text: line });
+  for (const line of text.split("\n")) incident.terminal.push({ seq: seq++, kind, text: redactConsoleText(line) });
   if (incident.terminal.length > 140) incident.terminal.splice(0, incident.terminal.length - 140);
 }
 

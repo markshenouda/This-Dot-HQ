@@ -721,6 +721,10 @@ kbd {
   pointer-events: none;
 }
 
+.scene-vignette.in-hall {
+  opacity: 0.36;
+}
+
 .scene-fallback {
   position: absolute;
   inset: 0;

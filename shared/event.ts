@@ -6,7 +6,8 @@ import { SHOOTOUT_ID, type ShootoutResults, type ShootoutSummary } from "./baske
 import type { GroupSwagResults, GroupSwagSummary } from "./swagSprint";
 import { CARD_GAMES, type CardEventFormat, type CardEventResults, type CardEventView } from "./cardGames";
 import { GOLF_ID, type GroupGolfResults, type GroupGolfSummary } from "./deskGolf";
-import type { ServerDrillState } from "./serverDrill";
+import type { BlackoutAdmin, HostBlackout } from "./blackout";
+import type { BuildingStatus } from "./dotOS";
 
 export const EVENT_NAME = "This Dot HQ";
 export const ACTIVE_MS = 60_000;
@@ -60,7 +61,8 @@ export interface EventStats {
   peak: number;
   players: AdminPlayer[];
   hostedLobby: HostedGameLobby | null;
-  serverDrill: ServerDrillState;
+  blackout: BlackoutAdmin;
+  building: BuildingStatus;
   rcRace: GroupRcSummary | null;
   rcResults: RcRaceResults | null;
   shootout: ShootoutSummary | null;
@@ -77,13 +79,10 @@ export interface EventStats {
 }
 
 export type AdminAction =
-  | { action: "start-drill" }
-  | { action: "end-drill" }
-  | { action: "drill-taunt"; text: string }
-  | { action: "drill-extend"; ms: number }
+  | HostBlackout
   | { action: "move"; from: FloorId; to: FloorId; playerId?: string }
   | { action: "gather" }
-  | { action: "announce"; text: string }
+  | { action: "announce"; text: string; priority?: boolean }
   | { action: "prepare-game"; game: HostedGameId; scored?: boolean; format?: CardEventFormat; duel?: DuelSettings }
   | { action: "pause-duel" | "resume-duel"; eventId: string }
   | { action: "start-game" | "cancel-game"; lobbyId: string }

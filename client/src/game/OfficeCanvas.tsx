@@ -8,6 +8,7 @@ import { useGame } from "../store";
 export function OfficeCanvas() {
   const containerRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
+  const inHall = useGame(state => Boolean(state.view?.serverRoom));
   const waiting = useGame((state) => Boolean(state.view?.hostedLobby));
 
   useEffect(() => {
@@ -39,7 +40,7 @@ export function OfficeCanvas() {
 
   return (
     <div className="scene-layer" ref={containerRef} aria-hidden="true" inert={waiting}>
-      <div className="scene-vignette" />
+      <div className={inHall ? "scene-vignette in-hall" : "scene-vignette"} />
     </div>
   );
 }

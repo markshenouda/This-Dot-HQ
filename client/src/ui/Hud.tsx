@@ -28,7 +28,7 @@ import { MountHud } from "./MountHud";
 import { PaperPlaneHud, PaperPlaneHitFeedback } from "./PaperPlaneHud";
 import { DanceOffHud } from "./DanceOffHud";
 import { EventCoinBadge } from "./EventLeaderboard";
-import { ServerDrillHud } from "./ServerDrillHud";
+import { BlackoutHud } from "./BlackoutHud";
 import { audioMuted, setAudioMuted, subscribeAudioMuted } from "../game/audio";
 
 const SoloGameHud = lazy(() =>
@@ -69,12 +69,11 @@ export function Hud() {
   const floor = self?.floor ?? GROUND_FLOOR;
   const location = `${floorLabel(floor)} · ${OFFICE_LEVELS[floor].name}`;
   const locationName = floor === GROUND_FLOOR ? "Reception" : OFFICE_LEVELS[floor].name;
-  const drillShowing = Boolean(view?.serverDrill && view.serverDrill.phase !== "idle");
   const modalOpen = Boolean(
     emoteWheel || rosterOpen || elevatorOpen || worldPanel || leaveOpen || scoreboard,
   );
   const promptVisible = prompt && !modalOpen && !touch && !paperPlaneMode && !dancePlaying;
-  const showHud = worldPanel !== "computer" && !elevatorOpen;
+  const showHud = worldPanel !== "computer" && worldPanel !== "server-console" && worldPanel !== "rack-inspection" && !elevatorOpen;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -171,7 +170,7 @@ export function Hud() {
     <div className={`hud${touch ? " is-touch" : ""}`}>
       {showHud && (
         <>
-          {!dancePlaying && !drillShowing && <section className="hud-status" aria-label="Player status">
+          {!dancePlaying && <section className="hud-status" aria-label="Player status">
             {self && <PresetPortrait preset={self.preset} appearance={self.appearance} name={self.name} className="hud-avatar" />}
             <div className="hud-identity">
               <strong className="hud-player-name">{self?.name ?? "Your office"}</strong>
@@ -236,7 +235,7 @@ export function Hud() {
 
       <Toasts />
       <PaperPlaneHitFeedback />
-      <ServerDrillHud />
+      <BlackoutHud />
       <DanceOffHud blocked={modalOpen} />
       {showHud && !modalOpen && !dancePlaying && <PaperPlaneHud />}
       {showHud && !modalOpen && !paperPlaneMode && !dancePlaying && <CarriedFood />}

@@ -20,13 +20,8 @@ import { GROUP_SWAG_PANEL } from "@shared/swagSprint";
 import { GOLF_ID, GROUP_GOLF_PANEL } from "@shared/deskGolf";
 import { DESK_GOLF, SOLO_GAMES, isSoloGame, type StationGameId } from "@shared/soloGames";
 import { isKitchenStation } from "@shared/food";
-import { isMaintenanceGame, rackById } from "@shared/maintenance";
-import {
-  DRILL_BREAKER,
-  DRILL_CONSOLE,
-  DRILL_SPARES,
-  serverDrillObjective,
-} from "@shared/serverDrill";
+import { FRONT, MIDDLE, OPERATIONS, REAR } from "@shared/serverLayout";
+import { isMaintenanceGame } from "@shared/maintenance";
 import { unlockKitchenAudio } from "../kitchenAudio";
 import { PaperPlaneAudio } from "../paperPlaneAudio";
 import { DiscoAudio } from "../discoAudio";
@@ -51,7 +46,7 @@ import type {
 } from "@shared/protocol";
 import { useGame, type Prompt } from "../../store";
 import { bus } from "../bus";
-import { canAlignMonitor, CRT_WIDTH, monitorWidthInPixels } from "../computerView";
+import { canAlignMonitor, COMPACT_DOT9, DOT9_CRT, OFFICE_CRT, rackView, type MonitorFrame } from "../computerView";
 import { canAlignCopier, COPIER_SCREEN_WIDTH, copierWidthInPixels } from "../copierView";
 import { inputState } from "../input";
 import { net } from "../net";
@@ -274,9 +269,8 @@ export class OfficeScene {
   private fpPitch = 0;
   private fpLight: THREE.SpotLight | null = null;
   private fpLightTarget: THREE.Object3D | null = null;
-  private autoDrillRunId = "";
-  private holdTimer: number | undefined;
-  private holdTarget: string | null = null;
+  private dim = 0;
+  private emergency = new THREE.PointLight(0xff6034, 0, 13, 1.6);
   private previewTime = 0;
   private dragging = false;
   private dragTravel = 0;
@@ -467,11 +461,16 @@ export class OfficeScene {
     this.syncDiscoClocks(net.serverNow());
     this.discoAudio.update();
     const view = net.latest, state = useGame.getState();
-    const drill = view?.serverDrill;
-    if (drill?.phase === "active" && this.floor === BASEMENT_FLOOR && drill.runId !== this.autoDrillRunId) {
-      this.autoDrillRunId = drill.runId;
-      if (!state.firstPerson) useGame.setState({ firstPerson: true });
-    }
+    const emergency = view?.building.mode === "blackout";
+    this.dim = THREE.MathUtils.damp(this.dim, emergency ? 1 : 0, 2.6, dt);
+    // Only the cabin has independent power. Keep the outage fade running during the trip.
+    const fade = state.elevatorOpen ? 0 : this.dim;
+    const hall = this.currentOffice?.serverRoom;
+    this.renderer.toneMappingExposure = 1.16 - fade * (hall ? 0.82 : 0.89);
+    if (!this.emergency.parent) this.scene.add(this.emergency);
+    this.emergency.position.set(this.localX + 1.4, 2.2, this.localZ - 1.1);
+    this.emergency.intensity = fade * (13 + 1.2 * Math.sin(time * 0.002));
+    this.emergency.visible = !hall && fade > 0.002;
     const race = view?.rcRace;
     if (state.worldPanel === GROUP_RC_PANEL && this.floor === RC_FLOOR && race &&
       this.rcRaceSession !== race.id && race.racers.some((car) => car.id === net.selfId && !car.retired)) {
@@ -501,13 +500,9 @@ export class OfficeScene {
       this.closeFirstPersonGame();
       this.openGolf(golf.id);
     }
+    if (view) hall?.update(view, dt, fade);
     if (view?.maintenance) {
-      this.currentOffice?.maintenance.update(view, time, state.worldPanel === "find-bug");
-    }
-    const drillDoor = drill ? this.currentOffice?.serverDoors.get(drill.rackId) : undefined;
-    if (drillDoor) {
-      const target = drill?.phase === "active" && drill.doorOpen ? -1.82 : 0;
-      drillDoor.rotation.y += (target - drillDoor.rotation.y) * Math.min(1, dt * 7);
+      this.currentOffice?.maintenance.update(view, state.worldPanel === "find-bug");
     }
     const kitchen = net.latest?.kitchen;
     if (kitchen) this.currentOffice?.kitchen?.update(kitchen, dt, time, Math.hypot(this.localX - 8.3, this.localZ + 6.8) < 5, net.serverNow());
@@ -1239,56 +1234,7 @@ export class OfficeScene {
     }
   }
 
-  private drillInteraction(): { id: string; label: string } | null {
-    const drill = net.latest?.serverDrill;
-    if (!drill || drill.phase !== "active" || this.floor !== BASEMENT_FLOOR || !this.local) return null;
-    const now = net.serverNow();
-    const near = (point: { x: number; z: number; radius: number }) =>
-      distance(this.localX, this.localZ, point.x, point.z) <= point.radius;
-    const rack = rackById(drill.rackId);
-    const atRack = rack && this.localZ > rack.z &&
-      distance(this.localX, this.localZ, rack.x, rack.approachZ) <= 1.85;
-    if (atRack) {
-      if (!drill.doorOpen) return { id: "drill-open-rack", label: `Open rack ${drill.rackLabel}` };
-      if (!drill.drivePulled) {
-        return drill.breakerOff
-          ? { id: "drill-pull-drive", label: "Pull the failed drive" }
-          : { id: "drill-need-power", label: "Cut circuit 4 first" };
-      }
-      if (!drill.driveInserted) {
-        if (!drill.spareTaken) return { id: "drill-need-spare", label: "Find the 2TB cold spare" };
-        return drill.breakerOff
-          ? { id: "drill-insert-drive", label: "Insert the cold spare" }
-          : { id: "drill-need-power", label: "Cut circuit 4 first" };
-      }
-      return {
-        id: now >= drill.rebuildDoneAt ? "drill-rack-ready" : "drill-rack-rebuilding",
-        label: now >= drill.rebuildDoneAt ? `${drill.rackLabel} is green` : `${drill.rackLabel} rebuilding`,
-      };
-    }
-    if (this.localZ > DRILL_BREAKER.z + 0.1 && near(DRILL_BREAKER)) {
-      if (!drill.breakerOff) return { id: "drill-breaker", label: "Cut circuit 4" };
-      if (drill.resetKeyAt) return { id: "drill-main", label: "Flip the main breaker" };
-      return { id: "drill-breaker-isolated", label: "Circuit 4 isolated" };
-    }
-    if (this.localZ > DRILL_CONSOLE.z - 0.5 && near(DRILL_CONSOLE)) {
-      if (drill.driveInserted && now >= drill.rebuildDoneAt && !drill.resetKeyAt) {
-        return { id: "drill-reset", label: "Hold E · arm the restart" };
-      }
-      if (drill.resetKeyAt) return { id: "drill-reset-armed", label: "Restart armed" };
-      return { id: "drill-terminal", label: "Use the on-call terminal" };
-    }
-    if (near(DRILL_SPARES) && drill.drivePulled && !drill.spareTaken) {
-      return { id: "drill-spare", label: "Take the 2TB cold spare" };
-    }
-    return null;
-  }
-
   private interactionChoice(): InteractionChoice | null {
-    if (this.firstPersonActive()) {
-      const drill = this.drillInteraction();
-      if (drill) return { id: drill.id, kind: "station", label: drill.label, icon: "computer", network: false };
-    }
     if (this.localMountKind) {
       const station = nearestStation(this.localX, this.localZ, this.floor);
       if (station?.station.id === "elevator") {
@@ -1538,10 +1484,6 @@ export class OfficeScene {
 
   private localInteraction(stationId: string): void {
     if (!this.local) return;
-    if (stationId.startsWith("drill-")) {
-      this.drillInteractionAction(stationId);
-      return;
-    }
     if (stationId === "card-table") {
       this.keys.clear();
       this.dragging = false;
@@ -1549,7 +1491,16 @@ export class OfficeScene {
       else net.interact("card-table");
       return;
     }
-    if (stationId === "server-console") {
+    if (stationId.startsWith("inspect:")) {
+      this.keys.clear();
+      this.dragging = false;
+      useGame.setState({ inspectedRackId: stationId.slice("inspect:".length) });
+      useGame.getState().setWorldPanel("rack-inspection");
+      return;
+    }
+    const desk = OPERATIONS.find(d => d.id === stationId);
+    if (desk) {
+      useGame.setState({ operatorDesk: desk });
       this.keys.clear(); useGame.getState().setWorldPanel("server-console"); return;
     }
     if (isMaintenanceGame(stationId)) {
@@ -1630,62 +1581,6 @@ export class OfficeScene {
         5200,
       );
     }
-  }
-
-  private drillInteractionAction(id: string): void {
-    const state = useGame.getState();
-    switch (id) {
-      case "drill-open-rack": net.serverDrill({ action: "open-rack" }); return;
-      case "drill-pull-drive": net.serverDrill({ action: "pull-drive" }); return;
-      case "drill-spare": net.serverDrill({ action: "take-spare" }); return;
-      case "drill-insert-drive": net.serverDrill({ action: "insert-drive" }); return;
-      case "drill-breaker": net.serverDrill({ action: "breaker" }); return;
-      case "drill-main": net.serverDrill({ action: "main-breaker" }); return;
-      case "drill-reset":
-        if (state.touchMode) net.serverDrill({ action: "reset-arm" });
-        else this.startHold("drill-reset");
-        return;
-      case "drill-terminal":
-        this.keys.clear();
-        this.dragging = false;
-        state.setWorldPanel("server-console");
-        return;
-      case "drill-need-power":
-        state.addToast("Cut circuit 4 at the power panel first.", "warn");
-        return;
-      case "drill-need-spare":
-        state.addToast("The cold spares are on the west shelf.", "warn");
-        return;
-      case "drill-reset-armed":
-        state.addToast("Restart armed. Flip the main breaker within five seconds.", "warn");
-        return;
-      case "drill-rack-rebuilding":
-        state.addToast("The array is rebuilding. Watch the amber light.", "info");
-        return;
-      case "drill-rack-ready":
-        state.addToast("The rack is green. Arm the restart at the console.", "success");
-        return;
-      case "drill-breaker-isolated":
-        state.addToast("Circuit 4 is isolated. Pull the failed drive.", "info");
-        return;
-    }
-  }
-
-  private startHold(id: string): void {
-    this.cancelHold();
-    this.holdTarget = id;
-    this.holdTimer = window.setTimeout(() => {
-      if (this.holdTarget !== id) return;
-      this.holdTarget = null;
-      this.holdTimer = undefined;
-      net.serverDrill({ action: "reset-arm" });
-    }, 1_050);
-  }
-
-  private cancelHold(): void {
-    if (this.holdTimer !== undefined) window.clearTimeout(this.holdTimer);
-    this.holdTimer = undefined;
-    this.holdTarget = null;
   }
 
   private beginStationActivity(stationId: StationGameId, build: BuildActivity): void {
@@ -1799,7 +1694,9 @@ export class OfficeScene {
       if (!view?.enabled || view.offsetY !== dockHeight / 2 || view.fullWidth !== width || view.fullHeight !== height)
         this.camera.setViewOffset(width, height, 0, dockHeight / 2, width, height);
     } else if (this.camera.view?.enabled) this.camera.clearViewOffset();
-    const fov = fpActive ? 68 : isKitchenStation(state.worldPanel) && this.container.clientHeight > this.container.clientWidth ? 65 : 42;
+    // A longer lens keeps the three B1 rows at a similar scale.
+    const hall = state.screen === "game" && this.floor === BASEMENT_FLOOR && !state.elevatorOpen;
+    const fov = fpActive ? 68 : hall ? 31 : isKitchenStation(state.worldPanel) && this.container.clientHeight > this.container.clientWidth ? 65 : 42;
     const atCardEvent = state.worldPanel === CARD_EVENT_PANEL;
     const atCardTable = state.worldPanel === "card-table";
     if (!atCardTable && !atCardEvent && this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
@@ -1889,6 +1786,17 @@ export class OfficeScene {
       return;
     }
     if (!firstPerson && !state.elevatorOpen) this.labelRenderer.domElement.style.visibility = "";
+    // B1 uses a standing console. Leave its live display material intact when we pull back.
+    const cabinet = state.worldPanel === "rack-inspection" ? state.inspectedRackId : null;
+    const displayId = cabinet ?? (state.worldPanel === "server-console" ? state.operatorDesk?.id : null);
+    if (hall && displayId) {
+      const screen = this.currentOffice?.computerScreens.get(displayId);
+      if (screen) {
+        this.labelRenderer.domElement.style.visibility = "hidden";
+        this.updateComputerCamera(screen, true, dt, cabinet ? rackView(cabinet) : canAlignMonitor() ? DOT9_CRT : COMPACT_DOT9);
+        return;
+      }
+    }
     if (inGame && this.localComputerScreen) {
       const focusScreen = state.worldPanel === "computer";
       this.localComputerScreen.mesh.material = state.prompt?.id === "computer"
@@ -1916,6 +1824,25 @@ export class OfficeScene {
     let yaw = this.cameraYaw;
     let pitch = this.cameraPitch;
     let distance = this.cameraDistance;
+    if (inGame && this.floor === BASEMENT_FLOOR) {
+      // Keep the center aisle in view from the lift. Look over a row when
+      // passing behind it, then ease back down for close-up inspections.
+      const behind = (row: { z: number; depth: number }, gap: number) => {
+        const dz = row.z - this.localZ;
+        return THREE.MathUtils.smoothstep(dz, 0, row.depth / 2 + 0.35)
+          * (1 - THREE.MathUtils.smoothstep(dz, row.depth / 2 + 0.55, row.depth / 2 + 2.5))
+          * THREE.MathUtils.smoothstep(Math.abs(this.localX), gap / 2 - 0.7, gap / 2 + 0.25);
+      };
+      const lift = Math.max(behind(REAR, 0), behind(MIDDLE, MIDDLE.aisle), behind(FRONT, FRONT.aisle) * 0.62);
+      const entry = THREE.MathUtils.smoothstep(this.localZ, 0.7, 5.7);
+      pitch = THREE.MathUtils.lerp(pitch + entry * 0.1, 1.13, lift);
+      const wide = THREE.MathUtils.smoothstep(width / height, 0.86, 1.91);
+      distance += (1.25 + entry * 6.65) * Math.min(1, distance / GAME_DISTANCE);
+      const overview = THREE.MathUtils.smoothstep(distance, 9, 16);
+      target.x -= this.localX * entry * wide * overview * 0.65;
+      target.z -= entry * 4.88 * overview;
+      distance *= Math.tan(THREE.MathUtils.degToRad(21)) / Math.tan(THREE.MathUtils.degToRad(fov / 2));
+    }
     if (danceStage) {
       yaw = 0;
       pitch = 0.32;
@@ -1936,7 +1863,7 @@ export class OfficeScene {
       const edgeZ = THREE.MathUtils.clamp(this.localZ / 7, -1, 1);
       desiredTarget.x -= edgeX * 1.35;
       desiredTarget.z -= edgeZ * (edgeZ > 0 ? 0.95 : 0.45);
-      distance *= 1 - Math.min(0.16, Math.abs(edgeX) * 0.11);
+      if (this.floor !== BASEMENT_FLOOR) distance *= 1 - Math.min(0.16, Math.abs(edgeX) * 0.11);
     }
     const offset = new THREE.Vector3(
       Math.sin(yaw) * Math.cos(pitch) * distance,
@@ -2023,15 +1950,21 @@ export class OfficeScene {
     if (useGame.getState().copierViewReady !== ready) useGame.setState({ copierViewReady: ready });
   }
 
-  private updateComputerCamera(screen: ComputerScreen, focusScreen: boolean, dt: number): void {
+  private updateComputerCamera(screen: ComputerScreen, focusScreen: boolean, dt: number, crt: MonitorFrame = OFFICE_CRT): void {
     const target = screen.center.clone();
     const position = screen.center.clone();
     if (focusScreen) {
       const height = this.container.clientHeight;
-      const width = monitorWidthInPixels(this.container.clientWidth, height);
+      const width = crt.widthInPixels(this.container.clientWidth, height);
       const halfFov = THREE.MathUtils.degToRad(this.camera.fov * 0.5);
-      // Project the monitor at the desktop's size on wide screens. Portrait screens use a larger HTML surface.
-      const cameraDistance = canAlignMonitor() ? CRT_WIDTH * height / (2 * Math.tan(halfFov) * width) : 0.51;
+      const cameraDistance = crt === OFFICE_CRT && !canAlignMonitor()
+        ? 0.51
+        : crt.width * height / (2 * Math.tan(halfFov) * width);
+      if ("offset" in crt) {
+        // Keep the physical controls and the working drive bays in view below the display.
+        target.y -= crt.offset * height * crt.width / width;
+        position.y = target.y;
+      }
       position.addScaledVector(screen.normal, cameraDistance);
     } else {
       target.addScaledVector(screen.normal, 0.33);
@@ -2040,9 +1973,14 @@ export class OfficeScene {
       position.y += 0.84;
     }
 
-    this.easeCamera(target, position, dt, 13);
-    const ready = focusScreen && this.camera.position.distanceToSquared(position) < 0.000025 &&
-      this.cameraTargetState.target.distanceToSquared(target) < 0.000025;
+    // After zooming in, keep the glass and the console together through phone
+    // rotation and keyboard resizes. Opening another panel resets readiness.
+    const locked = crt !== OFFICE_CRT && useGame.getState().computerViewReady;
+    if (!locked) this.easeCamera(target, position, dt, 13);
+    const ready = focusScreen && (locked || (
+      this.camera.position.distanceToSquared(position) < 0.000025 &&
+      this.cameraTargetState.target.distanceToSquared(target) < 0.000025
+    ));
     if (ready) {
       this.cameraTargetState.position.copy(position);
       this.cameraTargetState.target.copy(target);
@@ -2052,7 +1990,7 @@ export class OfficeScene {
     if (this.local) {
       const nearAvatar = this.camera.position.y < 1.52 &&
         distance(this.camera.position.x, this.camera.position.z, this.localX, this.localZ) < 0.65;
-      this.local.root.visible = !nearAvatar;
+      this.local.root.visible = crt === OFFICE_CRT && !nearAvatar;
     }
     if (useGame.getState().computerViewReady !== ready) useGame.setState({ computerViewReady: ready });
   }
@@ -2397,13 +2335,11 @@ export class OfficeScene {
 
   private onKeyUp = (event: KeyboardEvent): void => {
     const key = event.key.toLowerCase();
-    if (key === "e") this.cancelHold();
     this.keys.delete(key);
     this.stationActivity?.key(key, false);
   };
 
   private onBlur = (): void => {
-    this.cancelHold();
     for (const key of this.keys) this.stationActivity?.key(key, false);
     if (this.dragging) this.stationActivity?.pointer("cancel", this.camera, 0, 0);
     this.keys.clear();

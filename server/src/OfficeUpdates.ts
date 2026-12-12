@@ -1,4 +1,4 @@
-import type { FloorId } from "../../shared/constants";
+import { type FloorId } from "../../shared/constants";
 import type { OfficeDelta, OfficeView, OfficeWorld, PlayerMotion } from "../../shared/protocol";
 
 /** Compare once per broadcast. The live game mutates nested world state in place. */
@@ -44,6 +44,7 @@ export class OfficeUpdates {
     this.players = next;
 
     for (const key of Object.keys(sections) as Array<keyof OfficeWorld>) {
+      if (key === "serverRoom" || key === "operator" || key === "mainframe" || key === "dotOS") continue;
       if (key === "eventStandings") {
         // The standings view stays immutable between finished games and profile changes.
         if (this.eventStandings !== sections.eventStandings) {

@@ -44,6 +44,8 @@ test("admin password protects live attendance and refresh preserves one particip
         })
       ).status(),
     ).toBe(403);
+    // The high-water mark survives earlier sessions on a reused local server.
+    const previousPeak = (await (await page.request.get("/api/admin/state")).json()).peak;
     await join(first, "EventAlice");
     await join(second, "EventBob");
     await expect(
@@ -63,7 +65,7 @@ test("admin password protects live attendance and refresh preserves one particip
       page.getByLabel("Actively playing", { exact: true }),
     ).toHaveText("2");
     await expect(page.getByLabel("Peak online", { exact: true })).toHaveText(
-      "2",
+      String(Math.max(2, previousPeak)),
     );
     await expect(page.locator(".scene-layer canvas")).toHaveCount(0);
     await first.reload();
