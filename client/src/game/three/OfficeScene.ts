@@ -510,6 +510,8 @@ export class OfficeScene {
     this.updateCreatures(dt, time);
     this.updateLocal(dt, time);
     this.updateRemotes(dt, time);
+    if (this.local) this.currentOffice?.receptionist?.update(dt, time,
+      this.localX, this.localZ, state.worldPanel === "reception", emergency);
     this.updatePersonalMounts(dt, time);
     this.positionCreatures();
     this.positionPersonalMounts();
@@ -1561,7 +1563,10 @@ export class OfficeScene {
       return;
     }
     if (stationId === "reception") {
-      this.local.showBubble("Welcome! Find your coworkers in People, or explore the office for walk-up activities.", 6200);
+      this.keys.clear();
+      this.dragging = false;
+      this.currentOffice?.receptionist?.greet();
+      useGame.getState().setWorldPanel("reception");
       return;
     }
     if (stationId === "michael-office") {
@@ -1759,6 +1764,17 @@ export class OfficeScene {
       if (this.local) this.local.root.visible = false;
       firstPerson.update(dt);
       firstPerson.frameCamera(this.camera);
+      return;
+    }
+    if (inGame && state.worldPanel === "reception" && this.currentOffice?.receptionist) {
+      // Reception doubles as the spawn and group photo area. Keep the visitor's
+      // view clear even when the host has gathered the whole office at the desk.
+      if (this.local) this.local.root.visible = false;
+      for (const { avatar } of this.remotes.values()) avatar.root.visible = false;
+      for (const { model } of this.creatures.values()) model.root.visible = false;
+      for (const { model } of this.personalMounts.values()) model.root.visible = false;
+      this.labelRenderer.domElement.style.visibility = "hidden";
+      this.currentOffice.receptionist.frameCamera(this.camera);
       return;
     }
     if (inGame && isKitchenStation(state.worldPanel) && this.currentOffice?.kitchen) {
@@ -2154,7 +2170,9 @@ export class OfficeScene {
     }));
     this.offs.push(
       bus.on("emote", (payload: EmoteEventPayload) => {
-        this.avatarForSession(payload.id)?.showEmote(payload.emote);
+        const avatar = this.avatarForSession(payload.id);
+        avatar?.showEmote(payload.emote);
+        if (avatar) this.currentOffice?.receptionist?.react(payload.emote, avatar.x, avatar.z, performance.now());
       }),
     );
     this.offs.push(
@@ -2450,12 +2468,14 @@ export class OfficeScene {
     return this.raycaster.intersectObject(this.elevatorDoor, false).length > 0;
   }
 
-  private hitsPhotoBooth(event: MouseEvent): boolean {
-    const booth = this.currentOffice?.photoBooth;
-    if (!booth || this.interactionChoice()?.id !== PHOTO_BOOTH.id) return false;
+  private hitsStation(event: MouseEvent): boolean {
+    const id = this.interactionChoice()?.id;
+    const target = id === PHOTO_BOOTH.id ? this.currentOffice?.photoBooth
+      : id === "reception" ? this.currentOffice?.receptionist?.root : null;
+    if (!target) return false;
     this.raycaster.setFromCamera(this.pointerNdc(event), this.camera);
     this.raycaster.far = Infinity;
-    return this.raycaster.intersectObject(booth, true).length > 0;
+    return this.raycaster.intersectObject(target, true).length > 0;
   }
 
   private onCanvasClick = (event: MouseEvent): void => {
@@ -2474,7 +2494,7 @@ export class OfficeScene {
       this.cardTable.pointer(this.camera, point.x, point.y, true);
       return;
     }
-    if (this.hitsComputerScreen(event) || this.hitsPhotoBooth(event)) {
+    if (this.hitsComputerScreen(event) || this.hitsStation(event)) {
       this.tryInteract();
       return;
     }

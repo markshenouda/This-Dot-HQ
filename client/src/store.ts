@@ -6,7 +6,7 @@ import type {
   PlayerView,
   ToastTone,
 } from "@shared/protocol";
-import type { FloorId } from "@shared/constants";
+import { GROUND_FLOOR, type FloorId } from "@shared/constants";
 import { isKitchenStation, type KitchenStation } from "@shared/food";
 import { BASKETBALL, SHOOTOUT_ID } from "@shared/basketball";
 import { isSoloGame, SOLO_GAMES, type SoloGameId } from "@shared/soloGames";
@@ -40,11 +40,12 @@ export interface CardTableControl { id: string; label: string; disabled?: boolea
 
 type Screen = "lobby" | "game";
 type WorldPanel =
+  | "reception"
   | "whiteboard"
   | "dots"
   | "computer"
   | "copier"
-  | "menu"
+  | "exit"
   | "basketball"
   | typeof SHOOTOUT_ID
   | KitchenStation
@@ -455,6 +456,7 @@ function applySnapshot() {
           ? SOLO_GAMES[panel].floor
           : null;
   const closePanel =
+    (panel === "reception" && (!self?.connected || self.floor !== GROUND_FLOOR)) ||
     (panel === "computer" && (!self?.connected || !self.seatId)) ||
     (gameFloor !== null && (!self?.connected || self.floor !== gameFloor));
   const wasHosted = panel === GROUP_RC_PANEL || panel === SHOOTOUT_ID || panel === GROUP_SWAG_PANEL ||

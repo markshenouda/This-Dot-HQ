@@ -69,20 +69,18 @@ test("Q opens a circular emote menu with keyboard, pointer and small-screen cont
   expect(errors).toEqual([]);
 });
 
-test("the radial menu supports touch selection with reduced motion", async ({ browser }) => {
+test("the Q wheel supports touch selection with reduced motion", async ({ browser }) => {
   const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: { width: 320, height: 740 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" });
   const page = await context.newPage();
   try {
     await join(page, "TouchEmotes");
-    await page.getByRole("button", { name: "Game menu" }).tap();
-    await page.getByRole("button", { name: "Emotes", exact: true }).tap();
+    await page.keyboard.press("q");
     const wheel = page.getByRole("dialog", { name: "Office emotes", exact: true });
     await expect(wheel.locator(".emote-orbit")).toHaveCSS("animation-name", "none");
     const bounds = await wheel.locator(".emote-orbit").boundingBox();
     await page.touchscreen.tap(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height / 2);
     await expect(wheel).toHaveCount(0);
-    await page.getByRole("button", { name: "Game menu" }).tap();
-    await page.getByRole("button", { name: "Emotes", exact: true }).tap();
+    await page.keyboard.press("q");
     await wheel.getByRole("button", { name: "Heart", exact: true }).tap();
     await expect(wheel).toHaveCount(0);
     await expect(page.locator(".scene-layer .scene-emote")).toHaveText("❤️");

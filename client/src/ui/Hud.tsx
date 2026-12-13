@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useSyncExternalStore } from "react";
 import { BASEMENT_FLOOR, GROUND_FLOOR, floorCode, floorLabel } from "@shared/constants";
 import { OFFICE_LEVELS } from "@shared/world";
 import { isSoloGame } from "@shared/soloGames";
@@ -19,7 +19,7 @@ import { RosterPanel } from "./RosterPanel";
 import { Toasts } from "./Toasts";
 import { WorldPanel } from "./WorldPanel";
 import { CarriedFood } from "./KitchenPanel";
-import { DoorIcon, MenuIcon, MutedIcon, SoundIcon } from "./icons";
+import { LogoutIcon, MutedIcon, SoundIcon } from "./icons";
 import { PresetPortrait } from "./Portrait";
 import { net } from "../game/net";
 import { ridingCreature } from "@shared/creatures";
@@ -58,8 +58,6 @@ export function Hud() {
   const toggleRoster = useGame((state) => state.toggleRoster);
   const interact = useGame((state) => state.interact);
   const standUp = useGame((state) => state.standUp);
-  const leave = useGame((state) => state.leave);
-  const [leaveOpen, setLeaveOpen] = useState(false);
   const muted = useSyncExternalStore(subscribeAudioMuted, audioMuted, audioMuted);
 
   const self = view?.players.find((player) => player.id === selfId);
@@ -70,10 +68,10 @@ export function Hud() {
   const location = `${floorLabel(floor)} · ${OFFICE_LEVELS[floor].name}`;
   const locationName = floor === GROUND_FLOOR ? "Reception" : OFFICE_LEVELS[floor].name;
   const modalOpen = Boolean(
-    emoteWheel || rosterOpen || elevatorOpen || worldPanel || leaveOpen || scoreboard,
+    emoteWheel || rosterOpen || elevatorOpen || worldPanel || scoreboard,
   );
   const promptVisible = prompt && !modalOpen && !touch && !paperPlaneMode && !dancePlaying;
-  const showHud = worldPanel !== "computer" && worldPanel !== "server-console" && worldPanel !== "rack-inspection" && !elevatorOpen;
+  const showHud = worldPanel !== "reception" && worldPanel !== "computer" && worldPanel !== "server-console" && worldPanel !== "rack-inspection" && !elevatorOpen;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -95,8 +93,6 @@ export function Hud() {
         } else if (elevatorOpen) {
           event.preventDefault();
           setElevatorOpen(false);
-        } else if (leaveOpen) {
-          setLeaveOpen(false);
         } else if (emoteWheel) {
           toggleEmoteWheel(false);
         } else if (rosterOpen) {
@@ -119,7 +115,6 @@ export function Hud() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [
-    leaveOpen,
     emoteWheel,
     rosterOpen,
     elevatorOpen,
@@ -197,12 +192,12 @@ export function Hud() {
               <EventCoinBadge />
               <button
                 type="button"
-                className="icon-button hud-menu"
-                aria-label="Game menu"
-                onClick={() => setWorldPanel("menu")}
+                className="icon-button hud-exit"
+                aria-haspopup="dialog"
+                onClick={() => setWorldPanel("exit")}
               >
-                <MenuIcon size={18} />
-                <span>Menu</span>
+                <LogoutIcon size={18} />
+                <span>Exit</span>
               </button>
             </div>
           </div>
@@ -239,53 +234,13 @@ export function Hud() {
       <DanceOffHud blocked={modalOpen} />
       {showHud && !modalOpen && !dancePlaying && <PaperPlaneHud />}
       {showHud && !modalOpen && !paperPlaneMode && !dancePlaying && <CarriedFood />}
-      {!dancePlaying && <Joystick />}
+      {!dancePlaying && worldPanel !== "reception" && <Joystick />}
       {!dancePlaying && <TouchControls />}
       <RosterPanel />
       <Elevator currentFloor={floor} />
-      <WorldPanel onLeave={() => setLeaveOpen(true)} />
+      <WorldPanel />
       {worldPanel === PHOTO_BOOTH.id && <Suspense fallback={null}><PhotoBoothPanel /></Suspense>}
       <EmoteWheel />
-
-      {leaveOpen && (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onClick={() => setLeaveOpen(false)}
-        >
-          <section
-            className="confirm-card"
-            role="dialog"
-            aria-modal="true"
-            aria-label={"Leave the office"}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <header className="confirm-header"><h2>Leave the office?</h2></header>
-            <span className="confirm-icon">
-              <DoorIcon size={26} />
-            </span>
-            <div className="confirm-actions">
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={() => setLeaveOpen(false)}
-              >
-                Stay
-              </button>
-              <button
-                type="button"
-                className="primary-button"
-                onClick={() => {
-                  setLeaveOpen(false);
-                  void leave();
-                }}
-              >
-                {"Leave office"}
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
 
       <LoadingOverlay />
     </div>

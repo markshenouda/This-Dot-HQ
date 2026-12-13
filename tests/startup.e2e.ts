@@ -50,7 +50,7 @@ test("Employee ID entry loads game assets before avatar creation", async ({ page
   await page.getByRole("button", { name: "Enter the office" }).click();
   await expect(page.locator(".scene-name.is-local")).toHaveText("BootVisitor");
   await expect(page.locator(".loading-screen")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Game menu" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Exit", exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

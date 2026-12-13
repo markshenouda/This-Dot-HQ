@@ -34,7 +34,18 @@ async function walkToCoordinate(page: Page, floor: number, key: string, axis: "x
   await holdUntil(page, key, () => expect.poll(reachedCoordinate, { timeout: 8_000, intervals: [30] }).toBe(true));
 }
 
-test("a visitor can join and emote without chat", async ({ page }) => {
+async function openDirectoryAtReception(page: Page) {
+  await page.bringToFront();
+  const x = await page.evaluate(async () => {
+    const { net } = await import("/src/game/net.ts");
+    return net.latest.players.find((player: { id: string }) => player.id === net.selfId).x;
+  });
+  if (x < 0.3 || x > 2) await walkToCoordinate(page, 1, x < 0.3 ? "d" : "a", "x", 1, x < 0.3);
+  await page.getByRole("button", { name: /Meet DOT-01/ }).click();
+  await page.getByRole("button", { name: "Find coworkers" }).click();
+}
+
+test("a visitor can join, emote without chat and exit through the confirmation", async ({ page }) => {
   const name = `E2E${Date.now().toString(36).slice(-4)}`;
 
   await page.goto("/");
@@ -65,7 +76,23 @@ test("a visitor can join and emote without chat", async ({ page }) => {
   await page.getByRole("button", { name: /Wave/ }).click();
   await expect(page.locator(".emote-panel")).toHaveCount(0);
 
-  await expect(page.getByRole("button", { name: "Game menu" })).toBeVisible();
+  const controls = page.getByRole("toolbar", { name: "Office controls" });
+  await expect(controls.getByRole("button", { name: "Game menu" })).toHaveCount(0);
+  const exit = controls.getByRole("button", { name: "Exit", exact: true });
+  const confirm = page.getByRole("dialog", { name: "Leave the office", exact: true });
+  await exit.click();
+  await expect(confirm.getByRole("button", { name: "Stay" })).toBeFocused();
+  await expect(confirm.getByRole("button")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await expect(confirm).toHaveCount(0);
+  await expect(exit).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(confirm).toBeVisible();
+  await page.mouse.click(5, 5);
+  await expect(confirm).toHaveCount(0);
+  await exit.click();
+  await confirm.getByRole("button", { name: "Leave office", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "This Dot HQ" })).toBeVisible();
 });
 
 test("the shared event has no workday, paid jobs, or payday", async ({ page }) => {
@@ -78,20 +105,51 @@ test("the shared event has no workday, paid jobs, or payday", async ({ page }) =
   await expect(page.locator(".clock-display, .scene-task-icon, .payday-card")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Projects", exact: true })).toHaveCount(0);
 
-  await walkToCoordinate(page, 1, "d", "x", 8.8, true);
-  await expect(page.getByRole("button", { name: /Recover the failing build/ })).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Build recovery minigame" })).toHaveCount(0);
-
-  await page.getByRole("button", { name: "Game menu" }).click();
-  await page.getByRole("button", { name: "People", exact: true }).click();
+  await openDirectoryAtReception(page);
   await expect(page.locator(".roster-row").filter({ hasText: "OfficeVisitor" })).toContainText("Floor 1");
   await expect(page.locator(".roster-earned, .roster-jobs, .mini-energy")).toHaveCount(0);
   await page.getByRole("button", { name: "Close directory" }).click();
-  await page.getByRole("button", { name: "Game menu" }).click();
-  await page.getByRole("button", { name: "Leave office", exact: true }).click();
-  await page.getByRole("dialog", { name: "Leave the office", exact: true })
-    .getByRole("button", { name: "Leave office", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "This Dot HQ" })).toBeVisible();
+
+  await walkToCoordinate(page, 1, "d", "x", 8.8, true);
+  await expect(page.getByRole("button", { name: /Recover the failing build/ })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Build recovery minigame" })).toHaveCount(0);
+});
+
+test("the card table requires walking up to it on Floor 3", async ({ page }) => {
+  await page.goto("/");
+  await openAvatarEditor(page, "CardVisitor");
+  await page.getByRole("button", { name: "Enter the office" }).click();
+  await expect(page.locator(".scene-name.is-local")).toHaveText("CardVisitor");
+
+  const tryRemoteSeat = () => page.evaluate(async () => {
+    const { net } = await import("/src/game/net.ts");
+    const { bus } = await import("/src/game/bus.ts");
+    return new Promise((resolve) => {
+      const off = bus.on("interact:rejected", (reply: { stationId: string }) => {
+        if (reply.stationId !== "card-table") return;
+        off();
+        resolve(reply);
+      });
+      net.interact("card-table");
+    });
+  });
+  expect(await tryRemoteSeat()).toMatchObject({ floor: 1, seatId: "", reason: "too-far" });
+  const elevator = page.getByRole("button", { name: /Use the elevator/ });
+  await holdUntil(page, "d", () => expect(elevator).toBeVisible());
+  await elevator.click();
+  await page.getByRole("button", { name: /Floor 3/ }).click();
+  await expect(page.locator(".floor-status")).toContainText("3F");
+  expect(await tryRemoteSeat()).toMatchObject({ floor: 3, seatId: "", reason: "too-far" });
+
+  await walkToCoordinate(page, 3, "a", "x", 5, false);
+  await walkToCoordinate(page, 3, "w", "y", 0, false);
+  await walkToCoordinate(page, 3, "a", "x", 0.3, false);
+  const sit = page.getByRole("button", { name: /Sit at the card table/ });
+  await holdUntil(page, "w", () => expect(sit).toBeVisible());
+  await sit.click();
+  await expect(page.getByText("Shared office table")).toBeVisible();
+  await page.getByRole("button", { name: /Stand up/ }).click();
+  await expect(page.getByRole("button", { name: "Exit", exact: true })).toBeVisible();
 });
 
 test("Swag Store fulfills ten first-person orders and scores accuracy and time", async ({ page }) => {
@@ -261,7 +319,7 @@ test("an event player can aim, finish a basketball round, and return to the offi
   await expect(shoot).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(court).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Game menu" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Exit", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Event games" })).toHaveCount(0);
   await expect(page.locator(".scene-name.is-local")).toBeVisible();
   await expect(play).toBeVisible();
@@ -471,9 +529,7 @@ test("a custom avatar is visible to coworkers in the shared event", async ({ pag
     await page.getByRole("button", { name: "Wave", exact: true }).click();
     await expect(page.locator(".scene-layer .scene-emote")).toHaveText("👋");
     await expect(coworker.locator(".scene-layer .scene-emote")).toHaveText("👋");
-    await coworker.bringToFront();
-    await coworker.getByRole("button", { name: "Game menu" }).click();
-    await coworker.getByRole("button", { name: "People", exact: true }).click();
+    await openDirectoryAtReception(coworker);
     const row = coworker.locator(".roster-row").filter({ hasText: name });
     await expect(row.locator(".roster-avatar")).toHaveCSS("--avatar-color", "#d96761");
   } finally {
@@ -522,10 +578,10 @@ test("the elevator moves one coworker between the office floors and server room"
     await expect(page.locator(".floor-status")).toHaveText("2F Team Rooms");
     await expect(traveler).toHaveCount(0);
     await expect(guest.locator(".floor-status")).toHaveText("1F Reception");
-    await guest.getByRole("button", { name: "Game menu" }).click();
-    await guest.getByRole("button", { name: "People", exact: true }).click();
+    await openDirectoryAtReception(guest);
     await expect(guest.locator(".roster-row").filter({ hasText: "FloorTraveler" })).toContainText("Floor 2");
 
+    await page.bringToFront();
     await elevator.click();
     await dialog.getByRole("button", { name: /Floor 3/ }).click();
     await expect(page.locator(".floor-status")).toHaveText("3F Conference & Lounge");

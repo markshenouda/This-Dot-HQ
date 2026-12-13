@@ -78,6 +78,7 @@ export interface WallRun {
 export type PropKind =
   | "desk"
   | "reception"
+  | "reception-robot"
   | "chair"
   | "partition"
   | "build-console"
@@ -270,7 +271,8 @@ const SALES_PROPS: PropDef[] = [
   { id: "reception-rug", kind: "rug", x: 1.5, z: 6.95, y: 0.012, w: 5.8, d: 2.3, variant: "reception", solid: false },
   { id: "entry-mat", kind: "rug", x: 1.4, z: 7.65, y: 0.02, w: 3.2, d: 0.55, variant: "mat", solid: false },
   { id: "reception-desk", kind: "reception", x: 1.5, z: 6.2, w: 4.4, d: 1.0, solid: { w: 4.4, d: 1.0 } },
-  { id: "reception-emblem", kind: "brand-emblem", x: 1.5, z: 5.015, y: 2.03, w: 1.65, solid: false },
+  { id: "dot-01", kind: "reception-robot", x: 1.32, z: 5.45, h: 1.97, solid: { w: 0.54, d: 0.37 } },
+  { id: "reception-emblem", kind: "brand-emblem", x: 2.14, z: 5.015, y: 2.03, w: 1.12, solid: false },
   { id: "reception-clock", kind: "clock", x: -0.72, z: 5.015, y: 2.28, w: 0.4, h: 0.4, solid: false },
   { id: "waiting-chair-1", kind: "chair", x: -4.2, z: 6.4, rotation: Math.PI / 2, variant: "teal", solid: { w: 0.58, d: 0.58 } },
   { id: "waiting-chair-2", kind: "chair", x: -4.2, z: 7.3, rotation: Math.PI / 2, variant: "teal", solid: { w: 0.58, d: 0.58 } },
@@ -343,8 +345,8 @@ const BASE_STATIONS: StationDef[] = [
   },
   {
     id: "reception",
-    label: "View event welcome",
-    shortLabel: "Reception",
+    label: "Meet DOT-01",
+    shortLabel: "DOT-01",
     x: 1.5,
     z: 7.2,
     radius: 1.8,

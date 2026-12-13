@@ -15,7 +15,7 @@ async function playerPosition(page: Page) {
   });
 }
 
-test("portrait touch play supports movement, menus, rotation, and the elevator", async ({ page, context }) => {
+test("portrait touch play supports movement, exit confirmation, rotation, and the elevator", async ({ page, context }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
@@ -55,15 +55,18 @@ test("portrait touch play supports movement, menus, rotation, and the elevator",
     await expect(page.locator(".scene-layer canvas")).toHaveCSS("width", `${viewport.width}px`);
     await expect(page.locator(".scene-layer canvas")).toHaveCSS("height", `${viewport.height}px`);
     await expect(joystick).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole("button", { name: "Game menu" })).toBeInViewport({ ratio: 1 });
-    await page.getByRole("button", { name: "Game menu" }).tap();
-    await page.getByRole("button", { name: "People", exact: true }).tap();
-    await expect(page.locator(".roster-row").filter({ hasText: "PortraitVisitor" })).toBeVisible();
-    await page.getByRole("button", { name: "Close directory" }).tap();
-    await page.getByRole("button", { name: "Game menu" }).tap();
-    await page.getByRole("button", { name: "Emotes", exact: true }).tap();
-    await page.getByRole("button", { name: "Wave", exact: true }).tap();
-    await expect(page.getByRole("dialog", { name: "Office emotes" })).toHaveCount(0);
+    const exit = page.getByRole("button", { name: "Exit", exact: true });
+    await expect(exit).toBeInViewport({ ratio: 1 });
+    const toolbar = await page.getByRole("toolbar", { name: "Office controls" }).boundingBox();
+    const badge = await page.getByRole("region", { name: "Player status" }).boundingBox();
+    expect(badge!.x + badge!.width <= toolbar!.x || badge!.y >= toolbar!.y + toolbar!.height).toBe(true);
+    await exit.tap();
+    const confirm = page.getByRole("dialog", { name: "Leave the office" });
+    await expect(confirm.getByRole("button", { name: "Leave office" })).toBeInViewport({ ratio: 1 });
+    await expect(joystick).toHaveClass(/is-blocked/);
+    await confirm.getByRole("button", { name: "Stay" }).tap();
+    await expect(confirm).toHaveCount(0);
+    await expect(joystick).not.toHaveClass(/is-blocked/);
 
     const before = await playerPosition(page);
     await dragRightUntil(() => expect.poll(async () => (await playerPosition(page))?.x, { intervals: [50] })

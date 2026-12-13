@@ -2,8 +2,8 @@
 
 A multiplayer 3D office for **one closed employee event**. Everyone opens the same
 website, enters their access code, customizes their avatar,
-and enters the same shared office. There are no NPCs, room selectors, or separate
-player-created offices.
+and enters the same shared office. DOT-01, the robot at reception, greets visitors
+on Floor 1. Everyone shares one office and one player directory.
 
 The project has three parts in one repository:
 
@@ -127,7 +127,8 @@ audio and its socket while hidden, then reconnects to the same place when the
 tab is visible again. A quick refresh resumes the participant too. Closing the
 tab or navigating away schedules a short exit grace; if the page does not
 reconnect, the place is removed and the next access-code login starts at
-reception. **Leave office** removes the player immediately. Opening the same
+reception. Select **Exit** in the top right, then **Leave office** to leave
+immediately. **Stay** or **Esc** returns you to the office. Opening the same
 employee in a second game tab or browser replaces
 their first connection instead of counting them twice. Editors and reconnects check their
 expected employee/player identity, so switching codes in another tab cannot apply
@@ -138,12 +139,17 @@ choice in this browser. It never affects the video call or other tabs.
 
 ## Office activities
 
+At the center of reception, press **E** or choose **Meet DOT-01** for a greeting,
+game tips or the coworker directory. Try a wave, heart or dance emote in front of
+the desk. DOT-01 reacts to nearby players and stays out of the player count.
+The phone at the right end of the counter still gives a separate hint.
+
 Walk up to activity stations for individual rounds: shuffleboard, Cup
 Catch, Coffee Corner Pour-Off, Swag Box Sprint, Sticker Flick, Find the Bug,
 Office RC Grand Prix, basketball and Desk Golf. The Floor 3 card
-table offers **Dot Clash** and **Dot Bluff**. Sit in any of its eight chairs,
-or use **Game menu → Card table** to travel to a free seat. Sitting switches
-to a first-person view of the actual table. Choose the game and mode by
+table offers **Dot Clash** and **Dot Bluff**. Walk up to the table or one of
+its eight chairs and select **Sit at the card table** to switch to a
+first-person view. Choose the game and mode by
 clicking its tabletop pieces; cards, targets, moves, votes and reveals all
 live in the 3D scene. Multiplayer uses the office's shared game lobbies.
 Most other activities are individual simulations; their balls, cars and scores
@@ -497,8 +503,9 @@ it was left and does not follow you between floors.
 
 Four floors offer project desks, reception, QA, the Swag Store, conference
 space, a lounge and a basement server room. Use the elevator to travel.
-**Game menu → People** shows which floor everyone is on. **Q** opens the radial
-emote wheel: click or tap a wedge to send, use arrow keys to browse and Enter
+At reception, choose **Meet DOT-01** and **Find coworkers** to see which floor
+everyone is on. Press **Q** to open the radial emote wheel. Click or tap a
+wedge to send, use arrow keys to browse and Enter
 to select, or press **1–8** to send directly. **Q**, **Esc**, or clicking outside
 the wedges closes the wheel. Only the eight emoji wedges are visible; the
 backdrop and open center stay clear, so the office remains visible.
@@ -509,7 +516,7 @@ backdrop and open center stay clear, so the office remains visible.
 | Orbit camera | Drag | Drag |
 | Zoom | Mouse wheel | Pinch |
 | Interact | E / click prompt | Action button |
-| Emotes | Q | Game menu → Emotes |
+| Open emotes | Q | Requires a keyboard |
 | Mute game audio | M / speaker button | Speaker button |
 | Close a panel | Esc | Close button |
 

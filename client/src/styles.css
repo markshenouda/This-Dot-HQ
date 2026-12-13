@@ -41,6 +41,15 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/* The dashboard stylesheet is still loading while this fallback is visible. */
+.admin-loading {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: #0e171a;
+  color: #f3f4ed;
+}
+
 button,
 input {
   font: inherit;
@@ -1460,6 +1469,7 @@ kbd {
 }
 
 .confirm-card {
+  pointer-events: auto;
   width: min(386px, calc(100vw - 32px));
   padding: 26px;
   border: 1px solid rgba(216, 180, 106, 0.26);
@@ -2038,40 +2048,6 @@ kbd {
   color: var(--gold);
   font-size: 11px;
 }
-
-.game-menu-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.game-menu-actions .secondary-button {
-  justify-content: flex-start;
-  min-height: 42px;
-  padding-inline: 10px;
-}
-
-.game-menu-actions svg { flex: none; color: #9ee1c0; }
-
-.game-menu-controls {
-  margin-top: 12px;
-  padding: 9px 2px 0;
-  border-top: 1px solid rgba(153, 209, 181, 0.19);
-  color: #c5d9cd;
-  font-size: 12px;
-}
-
-.game-menu-controls summary { cursor: pointer; }
-
-.game-menu-controls dl {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  gap: 6px 10px;
-  margin: 10px 0 0;
-}
-
-.game-menu-controls dd { margin: 0; }
 
 .swag-list li {
   grid-template-columns: 42px minmax(0, 1fr);

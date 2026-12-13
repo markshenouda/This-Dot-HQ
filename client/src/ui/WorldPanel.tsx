@@ -19,73 +19,43 @@ import { CopierPanel } from "./CopierPanel";
 import { KitchenPanel } from "./KitchenPanel";
 import { CabinetDisplay } from "./EquipmentPanel";
 import { ServerPanel } from "./ServerPanel";
-import { CloseIcon, CoinIcon, LogoutIcon, SparklesIcon, UsersIcon } from "./icons";
+import { CloseIcon, DoorIcon, SparklesIcon, UsersIcon } from "./icons";
+import "./reception.css";
 
-function GameMenu({ onLeave }: { onLeave: () => void }) {
+const RECEPTION_TIPS = [
+  "Try Coffee Corner on this floor. Turn right at reception and look for the coffee cart.",
+  "Take the elevator to Floor 2. The Swag Store has Sticker Flick and Swag Box Sprint.",
+  "Head to Floor 3 for Desk Golf. Look for the putting green by the lounge.",
+  "Try a dance emote here at reception. I’ve been practicing.",
+];
+
+function ReceptionGreeting({ name }: { name?: string }) {
+  const [tip, setTip] = useState(-1);
   const close = useGame((state) => state.setWorldPanel);
-  const touch = useGame((state) => state.touchMode);
   const toggleRoster = useGame((state) => state.toggleRoster);
-  const toggleEmoteWheel = useGame((state) => state.toggleEmoteWheel);
-  const setScoreboard = useGame((state) => state.setScoreboard);
-  const shootoutResults = useGame((state) => state.view?.shootoutResults);
-  const swagResults = useGame((state) => state.view?.swagResults);
-  const cardEventResults = useGame((state) => state.view?.cardEventResults);
-  const golfResults = useGame((state) => state.view?.golfResults);
-  const actions = [
-    { name: "People", detail: "Find your coworkers.", Icon: UsersIcon, action: () => toggleRoster(true) },
-    { name: "Emotes", detail: "Send a little hello.", Icon: SparklesIcon, action: () => toggleEmoteWheel(true) },
-    { name: "Card table", detail: "Take a seat on Floor 3. Play with coworkers or the computer.", Icon: SparklesIcon, action: () => net.interact("card-table") },
-    { name: "RC leaderboard", detail: "See the latest race results.", Icon: CoinIcon, action: () => setScoreboard("race") },
-    ...(shootoutResults ? [{
-      name: "Shootout results", detail: "See the latest basketball standings.", Icon: CoinIcon,
-      action: () => setScoreboard("shootout"),
-    }] : []),
-    ...(swagResults ? [{
-      name: "Swag Sprint results", detail: "See the latest packing standings.", Icon: CoinIcon,
-      action: () => setScoreboard("swag"),
-    }] : []),
-    ...(cardEventResults ? [{
-      name: "This.Cards results", detail: "See the latest card event standings.", Icon: CoinIcon,
-      action: () => setScoreboard("card-event"),
-    }] : []),
-    ...(golfResults ? [{
-      name: "Desk Golf results", detail: "See the latest tournament scorecards.", Icon: CoinIcon,
-      action: () => setScoreboard("golf"),
-    }] : []),
-  ];
-
   return (
     <>
-      <div className="game-menu-actions">
-        {actions.map(({ name, detail, Icon, action }) => (
-          <button type="button" className="secondary-button" aria-label={name} key={name} onClick={() => { close(null); action(); }}>
-            <span className="game-menu-icon"><Icon size={20} /></span>
-            <span><strong>{name}</strong><small>{detail}</small></span>
-          </button>
-        ))}
+      <div className="reception-message">
+        <strong>DOT-01</strong>
+        <p aria-live="polite">{RECEPTION_TIPS[tip] ?? `Welcome${name ? ", " + name : ""}! Looking for someone or something to play?`}</p>
       </div>
-      {!touch && (
-        <details className="game-menu-controls">
-          <summary>Controls</summary>
-          <dl>
-            <dt>Move</dt><dd><kbd>WASD</kbd></dd>
-            <dt>Interact</dt><dd><kbd>E</kbd></dd>
-            <dt>Emotes</dt><dd><kbd>Q</kbd></dd>
-            <dt>Mute audio</dt><dd><kbd>M</kbd></dd>
-          </dl>
-        </details>
-      )}
-      <footer className="game-menu-footer">
-        <span>Make yourself at home.</span>
-        <button type="button" className="text-button" onClick={() => { close(null); onLeave(); }}>
-          Leave office <LogoutIcon size={16} />
+      <div className="reception-actions">
+        <button type="button" className="secondary-button" onClick={() => { close(null); toggleRoster(true); }}>
+          <UsersIcon size={16} /> Find coworkers
         </button>
-      </footer>
+        <button type="button" className="secondary-button" onClick={() => setTip((tip + 1) % RECEPTION_TIPS.length)}>
+          <SparklesIcon size={16} /> {tip < 0 ? "Game tip" : "Next tip"}
+        </button>
+      </div>
+      <button type="button" className="icon-button" aria-label="Close greeting" onClick={() => close(null)}>
+        <CloseIcon size={17} />
+      </button>
     </>
   );
 }
 
-export function WorldPanel({ onLeave }: { onLeave: () => void }) {
+export function WorldPanel() {
+  const leave = useGame((state) => state.leave);
   const panel = useGame((state) => state.worldPanel);
   const close = useGame((state) => state.setWorldPanel);
   const view = useGame((state) => state.view);
@@ -119,11 +89,32 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
   if (!panel || panel === "basketball" || panel === SHOOTOUT_ID || panel === GROUP_RC_PANEL || panel === GROUP_SWAG_PANEL || panel === "card-table" ||
     panel === CARD_EVENT_PANEL || panel === CARD_LONG_TABLE_PANEL || panel === DUEL_PANEL ||
     panel === GROUP_GOLF_PANEL || panel === PHOTO_BOOTH.id || isSoloGame(panel)) return null;
+  if (panel === "exit") {
+    return (
+      <dialog ref={dialog} className="confirm-card" aria-label="Leave the office" closedby="any"
+        onKeyDown={(event) => event.stopPropagation()} onClose={() => close(null)}>
+        <header className="confirm-header"><h2>Leave the office?</h2></header>
+        <span className="confirm-icon"><DoorIcon size={26} /></span>
+        <form method="dialog" className="confirm-actions">
+          <button type="submit" className="secondary-button">Stay</button>
+          <button type="button" className="primary-button" onClick={() => void leave()}>Leave office</button>
+        </form>
+      </dialog>
+    );
+  }
+  if (panel === "reception") {
+    return (
+      <dialog ref={dialog} className="world-panel reception-greeting" aria-label="DOT-01 at reception"
+        onCancel={(event) => { event.preventDefault(); close(null); }}>
+        <ReceptionGreeting name={view?.players.find((player) => player.id === selfId)?.name} />
+      </dialog>
+    );
+  }
   const whiteboard = panel === "whiteboard";
   const computer = panel === "computer";
   const copier = panel === "copier";
   const kitchen = isKitchenStation(panel);
-  const titles = { whiteboard: "Office whiteboard", dots: "The Dots", computer: "Office computer", copier: "Copier · Paper Jam", menu: "Take a breather.", vending: "Vending machine", fridge: "Break-room fridge", microwave: "Microwave", "server-console": "DOT-9 console", "rack-inspection": "Cabinet display" };
+  const titles = { whiteboard: "Office whiteboard", dots: "The Dots", computer: "Office computer", copier: "Copier · Paper Jam", vending: "Vending machine", fridge: "Break-room fridge", microwave: "Microwave", "server-console": "DOT-9 console", "rack-inspection": "Cabinet display" };
   const server = panel === "server-console";
   const rack = panel === "rack-inspection" && inspected;
   const monitor = computer || server || !!rack;
@@ -150,8 +141,8 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
           ? { width: copierLayoutWidth, aspectRatio: COPIER_SCREEN_WIDTH / COPIER_SCREEN_HEIGHT }
           : undefined}
       aria-busy={!ready || undefined}
-      aria-label={computer ? "Office computer" : panel === "menu" ? "Game menu" : copierAligned ? "Copier · Paper Jam" : undefined}
-      aria-labelledby={computer || panel === "menu" || copierAligned ? undefined : "world-panel-title"}
+      aria-label={computer ? "Office computer" : copierAligned ? "Copier · Paper Jam" : undefined}
+      aria-labelledby={computer || copierAligned ? undefined : "world-panel-title"}
       onCancel={(event) => {
         event.preventDefault();
         close(null);
@@ -200,8 +191,6 @@ export function WorldPanel({ onLeave }: { onLeave: () => void }) {
             </button>
           </form>
         </>
-      ) : panel === "menu" ? (
-        <GameMenu onLeave={onLeave} />
       ) : (
         <ul className="world-panel-list" aria-label="Award winners">
           {!view?.dots.length && <li>No awards have been announced.</li>}

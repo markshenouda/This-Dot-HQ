@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { createAvatarParts, type Arm } from "./avatarBody";
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { isHolidaySweater, isHolidayTop, type HolidayTop } from "@shared/avatar";
 import type { Direction, EmoteId } from "@shared/constants";
@@ -81,8 +81,8 @@ interface Limb {
 interface AvatarLimbs {
   legL: Limb;
   legR: Limb;
-  armL: Limb;
-  armR: Limb;
+  armL: Arm;
+  armR: Arm;
   skirt: THREE.Mesh | null;
   cup: THREE.Group | null;
 }
@@ -125,6 +125,12 @@ export class Avatar3D {
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly bodyMaterials = new Set<THREE.MeshStandardMaterial>();
+  private readonly parts = createAvatarParts((geometry, material) => {
+    this.trackGeo(geometry);
+    this.bodyMaterials.add(material);
+  });
+  private readonly addRounded = this.parts.addRounded;
+  private readonly addSphere = this.parts.addSphere;
   private readonly head = new THREE.Group();
   private readonly eyes: THREE.Group[] = [];
   private readonly brows: THREE.Mesh[] = [];
@@ -596,6 +602,8 @@ export class Avatar3D {
       }
     }
     this.applyPaperPlanePose(time);
+    armL.poseHand();
+    armR.poseHand();
     const hatLift = HAT_CLEARANCE[this.look.accessory ?? "none"] ?? 0;
     if (this.discoCrown?.visible) {
       const crownTime = this.crownServerTime / 1000;
@@ -755,7 +763,8 @@ export class Avatar3D {
     };
     switch (emote) {
       case "wave":
-        arm(armR, -0.2, 2.35 + Math.sin(time * 12) * 0.1, -0.4, 0.65 + Math.sin(time * 12) * 0.28);
+        // Leave room for the extended thumb beside fuller hairstyles.
+        arm(armR, -0.2, 2.35 + Math.sin(time * 12) * 0.1, -0.4, 0.52 + Math.sin(time * 12) * 0.28);
         this.head.rotation.z -= 0.07 * weight;
         break;
       case "laugh":
@@ -846,7 +855,7 @@ export class Avatar3D {
       { roughness: 0.9 },
     );
     const brass = this.mat(0xd8b46a, { roughness: 0.34, metalness: 0.48 });
-    this.addRounded(this.body, 0.345 * widthScale, 0.18, 0.242, 0.047, pants, 0, 0.87, 0);
+    this.parts.addHips(this.body, pants, widthScale);
     let skirt: THREE.Mesh | null = null;
     if (look.skirt) {
       skirt = this.makeSkirt(widthScale, look.pants);
@@ -868,15 +877,7 @@ export class Avatar3D {
 
     // Shape the shoulders and waist of the jacket or shirt.
     const relaxed = style === "hoodie" || style === "bomber";
-    const torsoW = (relaxed ? 0.50 : 0.475) * widthScale;
-    const torso = this.addRounded(this.body, torsoW, style === "overshirt" ? 0.58 : 0.555,
-      relaxed ? 0.285 : 0.263, 0.079, jacket, 0, 1.16, 0);
-    const vertices = torso.geometry.getAttribute("position");
-    for (let i = 0; i < vertices.count; i += 1) {
-      const height = vertices.getY(i) / 0.2775;
-      vertices.setX(i, vertices.getX(i) * (0.94 + height * 0.12));
-      vertices.setZ(i, vertices.getZ(i) * (1 + height * 0.07));
-    }
+    this.parts.addTorso(this.body, jacket, widthScale, relaxed, style === "overshirt");
     if (!look.crewneck) {
       this.addRounded(this.body, 0.009, 0.34, 0.012, 0.004, contrast, 0, 1.15, -0.129, 0.044);
     }
@@ -927,8 +928,8 @@ export class Avatar3D {
     if (patternedSweater) this.addRounded(this.body, 0.38 * widthScale, 0.047, 0.243, 0.014, contrast, 0, 0.944, 0);
 
     const cuff = style === "buttonDown" || patternedSweater ? detail : contrast;
-    const armL = this.makeArm(-0.235 * widthScale, jacket, cuff, skin, look.shortSleeves === true, relaxed);
-    const armR = this.makeArm(0.235 * widthScale, jacket, cuff, skin, look.shortSleeves === true, relaxed);
+    const armL = this.parts.makeArm(-1, jacket, cuff, skin, widthScale, look.shortSleeves, relaxed);
+    const armR = this.parts.makeArm(1, jacket, cuff, skin, widthScale, look.shortSleeves, relaxed);
     this.body.add(armL.pivot, armR.pivot);
     if (outfitStyle === "skeletonShirt") {
       for (const arm of [armL, armR]) {
@@ -1697,22 +1698,11 @@ export class Avatar3D {
     soleMaterial: THREE.MeshStandardMaterial,
     skinMaterial: THREE.MeshStandardMaterial,
   ): Limb {
-    const leg = new THREE.Group();
-    leg.position.set(x, 0.852, 0);
-    const knee = new THREE.Group();
-    knee.position.y = -0.35;
-    leg.add(knee);
     const skirt = this.look.skirt === true;
-    // Unroll the hip spread at the knee so the shin hangs down the saddle.
-    knee.rotation.order = "ZXY";
     const shorts = this.look.bottomStyle === "shorts";
     const joggers = this.look.bottomStyle === "joggers";
     const jeans = this.look.bottomStyle === "jeans";
-    const bare = skirt || shorts;
-    this.addRounded(leg, bare ? 0.126 : joggers ? 0.182 : 0.166, 0.395,
-      joggers ? 0.183 : 0.172, 0.055, shorts ? skinMaterial : legMaterial, 0, -0.182, 0);
-    this.addRounded(knee, bare ? 0.11 : joggers ? 0.137 : 0.143, 0.398, 0.143, 0.045,
-      shorts ? skinMaterial : legMaterial, 0, -0.183, 0.009, -0.024);
+    const { pivot: leg, joint: knee } = this.parts.makeLeg(x, shorts ? skinMaterial : legMaterial, skirt || shorts, joggers);
     if (shorts || joggers || jeans) {
       const seam = this.mat(legMaterial.color.clone().multiplyScalar(0.72).getHex(), { roughness: 0.92 });
       const side = Math.sign(x);
@@ -1764,40 +1754,8 @@ export class Avatar3D {
         this.addRounded(knee, 0.064, 0.007, 0.008, 0.003, stitch, 0, y, 0.096);
       }
     } else {
-      this.addRounded(knee, 0.162, 0.086, 0.254, 0.028, shoe, 0, -0.431, 0.047);
-      this.addRounded(knee, 0.164, 0.024, 0.259, 0.008, sole, 0, -0.483, 0.047);
+      this.parts.addLoafers(knee, shoe, sole);
     }
-  }
-
-  private makeArm(
-    x: number,
-    sleeve: THREE.MeshStandardMaterial,
-    cuff: THREE.MeshStandardMaterial,
-    skin: THREE.MeshStandardMaterial,
-    shortSleeves: boolean,
-    relaxed: boolean,
-  ): Limb {
-    const arm = new THREE.Group();
-    arm.position.set(x, 1.371, 0);
-    const elbow = new THREE.Group();
-    elbow.position.y = -0.25;
-    arm.add(elbow);
-    const side = Math.sign(x);
-    arm.rotation.z = side * 0.105;
-    if (shortSleeves) {
-      this.addRounded(arm, 0.154, 0.22, 0.169, 0.049, sleeve, side * 0.027, -0.107, 0);
-      this.addRounded(elbow, 0.122, 0.33, 0.13, 0.048, skin, side * 0.045, -0.086, 0);
-    } else {
-      this.addRounded(arm, relaxed ? 0.176 : 0.155, 0.272, relaxed ? 0.179 : 0.162, 0.051,
-        sleeve, side * 0.026, -0.12, 0);
-      this.addRounded(elbow, relaxed ? 0.15 : 0.13, 0.263, relaxed ? 0.157 : 0.14, 0.038,
-        sleeve, side * 0.039, -0.087, 0.015, -0.07);
-      this.addRounded(elbow, relaxed ? 0.136 : 0.127, relaxed ? 0.049 : 0.038,
-        relaxed ? 0.148 : 0.138, 0.012, cuff, side * 0.04, -0.205, 0.021);
-    }
-    this.addRounded(elbow, 0.105, 0.115, 0.102, 0.036, skin, side * 0.043, -0.261, 0.029);
-    this.addSphere(elbow, 0.028, skin, side * 0.003, -0.252, 0.059).scale.set(0.86, 1.18, 0.82);
-    return { pivot: arm, joint: elbow };
   }
 
   private buildWaterCup(hand: THREE.Group): THREE.Group {
@@ -1817,29 +1775,6 @@ export class Avatar3D {
     return cup;
   }
 
-  private addRounded(
-    parent: THREE.Object3D,
-    w: number,
-    h: number,
-    d: number,
-    radius: number,
-    material: THREE.MeshStandardMaterial,
-    x: number,
-    y: number,
-    z: number,
-    rx = 0,
-    ry = 0,
-    rz = 0,
-  ): THREE.Mesh {
-    const geo = this.trackGeo(new RoundedBoxGeometry(w, h, d, 2, radius));
-    const mesh = new THREE.Mesh(geo, material);
-    mesh.position.set(x, y, z);
-    mesh.rotation.set(rx, ry, rz);
-    parent.add(mesh);
-    this.bodyMaterials.add(material);
-    return mesh;
-  }
-
   private addBox(
     parent: THREE.Object3D,
     w: number,
@@ -1857,22 +1792,6 @@ export class Avatar3D {
     const mesh = new THREE.Mesh(geo, material);
     mesh.position.set(x, y, z);
     mesh.rotation.set(rx, ry, rz);
-    parent.add(mesh);
-    this.bodyMaterials.add(material);
-    return mesh;
-  }
-
-  private addSphere(
-    parent: THREE.Object3D,
-    radius: number,
-    material: THREE.MeshStandardMaterial,
-    x: number,
-    y: number,
-    z: number,
-  ): THREE.Mesh {
-    const geo = this.trackGeo(new THREE.SphereGeometry(radius, 14, 10));
-    const mesh = new THREE.Mesh(geo, material);
-    mesh.position.set(x, y, z);
     parent.add(mesh);
     this.bodyMaterials.add(material);
     return mesh;

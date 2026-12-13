@@ -52,14 +52,14 @@
   color: var(--ink);
 }
 
-.app-root :is(.primary-button, .secondary-button, .hud-chip, .hud-menu,
+.app-root :is(.primary-button, .secondary-button, .hud-chip, .hud-exit,
   .emote-button, .basketball-shoot, .touch-prompt):active:not(:disabled) {
   border-style: inset;
   box-shadow: none;
 }
 
 .app-root .primary-button { font-weight: 700; }
-.app-root :is(.icon-button, .hud-chip, .game-menu-actions) svg { color: currentColor; }
+.app-root :is(.icon-button, .hud-chip) svg { color: currentColor; }
 .app-root .eyebrow { color: var(--retro-title); }
 .app-root :is(.field-label, .fineprint) { color: var(--ink-dim); }
 .app-root .form-error { background: #f2d9cc; color: #7c3028; border-color: #be8f7d; border-radius: 0; }
@@ -198,7 +198,7 @@
   font: 12px/1.3 var(--font-type);
 }
 .app-root .hud-right { gap: 8px; }
-.app-root :is(.hud-chip, .hud-menu) {
+.app-root :is(.hud-chip, .hud-exit) {
   width: auto;
   height: 40px;
   gap: 8px;
@@ -237,6 +237,7 @@
   font-family: var(--font-sans);
 }
 .app-root .elevator-panel:not(.computer-monitor)::backdrop,
+.app-root .confirm-card::backdrop,
 .app-root :is(.modal-backdrop, .drawer-scrim) { background: #193b2823; backdrop-filter: none; }
 .app-root :is(.elevator-header, .emote-head, .drawer-head, .confirm-header) {
   min-height: 37px;
@@ -267,11 +268,6 @@
 .app-root :is(.elevator-header, .emote-head, .drawer-head) .icon-button svg { width: 15px; height: 15px; }
 .app-root .elevator-panel:not(.computer-monitor) { max-height: calc(100dvh - 32px); }
 .app-root .world-panel:not(.computer-monitor) { width: min(480px, calc(100vw - 32px)); padding-bottom: 18px; }
-.app-root .game-menu-actions { padding: 2px 18px 12px; gap: 12px; }
-.app-root .game-menu-actions button { justify-content: flex-start; min-height: 45px; padding: 10px 15px; font-size: 14px; }
-.app-root .game-menu-controls { margin: 0 18px; padding: 10px; border: 2px inset var(--retro-light); background: #ebe8d7; font-size: 13px; }
-.app-root .game-menu-controls summary { color: #344635; }
-.app-root .game-menu-controls dd { color: var(--ink-dim); }
 .app-root .elevator-panel:not(.world-panel) { width: min(540px, calc(100vw - 32px)); }
 .app-root .elevator-destinations { padding: 0 14px 15px; gap: 9px; }
 .app-root .elevator-destination { min-height: 76px; padding: 11px 13px; border: 2px outset var(--retro-light); border-radius: 0; background: #e5e1ce; color: var(--ink); }
@@ -415,8 +411,8 @@
 }
 
 @media (pointer: coarse) {
-  .app-root .hud.is-touch :is(.hud-chip, .hud-menu) { min-height: 44px; height: auto; padding: 0 12px; font-size: 12px; }
-  .app-root .hud.is-touch .hud-menu { width: auto; }
+  .app-root .hud.is-touch :is(.hud-chip, .hud-exit) { min-height: 44px; height: auto; padding: 0 12px; font-size: 12px; }
+  .app-root .hud.is-touch .hud-exit { width: auto; }
   .app-root :is(.elevator-header, .emote-head, .drawer-head) .icon-button { width: 40px; height: 40px; }
   .app-root :is(.avatar-field input, .avatar-field select, .field input) { min-height: 42px; font-size: 16px; }
   .app-root .avatar-swatch { width: 32px; height: 32px; }

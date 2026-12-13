@@ -12,6 +12,7 @@ import { OFFICE_CRT } from "../computerView";
 import { COPIER_SCREEN_HEIGHT, COPIER_SCREEN_WIDTH } from "../copierView";
 import { makeBasementFloor, makeLinoFloor, makeRugTexture, type OfficeMaterials } from "./officeAssets";
 import { KitchenScene } from "./KitchenScene";
+import { ReceptionRobot } from "./ReceptionRobot";
 import { MaintenanceScene } from "./MaintenanceScene";
 import { DiscoScene, discoMaterials } from "./DiscoScene";
 import { FRONT, HALL_HEIGHT, OPERATIONS } from "@shared/serverLayout";
@@ -51,6 +52,7 @@ export interface OfficeBuild {
   elevatorDoor: THREE.Mesh | null;
   photoBooth: THREE.Group | null;
   kitchen: KitchenScene | null;
+  receptionist: ReceptionRobot | null;
   /** Kept whole so the fridge close-up can hide the label, frame and posts together. */
   shuffleboardSign: THREE.Group | null;
   golfSign: THREE.Group | null;
@@ -601,7 +603,7 @@ function buildReception(group: THREE.Group, prop: PropDef, mats: OfficeMaterials
   for (const side of [-1, 1]) {
     rounded(g, 0.21, 0.084, d - 0.3, 0.02, mats.receptionTop, side * (w / 2 - 0.11), 0.89, -0.062);
   }
-  buildComputer(g, mats, -0.73, surface, -0.02, -0.12);
+  buildComputer(g, mats, -1.02, surface, -0.02, -0.12);
   buildPhone(g, mats, 0.63, surface, -0.15, Math.PI + 0.15);
   buildPaperwork(g, mats, 1.35, surface, -0.155, -0.19, mats.blue);
 
@@ -2212,6 +2214,7 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
   const placards: Array<THREE.Mesh | THREE.Sprite> = [];
   let elevatorDoor: THREE.Mesh | null = null;
   let photoBooth: THREE.Group | null = null;
+  let receptionist: ReceptionRobot | null = null;
   let shuffleboardSign: THREE.Group | null = null;
   let golfSign: THREE.Group | null = null;
   let rcPitMount: THREE.Group | null = null;
@@ -2250,6 +2253,9 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
     } else if (prop.kind === "elevator") {
       elevatorDoor = buildElevator(group, prop, mats, floor);
       occluders.push(elevatorDoor);
+    } else if (prop.kind === "reception-robot") {
+      receptionist = new ReceptionRobot(prop);
+      group.add(receptionist.root);
     } else if (prop.kind === "photo-booth") {
       photoBooth = buildPhotoBooth(group, prop);
     } else if (prop.kind === "rc-pit") {
@@ -2293,7 +2299,7 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
 
   return {
     group, shadowLight, occluders, computerScreens, copierScreen, elevatorDoor, photoBooth, placards,
-    kitchen, shuffleboardSign, golfSign, cardTableDisplay, rcPitMount, serverRoom, maintenance, disco,
+    kitchen, receptionist, shuffleboardSign, golfSign, cardTableDisplay, rcPitMount, serverRoom, maintenance, disco,
     dispose() {
       group.removeFromParent();
       kitchen?.dispose();

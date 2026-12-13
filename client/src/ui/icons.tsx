@@ -38,10 +38,6 @@ export function EnergyIcon({ size = 20, className }: IconProps) {
   return <svg {...base(size)} className={className}><path d="m13 2-8 12h6l-1 8 9-12h-6l0-8Z" /></svg>;
 }
 
-export function MenuIcon({ size = 20, className }: IconProps) {
-  return <svg {...base(size)} className={className}><path d="M5 7h14M5 12h14M5 17h14" /></svg>;
-}
-
 export function CoinIcon({ size = 20, className }: IconProps) {
   return (
     <svg {...base(size)} className={className}>

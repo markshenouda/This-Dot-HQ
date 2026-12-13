@@ -1,0 +1,41 @@
+.app-root dialog.world-panel.reception-greeting {
+  position: fixed;
+  inset: auto 0 max(22px, env(safe-area-inset-bottom)) 0;
+  margin: 0 auto;
+  width: min(780px, 94vw);
+  padding: 16px 18px;
+  background: #121d1bed;
+  pointer-events: auto;
+}
+.app-root dialog.reception-greeting::backdrop { background: transparent; }
+.reception-greeting[open], .reception-actions { display: flex; align-items: center; gap: 10px; }
+.reception-message { flex: 1; min-width: 0; }
+.reception-message strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #86f4fb;
+  font-size: 12px;
+  letter-spacing: .07em;
+}
+.reception-message strong::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  box-shadow: 0 0 9px #49ecff99;
+  border-radius: 50%;
+}
+.reception-message p { margin: 4px 0 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.reception-greeting button { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.reception-actions button { padding: 8px 12px; white-space: nowrap; }
+@media (max-width: 690px) {
+  .reception-greeting[open] { flex-direction: column; align-items: stretch; gap: 14px; }
+  .reception-message { padding-right: 46px; }
+  .reception-greeting .icon-button { position: absolute; top: 12px; right: 12px; }
+  .reception-actions button { flex: 1; padding-inline: 5px; }
+}
+@media (max-height: 500px) {
+  .app-root dialog.world-panel.reception-greeting { bottom: 6px; padding: 8px 12px; }
+  .reception-message p { font-size: 12px; }
+}
