@@ -209,7 +209,9 @@ async function approachBoard(page: Page) {
       }, axis), { intervals: [30] }).toBeLessThan(limit);
     } finally { await page.keyboard.up(key); }
   }
-  // Cross in front of reception and follow the west aisle past the desks.
+  // Spawn points straddle the reception desk. Get to its west side before
+  // heading north, then follow the west aisle past the desks.
+  await walk("a", "x", -0.9);
   await walk("w", "y", 5.5);
   await walk("a", "x", -9.2);
   await walk("w", "y", -0.15);
