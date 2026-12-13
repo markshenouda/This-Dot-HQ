@@ -161,6 +161,8 @@ export class GroupDeskGolf {
     for (const entry of entries) if (!entry.left) this.place(entry.id, entry.returnFloor);
   }
 
+  get running(): boolean { return this.active !== null; }
+
   get deadline(): number {
     const tournament = this.active;
     if (!tournament) return 0;

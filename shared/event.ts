@@ -78,6 +78,38 @@ export interface EventStats {
   updatedAt: number;
 }
 
+export const ADMIN_VIEWS = ["overview", "blackout", "group-games", "event-standings", "players"] as const;
+export type AdminView = typeof ADMIN_VIEWS[number];
+
+export function isAdminView(value: string): value is AdminView {
+  return ADMIN_VIEWS.some(view => view === value);
+}
+
+/** Dashboard reads and the response to an action use the same view-specific shape. */
+interface AdminViewData {
+  overview: Pick<EventStats, "capacity" | "online" | "inOffice" | "active" | "away" | "peak">;
+  blackout: {
+    blackout: BlackoutAdmin;
+    online: number;
+    scoredRoundUsed: boolean;
+    canPrepare: boolean;
+  };
+  "group-games": Pick<EventStats, "capacity" | "online" | "hostedLobby" |
+    "rcRace" | "rcResults" | "shootout" | "shootoutResults" | "swagSprint" | "swagResults" |
+    "cardEvent" | "cardEventResults" | "groupGolf" | "golfResults"> & { blackoutActive: boolean };
+  "event-standings": Pick<EventStats, "eventStandings" | "eventScoring">;
+  players: {
+    players: AdminPlayer[];
+    blackoutActive: boolean;
+    announcementQueued: boolean;
+    gatheringBlocked: boolean;
+  };
+}
+
+export type AdminSnapshot<V extends AdminView = AdminView> = {
+  [K in V]: { view: K; updatedAt: number } & AdminViewData[K];
+}[V];
+
 export type AdminAction =
   | HostBlackout
   | { action: "move"; from: FloorId; to: FloorId; playerId?: string }

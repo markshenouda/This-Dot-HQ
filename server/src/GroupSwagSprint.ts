@@ -148,6 +148,8 @@ export class GroupSwagSprint {
     for (const entry of entries) if (!entry.left) this.place(entry.id, entry.returnFloor);
   }
 
+  get running(): boolean { return this.active !== null; }
+
   get deadline(): number {
     return this.active?.endsAt ?? 0;
   }

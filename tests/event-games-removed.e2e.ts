@@ -21,7 +21,7 @@ test("event games are unavailable while the office and attendance still work", a
     await expect(page.locator(".scene-name.is-local")).toHaveText("OfficeExplorer");
     const controls = page.getByRole("toolbar", { name: "Office controls" });
     await expect(controls.getByRole("button")).toHaveCount(3);
-    await expect(controls.getByRole("button", { name: "Game menu" })).toBeVisible();
+    await expect(controls.getByRole("button", { name: "Exit", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Event games" })).toHaveCount(0);
 
     await admin.goto("/admin");
@@ -29,7 +29,10 @@ test("event games are unavailable while the office and attendance still work", a
     await admin.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(admin.getByRole("heading", { name: "Event overview" })).toBeVisible();
     await expect(admin.getByLabel("Online now", { exact: true })).toHaveText("1");
+    await admin.getByRole("link", { name: "Players", exact: true }).click();
     await expect(admin.locator("#players").getByRole("row").filter({ hasText: "OfficeExplorer" })).toBeVisible();
+    await admin.getByRole("link", { name: "Group games", exact: true }).click();
+    await expect(admin.locator("#group-games")).toBeVisible();
     await expect(admin.getByRole("link", { name: "Team games" })).toHaveCount(0);
     await expect(admin.getByRole("heading", { name: "Team games" })).toHaveCount(0);
     await expect(admin.getByRole("button", { name: "Start game" })).toHaveCount(0);

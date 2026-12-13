@@ -95,6 +95,7 @@ test("a hidden tab keeps its place; closing or leaving returns to reception", as
     }));
 
     // The host can broadcast a line and gather everyone at reception.
+    await admin.getByRole("link", { name: "Players", exact: true }).click();
     await admin.getByLabel("Announcement").fill("Photo time at reception");
     await admin.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("Photo time at reception", { exact: true })).toBeVisible();
@@ -115,9 +116,8 @@ test("a hidden tab keeps its place; closing or leaving returns to reception", as
     expect(gathered?.y).toBeGreaterThan(6);
     expect(gathered?.y).toBeLessThan(9);
 
-    // Only the menu's Leave office is a hard exit.
-    await page.getByRole("button", { name: "Game menu" }).click();
-    await page.getByRole("button", { name: /Leave office/ }).click();
+    // Confirming Exit releases the player's place immediately.
+    await page.getByRole("button", { name: "Exit", exact: true }).click();
     await page.getByRole("dialog", { name: "Leave the office" })
       .getByRole("button", { name: "Leave office" }).click();
     await expect(page.getByRole("button", { name: "Enter office", exact: true })).toBeVisible();

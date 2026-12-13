@@ -8,7 +8,7 @@ import { OfficeUpdates } from "./OfficeUpdates";
 import { readAppearance } from "../../shared/avatar";
 import { BASEMENT_FLOOR, isFloorId, type FloorId } from "../../shared/constants";
 import type { EmployeeActivationProfile, JoinOptions } from "../../shared/protocol";
-import { HOSTED_GAME_MIN_PLAYERS, isHostedGame } from "../../shared/event";
+import { HOSTED_GAME_MIN_PLAYERS, isAdminView, isHostedGame, type AdminView, type EventStats } from "../../shared/event";
 import { EVENT_GAMES } from "../../shared/eventStandings";
 import { DUEL_SECONDS, maxDuelRounds, type DuelSettings } from "../../shared/duel";
 
@@ -130,6 +130,7 @@ export class EventServer implements DurableObject {
   private readonly tanner = new Tanner();
   private readonly officeUpdates = new OfficeUpdates();
   private adminSessions = new Map<string, number>();
+  private standingsVersion?: { rows: EventStats["eventStandings"]; scoring: string; tag: string };
   private activations = new Map<string, ActivationSession>();
   private employeeSessions = new Map<string, EmployeeSession>();
   private newcomers = new Map<string, NewcomerSession>();
@@ -410,6 +411,26 @@ export class EventServer implements DurableObject {
     const url = new URL(request.url);
     const { pathname } = url;
     try {
+      // Alarms and office traffic advance the simulation. Reading a dashboard tab
+      // should not tick every game or schedule a broadcast to every office client.
+      if (pathname === "/api/admin/state" && request.method === "GET" && url.searchParams.has("view")) {
+        if (!this.authenticated(request)) return json({ error: "Please sign in." }, 401);
+        const view = url.searchParams.get("view")!;
+        if (!isAdminView(view)) return json({ error: "Unknown dashboard view." }, 400);
+        const snapshot = this.engine.adminSnapshot(view);
+        if (snapshot.view !== "event-standings") return json(snapshot);
+
+        // Standings (including trophies) keep their identity until a row changes.
+        // Scoring controls can change independently of the rows.
+        const scoring = JSON.stringify(snapshot.eventScoring);
+        if (this.standingsVersion?.rows !== snapshot.eventStandings || this.standingsVersion.scoring !== scoring) {
+          this.standingsVersion = { rows: snapshot.eventStandings, scoring, tag: `W/"${crypto.randomUUID()}"` };
+        }
+        const ETag = this.standingsVersion.tag;
+        if (request.headers.get("If-None-Match") === ETag)
+          return new Response(null, { status: 304, headers: { ETag, "Cache-Control": "no-store" } });
+        return json(snapshot, 200, { ETag });
+      }
       const previousResults = this.engine.rcRace.results;
       const previousShootout = this.engine.shootout.results;
       const previousSwag = this.engine.swagSprint.results;
@@ -530,8 +551,11 @@ export class EventServer implements DurableObject {
           return json({ error: "Please sign in." }, 401);
         if (pathname === "/api/admin/state" && request.method === "GET")
           return json(this.engine.stats());
-        if (pathname === "/api/admin/action" && request.method === "POST")
-          return await this.adminAction(request);
+        if (pathname === "/api/admin/action" && request.method === "POST") {
+          const view = url.searchParams.get("view");
+          if (view !== null && !isAdminView(view)) return json({ error: "Unknown dashboard view." }, 400);
+          return await this.adminAction(request, view);
+        }
         if (pathname === "/api/admin/logout" && request.method === "POST") {
           this.adminSessions.delete(cookie(request, "event_admin")!);
           await this.checkpoint();
@@ -659,7 +683,7 @@ export class EventServer implements DurableObject {
       );
     }
   }
-  private async adminAction(request: Request): Promise<Response> {
+  private async adminAction(request: Request, view: AdminView | null): Promise<Response> {
     const body = await readBody(request).catch(() => null);
     this.engine.tick();
     let message: string;
@@ -777,6 +801,8 @@ export class EventServer implements DurableObject {
           return json({ error: "Choose Dance-off or Dot Clash." }, 400);
         if (!this.engine.eventStandings.setArmed(body.game, body.enabled))
           return json({ error: "All scored rounds for that game are complete." }, 409);
+        // A host can toggle back to the previous setting between two polls.
+        this.standingsVersion = undefined;
         message = body.enabled ? `The next ${EVENT_GAMES[body.game as "dance-off" | "dot-clash"]} will be scored.` : "The next round will be practice.";
         break;
       default:
@@ -784,7 +810,7 @@ export class EventServer implements DurableObject {
     }
     await this.checkpoint();
     this.flushOfficeUpdates();
-    return json({ message, stats: this.engine.stats() });
+    return json({ message, stats: view ? this.engine.adminSnapshot(view) : this.engine.stats() });
   }
 
   async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer) {

@@ -15,15 +15,15 @@ test("the scavenger hunt is gone while the office, admin and mounts still work",
     await page.getByRole("button", { name: "Enter the office" }).click();
     await expect(page.locator(".scene-name.is-local")).toHaveText("Retirement");
 
-    await page.getByRole("button", { name: "Game menu" }).click();
-    await expect(page.getByRole("dialog", { name: "Game menu" })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Office controls" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Scavenger Hunt results" })).toHaveCount(0);
-    await page.keyboard.press("Escape");
 
     await admin.goto("/admin");
     await admin.getByLabel("Admin password").fill("DotHQ-Event-2026!");
     await admin.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(admin.getByRole("heading", { name: "Event overview" })).toBeVisible();
+    await admin.getByRole("link", { name: "Group games", exact: true }).click();
+    await expect(admin.locator("#group-games")).toBeVisible();
     await expect(admin.getByRole("heading", { name: "Office Scavenger Hunt" })).toHaveCount(0);
     await expect(admin.getByRole("button", { name: "Prepare Office Scavenger Hunt" })).toHaveCount(0);
 

@@ -215,6 +215,8 @@ export class GroupRcRace {
       !car.retired && !car.finishedAt && car.speed !== 0));
   }
 
+  get running(): boolean { return this.race !== null; }
+
   get deadline(): number {
     if (!this.race) return 0;
     const { startsAt, endsAt } = this.race;

@@ -29,6 +29,7 @@ test("Dot Clash Duel keeps picks secret, resumes, evolves and ranks a live match
     const alice = await join(first,"DuelAlice");
     const bob = await join(second,"DuelBob");
     await expect(admin.getByLabel("Online now", { exact:true })).toHaveText("2");
+    await admin.getByRole("link", { name: "Group games", exact: true }).click();
     await admin.getByLabel("Start hosted games as practice").check();
     await admin.getByRole("combobox", { name:"Rounds", exact:true }).selectOption("1");
     await admin.getByLabel("Battle time").selectOption("50");

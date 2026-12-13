@@ -157,6 +157,8 @@ export class BasketballShootout {
     for (const entry of rows) if (!entry.left) this.place(entry.id, entry.returnFloor);
   }
 
+  get running(): boolean { return this.active !== null; }
+
   get deadline(): number {
     if (!this.active) return 0;
     let next = this.active.endsAt;

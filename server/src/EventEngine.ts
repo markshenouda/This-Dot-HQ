@@ -34,6 +34,9 @@ import {
   ACTIVE_MS,
   HEARTBEAT_TIMEOUT_MS,
   EVENT_NAME,
+  type AdminPlayer,
+  type AdminSnapshot,
+  type AdminView,
   type EventStats,
   type HostedGameId,
   type HostedGameLobby,
@@ -260,7 +263,8 @@ export class EventEngine {
   }
 
   get hostedGameRunning(): boolean {
-    return Boolean(this.blackout.active || this.rcRace.summary || this.shootout.summary || this.swagSprint.summary || this.cards.eventRunning || this.golf.summary);
+    return this.blackout.active || this.rcRace.running || this.shootout.running ||
+      this.swagSprint.running || this.cards.eventRunning || this.golf.running;
   }
 
   get hostedLobby(): HostedGameLobby | null {
@@ -525,10 +529,7 @@ export class EventEngine {
     this.swagSprint.join(id, player);
     this.golf.join(id, player);
     this.lastMove.set(id, { x: player.x, y: player.y, at: Date.now() });
-    this.peak = Math.max(
-      this.peak,
-      [...this.state.players.values()].filter((p) => p.connected).length,
-    );
+    this.peak = Math.max(this.peak, this.onlineCount());
     if (player.floor === BASEMENT_FLOOR) this.blackout.enter({id:this.profileIds.get(id) ?? id, name:player.name});
     this.transport.send(id, "welcome", { selfId: id });
     this.transport.send(id, "snapshot", this.snapshotFor(id));
@@ -843,9 +844,25 @@ export class EventEngine {
       eventScoring: this.eventStandings.scoring,
     };
   }
-  stats(): EventStats {
-    const now = Date.now();
-    const players = [...this.state.players].map(([id, p]) => {
+  private onlineCount() {
+    let count = 0;
+    for (const player of this.state.players.values()) if (player.connected) count++;
+    return count;
+  }
+
+  private attendance(now: number) {
+    let online = 0, active = 0;
+    for (const [id, player] of this.state.players) {
+      if (!player.connected) continue;
+      online++;
+      if (now - this.presence.get(id)!.lastActiveAt < ACTIVE_MS) active++;
+    }
+    const inOffice = this.state.players.size;
+    return { capacity: this.capacity, peak: this.peak, inOffice, online, active, away: inOffice - online };
+  }
+
+  private adminPlayers(now: number): AdminPlayer[] {
+    return [...this.state.players].map(([id, p]) => {
       const presence = this.presence.get(id)!;
       const status = !p.connected
         ? ("away" as const)
@@ -862,19 +879,21 @@ export class EventEngine {
         lastActiveAt: presence.lastActiveAt,
       };
     });
+  }
+
+  private adminBlackout() {
+    const operators = new Map<string, { name: string; ready: boolean }>();
+    for (const [id, player] of this.state.players) {
+      if (player.connected) operators.set(this.profileIds.get(id) ?? id, {
+        name: player.name, ready: player.floor === BASEMENT_FLOOR,
+      });
+    }
+    return this.blackout.admin(operators);
+  }
+
+  private groupGames() {
     return {
-      name: EVENT_NAME,
-      capacity: this.capacity,
-      online: players.filter((p) => p.status !== "away").length,
-      inOffice: players.length,
-      active: players.filter((p) => p.status === "active").length,
-      away: players.filter((p) => p.status === "away").length,
-      peak: this.peak,
-      players,
       hostedLobby: this.waitingGame,
-      blackout:this.blackout.admin(new Map(players.filter(p => p.status !== "away").map(p =>
-        [this.profileIds.get(p.id) ?? p.id, {name:p.name,ready:p.floor === BASEMENT_FLOOR}]))),
-      building: buildingStatus(this.dotOS.system),
       rcRace: this.rcRace.summary,
       rcResults: this.rcRace.results,
       shootout: this.shootout.summary,
@@ -885,6 +904,47 @@ export class EventEngine {
       cardEventResults: this.cards.eventResults,
       groupGolf: this.golf.summary,
       golfResults: this.golf.results,
+    };
+  }
+
+  adminSnapshot(view: AdminView): AdminSnapshot {
+    const updatedAt = Date.now();
+    switch (view) {
+      case "overview":
+        return { view, updatedAt, ...this.attendance(updatedAt) };
+      case "players":
+        return {
+          view, updatedAt, players: this.adminPlayers(updatedAt),
+          blackoutActive: this.blackout.active,
+          announcementQueued: !!this.dotOS.system.incident?.announcement,
+          gatheringBlocked: !!this.waitingGame || this.hostedGameRunning,
+        };
+      case "blackout":
+        return {
+          view, updatedAt, online: this.onlineCount(),
+          blackout: this.blackout.active ? this.adminBlackout() : { ...this.blackout.view, operators: [] },
+          scoredRoundUsed: !this.eventStandings.canScore("blackout"),
+          canPrepare: !this.waitingGame && !this.hostedGameRunning,
+        };
+      case "group-games":
+        return {
+          view, updatedAt, capacity: this.capacity, online: this.onlineCount(),
+          blackoutActive: this.blackout.active, ...this.groupGames(),
+        };
+      case "event-standings":
+        return { view, updatedAt, eventStandings: this.standingsWithTrophies(), eventScoring: this.eventStandings.scoring };
+    }
+  }
+
+  stats(): EventStats {
+    const now = Date.now();
+    return {
+      name: EVENT_NAME,
+      ...this.attendance(now),
+      players: this.adminPlayers(now),
+      blackout: this.adminBlackout(),
+      building: buildingStatus(this.dotOS.system),
+      ...this.groupGames(),
       eventStandings: this.standingsWithTrophies(),
       eventScoring: this.eventStandings.scoring,
       updatedAt: now,
@@ -1701,11 +1761,6 @@ export class EventEngine {
         : `Hop off the ${riding} before starting another activity.`);
       return;
     }
-    if (payload.stationId === "card-table") {
-      this.sitAtCardTable(client, player);
-      return;
-    }
-    const station = stationById(payload.stationId, player.floor);
     if (player.seatId) {
       if (payload.stationId === "stand" && !this.standUp(client.sessionId, player))
         this.rejectInteract(client, player, payload.stationId, "unavailable");
@@ -1715,6 +1770,12 @@ export class EventEngine {
     if (seat) {
       this.sitDown(client, player, seat);
       return;
+    }
+    const station = stationById(payload.stationId, player.floor);
+    if (payload.stationId === "card-table") {
+      if (!station || !this.nearStation(player, station))
+        return this.rejectInteract(client, player, payload.stationId, "too-far");
+      return this.sitAtCardTable(client, player);
     }
     if (!station?.network) return;
 
@@ -1782,9 +1843,7 @@ export class EventEngine {
     return candidates.find(({ x, y }) => isWalkable(x, y, PLAYER_RADIUS, CARD_TABLE.floor));
   }
 
-  /** Explicit menu shortcut: travel to an available real seat at the table. */
   private sitAtCardTable(client: Client, player: PlayerState) {
-    if (player.floor === CARD_TABLE.floor && isCardTableSeat(player.seatId)) return;
     const order = ["conf-chair-2", ...CARD_TABLE.seatIds.filter((id) => id !== "conf-chair-2")];
     const seat = order.map((id) => seatById(id, CARD_TABLE.floor)).find((candidate) =>
       candidate && ![...this.state.players.values()].some((coworker) =>
@@ -1799,11 +1858,7 @@ export class EventEngine {
       this.rejectInteract(client, player, "card-table", "unavailable");
       return;
     }
-    const changedFloor = player.floor !== CARD_TABLE.floor;
-    if (player.seatId) this.standUp(client.sessionId, player);
     this.chairApproaches.set(client.sessionId, approach);
-    if (changedFloor) this.paperPlanes.release(client.sessionId);
-    player.floor = CARD_TABLE.floor;
     player.seatId = seat.id;
     player.x = seat.x;
     player.y = seat.z;

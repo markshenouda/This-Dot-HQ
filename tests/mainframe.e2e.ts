@@ -255,7 +255,7 @@ test("SYSTEM keeps whiteboards and DotNet live except during a host-started blac
     await run(ops, "boot", "Initial program load");
     await expect.poll(() => ops.evaluate(async () => (await import("/src/game/net.ts")).net.latest?.dotOS?.phase)).toBe("online");
     await expect(desk.locator(".dotnet-board")).toContainText(live);
-    await host.goto("/admin");
+    await host.goto("/admin#blackout");
     const blackout = host.getByRole("region", {name:"Operation Blackout"});
     await blackout.getByRole("button",{name:"Trigger blackout"}).click();
     started = true;
@@ -683,7 +683,7 @@ test("Operation Blackout isolates operators and verifies a complete hardware and
   let runId = "";
   try {
     expect((await host.request.post("/api/admin/login",{data:{password:"DotHQ-Event-2026!"}})).ok()).toBe(true);
-    await host.goto("/admin");
+    await host.goto("/admin#blackout");
     const controls = host.getByRole("region",{name:"Operation Blackout"});
     const first = await join(page,"Riley");
     const second = await join(peer,"Shay");
