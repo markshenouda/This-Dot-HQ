@@ -1,11 +1,11 @@
 import * as THREE from "three";
-import { createAvatarParts, type Arm } from "./avatarBody";
+import { createAvatarParts, type PlayerArm } from "./avatarBody";
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { isHolidaySweater, isHolidayTop, type HolidayTop } from "@shared/avatar";
 import type { Direction, EmoteId } from "@shared/constants";
 import type { MountKind } from "@shared/creatures";
 import { DANCE_OFF, type DanceDirection } from "@shared/danceOff";
-import type { PhotoReaction } from "@shared/photoBooth";
+import type { PhotoPose, PhotoReaction } from "@shared/photoBooth";
 import { EMOTE_EMOJI } from "../emotes";
 import type { AvatarLook } from "./avatarConfigs";
 import { FOOD, type FoodItem } from "@shared/food";
@@ -81,8 +81,8 @@ interface Limb {
 interface AvatarLimbs {
   legL: Limb;
   legR: Limb;
-  armL: Arm;
-  armR: Arm;
+  armL: PlayerArm;
+  armR: PlayerArm;
   skirt: THREE.Mesh | null;
   cup: THREE.Group | null;
 }
@@ -105,6 +105,20 @@ const PHOTO_FACES: Record<PhotoReaction, PhotoFace> = {
   sleepy:    { eyes: [.22, .22], brows: [-.012, -.012], browTilt: [-.08, .08], mouth: [.026, 0, .016, -.030], tilt: -.14 },
   sad:       { eyes: [.68, .68], brows: [.005, .005], browTilt: [.43, -.43], mouth: [.052, -.021, .019, .001], tilt: .05 },
   skeptical: { eyes: [.67, 1.19], brows: [-.007, .025], browTilt: [-.29, .37], mouth: [.048, 0, .009, -.009], tilt: .14 },
+};
+
+// Turn the upper arm to orient the elbow hinge. A raised palm should be
+// slightly in front of the elbow, with enough room for the next person's face.
+type PhotoArm = [pitch: number, spread: number, twist: number, bend: number];
+const PHOTO_ARMS: Record<PhotoPose, PhotoArm> = {
+  relaxed:  [0, 0.105, 0, 0],
+  wave:     [-2.59, 0.56, -1.22, 0.64],
+  handsUp:  [-2.77, 0.43, -1.41, 0.43],
+  heart:    [-0.66, 0.12, -0.89, 1.74],
+  thumbsup: [-0.5, 0.26, 0, 1.9],
+  laugh:    [-0.42, 0.28, -0.35, 1.4],
+  shrug:    [-0.22, 0.27, 0.13, 1.95],
+  flex:     [-1.18, 0.33, -0.1, 1.63],
 };
 
 /** Owns the coworker's model, facing, and name/dialogue/emote labels. */
@@ -446,6 +460,39 @@ export class Avatar3D {
       this.emoteObject = null;
       this.emote = null;
     }, 2500);
+  }
+
+  /** Start from the current joints, so changing poses mid-gesture stays smooth. */
+  preparePhotoPose(pose: PhotoPose) {
+    const { armL, armR } = this.limbs;
+    const move = (arm: PlayerArm, side: number, target: PhotoArm) => {
+      const shoulder = arm.pivot.rotation;
+      const elbow = arm.joint.rotation;
+      // Twist around the upper arm's local length after pitching and spreading.
+      shoulder.order = "XZY";
+      const start = shoulder.clone();
+      const startBend = elbow.x;
+      const [pitch, spread, twist, bend] = target;
+      // Open folded arms partway while passing the face in either direction.
+      const clearance = Math.abs(start.x - pitch) > 1.3 && Math.max(-startBend, bend) > 1;
+      // Pull wider shoulders inward so the heart still meets in the middle.
+      const inset = pose === "heart" ? (Math.abs(arm.pivot.position.x) - 0.235) * 2.8 : 0;
+      return (amount: number) => {
+        shoulder.set(
+          THREE.MathUtils.lerp(start.x, pitch, amount),
+          THREE.MathUtils.lerp(start.y, side * twist, amount),
+          THREE.MathUtils.lerp(start.z, side * (spread - inset), amount),
+        );
+        const reach = clearance ? 2 * amount * (1 - amount) : 0;
+        elbow.set(THREE.MathUtils.lerp(startBend, -bend, amount) * (1 - reach), 0, 0);
+        const gesture = pose === "heart" || pose === "shrug" || (pose === "thumbsup" && side > 0);
+        arm.poseForPhoto(gesture && amount > 0.75 ? pose : undefined);
+      };
+    };
+    const single = pose === "wave" || pose === "thumbsup";
+    const left = move(armL, -1, single ? PHOTO_ARMS.relaxed : PHOTO_ARMS[pose]);
+    const right = move(armR, 1, PHOTO_ARMS[pose]);
+    return (amount: number) => { left(amount); right(amount); };
   }
 
   /** Give the booth's portrait avatar a steady expression for the shutter. */

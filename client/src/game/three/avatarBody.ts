@@ -2,11 +2,16 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
 type Material = THREE.MeshStandardMaterial;
+type HandGesture = "heart" | "thumbsup" | "shrug" | "raised";
 
 export interface Arm {
   pivot: THREE.Group;
   joint: THREE.Group;
   poseHand(): void;
+}
+
+export interface PlayerArm extends Arm {
+  poseForPhoto(gesture?: HandGesture): void;
 }
 
 /** Build player avatars around a shared body and joint hierarchy.
@@ -77,7 +82,6 @@ export function createAvatarParts(track?: (geometry: THREE.BufferGeometry, mater
     const thumb = addRounded(hand, 0.033, 0.07, 0.038, 0.015, material, 0, 0, 0, -0.21);
     thumb.name = "thumb";
     const fingers = new THREE.Group();
-    fingers.position.y = knuckles ? -0.048 : -0.036;
     hand.add(fingers);
     const fingerGeometry = new RoundedBoxGeometry(0.022, 0.075, 0.031, 2, 0.011);
     track?.(fingerGeometry, material);
@@ -96,17 +100,53 @@ export function createAvatarParts(track?: (geometry: THREE.BufferGeometry, mater
     }
 
     let lastLift = -1;
-    function poseHand() {
+    function poseHand(gesture?: HandGesture) {
+      if (gesture) {
+        // Pose the wrists in body space, independent of elbow and shoulder angles.
+        hand.quaternion.multiplyQuaternions(arm.quaternion, elbow.quaternion).invert();
+        palm.scale.z = 1;
+        fingers.visible = gesture !== "thumbsup";
+        fingers.position.set(0, -0.036, 0);
+        fingers.scale.set(1, 1, 1);
+        fingers.rotation.set(0, 0, 0);
+        thumb.scale.set(1, 1, 1);
+        if (gesture === "heart") {
+          // Mirrored fingertips form the top lobes, thumbs meet at the point.
+          hand.rotateZ(-side * Math.PI / 2);
+          fingers.position.set(-0.052, -0.027, 0);
+          fingers.rotation.set(0, 1.32, 0.47, "ZYX");
+          thumb.position.set(0.046, -0.058, 0.01);
+          thumb.rotation.z = 0.86;
+          thumb.scale.y = 1.48;
+        } else if (gesture === "thumbsup") {
+          thumb.position.set(-0.034, 0.064, 0.007);
+          thumb.rotation.z = 0.22;
+          thumb.scale.set(1.3, 1.42, 1.1);
+        } else {
+          if (gesture === "raised") hand.rotateZ(side * (Math.PI - 0.12));
+          else {
+            hand.rotateX(-1.95);
+            hand.rotateZ(side * 0.45);
+          }
+          thumb.position.set(0.055, -0.016, 0.02);
+          thumb.rotation.z = 0.77;
+        }
+        lastLift = -1;
+        return;
+      }
       // Turn the palms from facing the hips to facing forward as the arms rise.
       const lift = THREE.MathUtils.smoothstep(side * (arm.rotation.z + elbow.rotation.z), 1, 2);
       if (lift === lastLift) return;
       lastLift = lift;
-      hand.rotation.y = -side * (1 - lift) * (knuckles ? 1.1 : Math.PI / 2);
+      hand.rotation.set(0, -side * (1 - lift) * (knuckles ? 1.1 : Math.PI / 2), 0);
       // DOT-01's fingers stay extended. Players keep a compact grip at rest.
       const open = knuckles ? 1 : lift;
       fingers.visible = open > 0;
-      fingers.scale.y = open;
+      fingers.position.set(0, knuckles ? -0.048 : -0.036, 0);
+      fingers.rotation.set(0, 0, 0);
+      fingers.scale.set(1, open, 1);
       palm.scale.z = THREE.MathUtils.lerp(1.38, 1, open);
+      thumb.scale.set(1, 1, 1);
       thumb.position.set(0.035 + 0.022 * open, 0.009 - 0.032 * open, 0.04 - 0.021 * open);
       thumb.rotation.z = 0.77 * open;
     }
@@ -122,18 +162,19 @@ export function createAvatarParts(track?: (geometry: THREE.BufferGeometry, mater
     widthScale = 1,
     shortSleeves = false,
     relaxed = false,
-  ): Arm {
+  ): PlayerArm {
     const arm = new THREE.Group();
     arm.position.set(side * 0.235 * widthScale, 1.371, 0);
     const elbow = new THREE.Group();
     elbow.position.y = -0.25;
     arm.add(elbow);
     arm.rotation.z = side * 0.105;
+    let upperSleeve: THREE.Mesh;
     if (shortSleeves) {
-      addRounded(arm, 0.154, 0.22, 0.169, 0.049, sleeve, side * 0.027, -0.107, 0);
+      upperSleeve = addRounded(arm, 0.154, 0.22, 0.169, 0.049, sleeve, side * 0.027, -0.107, 0);
       addRounded(elbow, 0.122, 0.33, 0.13, 0.048, skin, side * 0.045, -0.086, 0);
     } else {
-      addRounded(arm, relaxed ? 0.176 : 0.155, 0.272, relaxed ? 0.179 : 0.162, 0.051,
+      upperSleeve = addRounded(arm, relaxed ? 0.176 : 0.155, 0.272, relaxed ? 0.179 : 0.162, 0.051,
         sleeve, side * 0.026, -0.12, 0);
       addRounded(elbow, relaxed ? 0.15 : 0.13, 0.263, relaxed ? 0.157 : 0.14, 0.038,
         sleeve, side * 0.039, -0.087, 0.015, -0.07);
@@ -142,7 +183,17 @@ export function createAvatarParts(track?: (geometry: THREE.BufferGeometry, mater
     }
     const { hand, poseHand } = addHand(arm, elbow, side, skin);
     hand.position.set(side * 0.043, -0.261, 0.029);
-    return { pivot: arm, joint: elbow, poseHand };
+    const sleeveY = upperSleeve.position.y;
+    function poseForPhoto(gesture?: HandGesture) {
+      // Keep the rounded sleeve ends overlapping as the shoulder turns.
+      // Short sleeves extend only toward the shoulder, leaving the elbow bare.
+      const lift = THREE.MathUtils.smoothstep(-arm.rotation.x, 1.3, 2.5);
+      upperSleeve.scale.y = 1 + 0.16 * lift;
+      if (shortSleeves) upperSleeve.position.y = sleeveY + 0.018 * lift;
+      hand.position.z = THREE.MathUtils.lerp(0.029, shortSleeves ? 0 : 0.012, lift);
+      poseHand(lift > 0.6 ? "raised" : gesture);
+    }
+    return { pivot: arm, joint: elbow, poseHand, poseForPhoto };
   }
 
   function addHips(body: THREE.Group, pants: Material, widthScale = 1) {

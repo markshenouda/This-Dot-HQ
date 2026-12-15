@@ -1,6 +1,7 @@
 import { ridingCreature } from "../../shared/creatures";
 import {
   PHOTO_BOOTH,
+  isPhotoPose,
   isPhotoReaction,
   type GroupPhoto,
   type PhotoBoothView,
@@ -34,7 +35,7 @@ export class PhotoBooth {
 
   handle(id: string, input: unknown, now = Date.now()): void {
     if (!input || typeof input !== "object") return;
-    const { action, reaction } = input as { action?: unknown; reaction?: unknown };
+    const { action, reaction, pose } = input as { action?: unknown; reaction?: unknown; pose?: unknown };
     if (action === "leave") {
       this.release(id);
       return;
@@ -47,9 +48,11 @@ export class PhotoBooth {
     if (action === "join" && !member) {
       if (this.captureAt) this.warn(id, "A picture is underway. Join after the shutter.");
       else if (this.members.length >= PHOTO_BOOTH.capacity) this.warn(id, "The Photo Booth is full.");
-      else this.members.push({ id, reaction: "smile" });
+      else this.members.push({ id, reaction: "smile", pose: "relaxed" });
     } else if (action === "react" && member && isPhotoReaction(reaction)) {
       member.reaction = reaction;
+    } else if (action === "pose" && member && isPhotoPose(pose)) {
+      member.pose = pose;
     } else if (action === "capture" && this.members[0]?.id === id && !this.captureAt) {
       this.captureAt = now + PHOTO_BOOTH.countdownMs;
     }
@@ -83,7 +86,9 @@ export class PhotoBooth {
   }
 
   restore(saved: PhotoBoothView | undefined): void {
-    this.members = saved?.members ?? [];
+    this.members = saved?.members.map((member) => ({
+      ...member, pose: isPhotoPose(member.pose) ? member.pose : "relaxed",
+    })) ?? [];
     this.captureAt = saved?.captureAt ?? 0;
   }
 }

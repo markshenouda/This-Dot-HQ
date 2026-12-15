@@ -123,7 +123,7 @@
 }
 
 .photo-station-controls,
-.photo-station-reactions,
+.photo-station-choices,
 .photo-station-notice { width: min(100%, 1200px); margin: 0 auto; }
 .photo-station-controls { display: flex; justify-content: space-between; align-items: center; gap: 8px 18px; }
 .photo-station-info { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; min-width: 0; }
@@ -136,25 +136,53 @@
 .photo-station-roster .is-photographer small:last-child { color: var(--gold); }
 .photo-station-notice { min-height: 1.45em; color: var(--ink-dim); font-size: 12px; line-height: 1.45; }
 
-.photo-station-reactions { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
-.photo-station-reaction-label { color: var(--ink-dim); font-size: 12px; white-space: nowrap; }
-.photo-station-reaction-choices { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; }
-.app-root .photo-station-reactions button { display: flex; gap: 6px; align-items: center; justify-content: center; padding: 3px; font-size: 11px; border-radius: 6px; }
-.photo-station-reactions button span { font-size: 18px; line-height: 1; }
-.app-root .photo-station-reactions button[aria-pressed="true"] { border-color: var(--gold); color: #fff3d9; background: #66513c; }
+.photo-station-choices { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 12px; }
+.photo-station-label { color: var(--ink-dim); font-size: 12px; font-weight: 600; }
+.photo-station-options { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; }
+.app-root .photo-station-choices button { display: flex; gap: 6px; align-items: center; justify-content: center; padding: 3px; font-size: 12px; border-radius: 6px; }
+.photo-station-choices button span { font-size: 18px; line-height: 1; }
+.app-root .photo-station-choices .secondary-button[aria-pressed="true"] { border-color: var(--gold); color: #fff3d9; background: #66513c; }
 .photo-station-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; }
 .photo-station-actions button { white-space: nowrap; }
 .photo-station-actions .text-button { min-height: 44px; padding: 0 6px; }
 
-@media (max-width: 760px) {
-  .photo-station-reactions { grid-template-columns: minmax(0, 1fr); gap: 5px; }
-  .app-root .photo-station-reactions button { flex-direction: column; gap: 3px; }
+@media (max-width: 990px) {
+  .app-root .photo-station-choices button { flex-direction: column; gap: 3px; font-size: 11px; }
 }
 
-@media (max-width: 510px) {
-  .photo-station-reaction-choices { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 710px) {
+  .photo-station-choices { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+}
+
+@media (max-width: 590px) {
+  .photo-station-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .photo-station-controls { flex-wrap: wrap; }
   .photo-station-actions { justify-content: flex-start; }
+}
+
+/* Keep the viewfinder in sight while choosing a pose on a landscape phone. */
+@media (min-width: 600px) and (max-height: 460px) {
+  .photo-station[open]:has(.photo-station-choices) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(310px, 47%, 460px);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .photo-station-header { padding: 6px 12px; }
+  .photo-station-header h2 { font-size: 20px; }
+  .photo-station-view { margin: 0 10px 6px; }
+  .photo-station-dock:has(.photo-station-choices) {
+    grid-area: 1 / 2 / -1;
+    align-content: safe center;
+    gap: 6px;
+    padding: 8px 12px;
+    overflow-y: auto;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+  .photo-station-choices { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .photo-station-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .photo-station-controls { flex-wrap: wrap; }
+  .photo-station-notice:empty { display: none; }
 }
 
 @keyframes photo-station-enter { from { opacity: 0; } to { opacity: 1; } }

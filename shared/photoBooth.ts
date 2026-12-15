@@ -33,9 +33,28 @@ export function isPhotoReaction(value: unknown): value is PhotoReaction {
   return typeof value === "string" && Object.hasOwn(PHOTO_REACTIONS, value);
 }
 
+export const PHOTO_POSES = {
+  relaxed: { label: "Relaxed", emoji: "🧍" },
+  wave: { label: "Wave", emoji: "👋" },
+  handsUp: { label: "Hands up", emoji: "🙌" },
+  heart: { label: "Heart", emoji: "🫶" },
+  thumbsup: { label: "Thumbs up", emoji: "👍" },
+  laugh: { label: "Laugh", emoji: "😂" },
+  shrug: { label: "Shrug", emoji: "🤷" },
+  flex: { label: "Flex", emoji: "💪" },
+} as const;
+
+export type PhotoPose = keyof typeof PHOTO_POSES;
+export const PHOTO_POSE_IDS = Object.keys(PHOTO_POSES) as PhotoPose[];
+
+export function isPhotoPose(value: unknown): value is PhotoPose {
+  return typeof value === "string" && Object.hasOwn(PHOTO_POSES, value);
+}
+
 export interface PhotoBoothMember {
   id: string;
   reaction: PhotoReaction;
+  pose: PhotoPose;
 }
 
 export interface PhotoBoothView {
@@ -57,4 +76,5 @@ export interface GroupPhoto {
 
 export type PhotoBoothAction =
   | { action: "join" | "leave" | "capture" }
-  | { action: "react"; reaction: PhotoReaction };
+  | { action: "react"; reaction: PhotoReaction }
+  | { action: "pose"; pose: PhotoPose };

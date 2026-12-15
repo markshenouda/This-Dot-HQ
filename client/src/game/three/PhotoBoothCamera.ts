@@ -1,11 +1,18 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import type { GroupPhoto, PhotoBoothSubject } from "@shared/photoBooth";
+import type { GroupPhoto, PhotoBoothSubject, PhotoPose } from "@shared/photoBooth";
 import { Avatar3D } from "./Avatar3D";
 import { lookForPlayer } from "./avatarConfigs";
 
 export const BOOTH_IMAGE = { width: 720, height: 396 };
 const FRONT_ROW_SIZE = 3;
+interface PortraitAvatar {
+  avatar: Avatar3D;
+  look: string;
+  pose: PhotoPose;
+  motion?: { start: number; move: (amount: number) => void };
+}
+
 const DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
   month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
 });
@@ -62,7 +69,7 @@ export class PhotoBoothCamera {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 12);
   private readonly interior = buildInterior();
-  private readonly avatars = new Map<string, { avatar: Avatar3D; look: string }>();
+  private readonly avatars = new Map<string, PortraitAvatar>();
   private signature: string | null = null;
   private frame = 0;
 
@@ -84,20 +91,25 @@ export class PhotoBoothCamera {
   preview(canvas: HTMLCanvasElement, subjects: PhotoBoothSubject[]): void {
     const signature = JSON.stringify(subjects);
     if (signature === this.signature) return;
-    const animate = this.signature === null && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const entering = this.signature === null && animate;
     this.signature = signature;
     cancelAnimationFrame(this.frame);
-    this.poseGroup(subjects);
-    if (!animate) {
-      this.draw(canvas, subjects.length);
-      return;
-    }
+    this.poseGroup(subjects, animate);
 
     const startedAt = performance.now();
     const glide = (now: number) => {
-      const time = Math.min(1, (now - startedAt) / 480);
+      const time = entering ? Math.min(1, (now - startedAt) / 480) : 1;
+      let moving = false;
+      for (const entry of this.avatars.values()) {
+        if (!entry.motion) continue;
+        const amount = THREE.MathUtils.smoothstep(now - entry.motion.start, 0, 320);
+        entry.motion.move(amount);
+        if (amount === 1) entry.motion = undefined;
+        else moving = true;
+      }
       this.draw(canvas, subjects.length, 1 - (1 - time) ** 3);
-      if (time < 1) this.frame = requestAnimationFrame(glide);
+      if (time < 1 || moving) this.frame = requestAnimationFrame(glide);
     };
     glide(startedAt);
   }
@@ -107,7 +119,8 @@ export class PhotoBoothCamera {
     const portrait = document.createElement("canvas");
     portrait.width = width;
     portrait.height = height;
-    this.poseGroup(photo.subjects);
+    // Every copy uses the final pose, even if a gesture just started locally.
+    this.poseGroup(photo.subjects, false);
     this.draw(portrait, photo.subjects.length);
 
     const print = document.createElement("canvas");
@@ -158,7 +171,7 @@ export class PhotoBoothCamera {
     ctx.drawImage(this.renderer.domElement, 0, 0);
   }
 
-  private poseGroup(subjects: PhotoBoothSubject[]): void {
+  private poseGroup(subjects: PhotoBoothSubject[], animate: boolean): void {
     const ids = new Set(subjects.map(({ id }) => id));
     for (const [id, { avatar }] of this.avatars) {
       if (ids.has(id)) continue;
@@ -175,9 +188,8 @@ export class PhotoBoothCamera {
       if (!entry || entry.look !== look) {
         entry?.avatar.destroy();
         const avatar = new Avatar3D({ look: lookForPlayer(subject.preset, subject.appearance), name: subject.name });
-        avatar.tick(0.5, 0);
         this.scene.add(avatar.root);
-        entry = { avatar, look };
+        entry = { avatar, look, pose: "relaxed" };
         this.avatars.set(subject.id, entry);
       }
       const rear = index >= frontCount;
@@ -187,6 +199,14 @@ export class PhotoBoothCamera {
       const x = (place - (rowCount - 1) / 2) * 0.80 + stagger;
       entry.avatar.root.position.set(x, rear ? 0.47 : 0, rear ? -0.35 : 0.40);
       entry.avatar.poseForPhoto(subject.reaction);
+      if (entry.pose !== subject.pose) {
+        entry.pose = subject.pose;
+        entry.motion = { start: performance.now(), move: entry.avatar.preparePhotoPose(subject.pose) };
+      }
+      if (!animate && entry.motion) {
+        entry.motion.move(1);
+        entry.motion = undefined;
+      }
     });
   }
 

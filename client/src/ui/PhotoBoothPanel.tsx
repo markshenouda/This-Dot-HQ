@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import {
   PHOTO_BOOTH,
+  PHOTO_POSES,
+  PHOTO_POSE_IDS,
   PHOTO_REACTIONS,
   PHOTO_REACTION_IDS,
   type PhotoBoothAction,
@@ -19,6 +21,30 @@ interface Print {
   title: string;
   description: string;
   capturedAt: number;
+}
+
+function PhotoChoices<Id extends string>({ label, ids, options, selected, onSelect, firstButton }: {
+  label: string;
+  ids: readonly Id[];
+  options: Record<Id, { label: string; emoji: string }>;
+  selected: Id;
+  onSelect: (id: Id) => void;
+  firstButton?: Ref<HTMLButtonElement>;
+}) {
+  return (
+    <div className="photo-station-choices" role="group" aria-label={label}>
+      <span className="photo-station-label">{label}</span>
+      <div className="photo-station-options">
+        {ids.map((id, index) => (
+          <button key={id} ref={index === 0 ? firstButton : undefined}
+            type="button" className="secondary-button" aria-pressed={selected === id}
+            onClick={() => onSelect(id)}>
+            <span aria-hidden="true">{options[id].emoji}</span>{options[id].label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function PhotoBoothPanel() {
@@ -143,18 +169,13 @@ export function PhotoBoothPanel() {
 
       <footer className="photo-station-dock">
         {self && !showingPrint && (
-          <div className="photo-station-reactions" role="group" aria-label="Choose a reaction">
-            <span className="photo-station-reaction-label">Your reaction</span>
-            <div className="photo-station-reaction-choices">
-              {PHOTO_REACTION_IDS.map((id) => (
-                <button key={id} ref={id === PHOTO_REACTION_IDS[0] ? firstReaction : undefined}
-                  type="button" className="secondary-button" aria-pressed={self.reaction === id}
-                  onClick={() => send({ action: "react", reaction: id })}>
-                  <span aria-hidden="true">{PHOTO_REACTIONS[id].emoji}</span>{PHOTO_REACTIONS[id].label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <>
+            <PhotoChoices label="Expression" ids={PHOTO_REACTION_IDS} options={PHOTO_REACTIONS}
+              selected={self.reaction} firstButton={firstReaction}
+              onSelect={(reaction) => send({ action: "react", reaction })} />
+            <PhotoChoices label="Pose" ids={PHOTO_POSE_IDS} options={PHOTO_POSES}
+              selected={self.pose} onSelect={(pose) => send({ action: "pose", pose })} />
+          </>
         )}
 
         <div className="photo-station-controls">
