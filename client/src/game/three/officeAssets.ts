@@ -358,6 +358,25 @@ function makeDesktopTexture(showPrompt = false): THREE.CanvasTexture {
   });
 }
 
+// Only the glass on the office CRTs uses these frames. Prepaint the
+// displaced rows once so a power fault never needs a canvas upload per tick.
+function makeSignalFault(desktop: THREE.CanvasTexture, frame: number) {
+  const map = canvasTexture(256, 170, (ctx, w, h) => {
+    ctx.drawImage(desktop.image, 0, 0, w, h);
+    ctx.fillStyle = "#0409188c";
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 13; i++) {
+      const y = (frame * 41 + i * 73) % (h - 15);
+      const offset = ((i + frame) % 5 - 2) * 26;
+      const height = 2 + (i * 7 + frame) % 13;
+      ctx.drawImage(desktop.image, 0, y * 2, w * 2, height * 2, offset, y, w, height);
+      ctx.fillStyle = ["#67e6dc", "#ed737a", "#a9bed1"][(frame + i) % 3];
+      ctx.fillRect(Math.max(0, offset), y, w - Math.abs(offset), i % 4 === 0 ? 5 : 1);
+    }
+  });
+  return new THREE.MeshBasicMaterial({ map, toneMapped: false, name: "CRT signal loss" });
+}
+
 function makeFabricTexture(): THREE.CanvasTexture {
   return canvasTexture(128, 128, (ctx, w, h) => {
     ctx.fillStyle = "#dfdcce";
@@ -442,6 +461,7 @@ export interface OfficeMaterials {
   screenTexture: THREE.MeshBasicMaterial;
   desktop: THREE.MeshBasicMaterial;
   desktopPrompt: THREE.MeshBasicMaterial;
+  desktopFaults: THREE.MeshBasicMaterial[];
   allTextures: THREE.Texture[];
   allMaterials: THREE.Material[];
 }
@@ -472,6 +492,7 @@ export async function loadOfficeMaterials(onTextureLoaded?: () => void): Promise
   const screenTexture = makeScreenTexture();
   const desktop = makeDesktopTexture();
   const desktopPrompt = makeDesktopTexture(true);
+  const desktopFaults = [0, 1, 2].map(frame => makeSignalFault(desktop, frame));
   const fabric = makeFabricTexture();
   fabric.wrapS = fabric.wrapT = THREE.RepeatWrapping;
   fabric.repeat.set(3, 2);
@@ -550,6 +571,7 @@ export async function loadOfficeMaterials(onTextureLoaded?: () => void): Promise
     coffeeSign: new THREE.MeshBasicMaterial({ map: coffeeSignTexture, toneMapped: false }),
     screenTexture: new THREE.MeshBasicMaterial({ map: screenTexture, toneMapped: false }),
     desktop: new THREE.MeshBasicMaterial({ map: desktop, toneMapped: false }),
+    desktopFaults,
     desktopPrompt: new THREE.MeshBasicMaterial({ map: desktopPrompt, toneMapped: false }),
     allTextures: [
       carpet,
@@ -562,6 +584,7 @@ export async function loadOfficeMaterials(onTextureLoaded?: () => void): Promise
       screenTexture,
       desktop,
       desktopPrompt,
+      ...desktopFaults.map(material => material.map!),
       fabric,
       coffeeSignTexture,
     ],
@@ -572,5 +595,6 @@ export async function loadOfficeMaterials(onTextureLoaded?: () => void): Promise
     (value): value is THREE.Material => value instanceof THREE.Material,
   );
 
+  materials.allMaterials.push(...desktopFaults);
   return materials;
 }

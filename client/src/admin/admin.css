@@ -773,3 +773,4 @@
     font-size: 2.1rem;
   }
 }
+.bo-controls select { padding:9px; background:#162631; color:#fff; border:1px solid #608590; border-radius:5px; max-width:100%; font:inherit; }

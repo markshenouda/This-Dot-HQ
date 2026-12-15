@@ -53,9 +53,7 @@ export interface DuelLock {
   eventId: string; round: number; turn: number;
   choice: CardFamily | DuelMove;
 }
-export type DuelAction =
-  | ({ game: "dot-clash"; action: "duel" } & DuelLock)
-  | { game: "dot-clash"; action: "leave-duel"; eventId: string };
+export type DuelAction = { game: "dot-clash"; action: "duel" } & DuelLock;
 
 export function duelMoves(fighter: DuelFighter): readonly DuelMove[] {
   return fighter.energy === DUEL.energy ? ["special", "guard", "feint"] : ["strike", "guard", "charge"];

@@ -9,6 +9,7 @@ import { CardEventNotice } from "./ui/cards/CardEventNotice";
 import { EventLeaderboardDialog } from "./ui/EventLeaderboard";
 
 const AdminDashboard = lazy(() => import("./admin/AdminDashboard"));
+const DuelTutorial = lazy(() => import("./ui/cards/DuelTutorial"));
 
 class SceneBoundary extends Component<
   { children: ReactNode },
@@ -54,6 +55,7 @@ export function App() {
   const bootAttempt = useGame((state) => state.bootAttempt);
   const powerOn = useGame((state) => state.powerOn);
   const hostedLobby = useGame((state) => state.screen === "game" ? state.view?.hostedLobby : null);
+  const seating = useGame((state) => state.screen === "game" && state.view?.cardEvent?.phase === "countdown");
   const OfficeCanvas = useMemo(() => lazy(() =>
     import("./game/OfficeCanvas").then((module) => ({ default: module.OfficeCanvas })),
   ), [bootAttempt]);
@@ -77,6 +79,7 @@ export function App() {
     );
   }
 
+  const waiting = hostedLobby && <HostedGameWaiting title={hostedLobby.title ?? EVENT_GAMES[hostedLobby.game]} />;
   return (
     <div className={`app-root ${screen === "lobby" ? "is-lobby" : "is-game"}`}>
       {(bootPhase === "loading" || bootPhase === "ready") && (
@@ -86,11 +89,15 @@ export function App() {
           </Suspense>
         </SceneBoundary>
       )}
-      {hostedLobby ? <HostedGameWaiting title={hostedLobby.title ?? EVENT_GAMES[hostedLobby.game]} /> :
+      {hostedLobby?.duel ? (
+        <Suspense fallback={waiting}>
+          <DuelTutorial key={hostedLobby.id} />
+        </Suspense>
+      ) : hostedLobby ? waiting : seating ? <CardEventNotice /> :
         screen === "lobby" ? <Lobby restoringSession={restoringSession} /> : bootPhase === "ready" ? <Hud /> : (
         <div className="lobby is-office-entry"><SystemLogin onPower={powerOn} requireActivation={false} /></div>
       )}
-      {!hostedLobby && screen === "game" && bootPhase === "ready" && (
+      {!hostedLobby && !seating && screen === "game" && bootPhase === "ready" && (
         <><CardEventNotice /><RcResultsDialog /><ShootoutResultsDialog /><SwagResultsDialog />
           <CardEventResultsDialog /><GolfResultsDialog /><EventLeaderboardDialog /></>
       )}

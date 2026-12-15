@@ -64,10 +64,6 @@ export class GroupSwagSprint {
     const sprint = this.active;
     const entry = sprint?.entries.get(id);
     if (!sprint || !entry || entry.left || action?.sprintId !== sprint.id) return;
-    if (action.action === "leave") {
-      this.leave(id, true, now);
-      return;
-    }
     if (action.action !== "ship" || now < sprint.startsAt || now >= sprint.endsAt ||
       entry.finishedAt !== null || action.order !== entry.shipped ||
       !Array.isArray(action.packed) || action.packed.length > SWAG_SPRINT.capacity ||
@@ -84,12 +80,11 @@ export class GroupSwagSprint {
     this.finishIfReady(sprint, now);
   }
 
-  leave(id: string, returnToOffice: boolean, now = Date.now()): void {
+  leave(id: string, now = Date.now()): void {
     const sprint = this.active;
     const entry = sprint?.entries.get(id);
     if (!sprint || !entry || entry.left) return;
     entry.left = true;
-    if (returnToOffice) this.place(id, entry.returnFloor);
     this.finishIfReady(sprint, now);
   }
 
@@ -148,6 +143,7 @@ export class GroupSwagSprint {
     for (const entry of entries) if (!entry.left) this.place(entry.id, entry.returnFloor);
   }
 
+  cancel() { this.active = null; }
   get running(): boolean { return this.active !== null; }
 
   get deadline(): number {

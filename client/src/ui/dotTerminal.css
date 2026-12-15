@@ -45,3 +45,16 @@
 @container (max-height: 340px) {
   .dot-actions { display: none; }
 }
+.dot-display { position:relative; min-height:0; min-width:0; }
+.dot-screen { position:absolute; inset:0; overflow:hidden; }
+.dot-screen .xterm { height:100%; }
+.dot-transcript { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:pre; }
+.dot-os { grid-template-columns:minmax(0,1fr); }
+.os95 .dot-os .dot-title { gap:.45em; font-size:.88em; }
+.os95 .dot-os .dot-title button,.os95 .dot-os .dot-actions button { color:#9fbdba; background:#102927; box-shadow:none; min-height:1.8em; }
+.os95 .dot-os .dot-title button[aria-pressed=true] { background:#184540; color:#95ffe8; box-shadow:inset 0 -2px #71efce; }
+.dot-os .dot-actions { gap:.3em; font-size:.88em; }
+.os95 .dot-os form { border-top:1px solid #245653; gap:.4em; }
+.os95 .dot-os form label { max-width:65%; font-size:.92em; color:#87e8c0; }
+.os95 .dot-os form input { padding:.2em; background:transparent; outline:0; }
+.os95 .dot-os form button { background:#143632; color:#aaf3df; box-shadow:none; min-height:1.6em; }

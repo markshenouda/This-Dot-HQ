@@ -40,7 +40,7 @@ if (!Object.hasOwn(STATION_ACTIVITIES, requested)) {
 }
 const game = requested as LabGameId;
 const mount = ACTIVITY_MOUNTS[game];
-const serverGames = new Set<LabGameId>(["swag-sprint", "find-bug"]);
+const serverGames = new Set<LabGameId>(["swag-sprint"]);
 
 // The lab is deterministic: seed the games' shuffle/route picks once.
 function mulberry32(seed: number): () => number {

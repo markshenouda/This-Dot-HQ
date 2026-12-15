@@ -15,19 +15,25 @@ function fixture() {
   return {ctx,entry,run};
 }
 
-test("Tanner follows the private machine, one step at a time, without performing a repair", () => {
+test("TannerCyber follows the private machine, one step at a time, without performing a repair", () => {
   const {ctx,entry,run} = fixture();
-  const next = () => guide(ctx, "Next hint");
+  let stage = "";
+  function next(question = "What should I do next?") {
+    const clue = guide(ctx, question, stage);
+    stage = clue.stage;
+    return clue;
+  }
   const before = structuredClone(ctx);
-  const first = next();
-  assert.equal(first.destination,"Building");
-  assert.notEqual(guide(ctx, "Next hint", first.stage).text,first.text);
+  assert.match(next().text,/systemctl status zeus/);
+  assert.match(run("systemctl status zeus").text,/OFFLINE/);
+  assert.match(next("online").text,/differs/);
+  assert.match(next("Zeus is offline").text,/cat \/dev\/journal/);
+  assert.match(run("cat /dev/journal").text,/fault/);
+  assert.match(next("B05 reports fault").text,/isolate the feed/);
   assert.equal(guide(ctx,"Where is B06?").rack,"B06");
   assert.deepEqual(before,ctx);
   run("monitor origin");
-  assert.equal(next().destination, "Jobs");
   run("queue pause");
-  assert.equal(next().destination, "Deployments");
   run("deploy 4.9");
   for (const [device,control] of [
     ["B06","feed"],["P04","power"],["B05","door"],["B05","drive"],["A05","spare"],
@@ -36,7 +42,8 @@ test("Tanner follows the private machine, one step at a time, without performing
     assert.equal(next().rack, device);
     operate(ctx.cluster,entry.machine,{action:"hardware",device,control});
   }
-  assert.equal(next().destination,"Storage");
+  assert.match(run("systemctl status zeus").text,/ONLINE/);
+  assert.equal(next().stage,"restore");
   assert.doesNotMatch(next().text,/J4[1-6]/);
   for (const cmd of ["journal restore","reconcile J42","reconcile J44"]) run(cmd);
   assert.equal(next().stage,"replay");
@@ -48,7 +55,7 @@ test("Tanner follows the private machine, one step at a time, without performing
   assert.deepEqual(entry.hints,[]);
 });
 
-test("Tanner omits operator data and accepts only bounded, non-secret questions", () => {
+test("TannerCyber omits operator data and accepts only bounded, non-secret questions", () => {
   const {ctx,run} = fixture();
   run("write personal sensitive-message");
   ctx.os.events.push({seq:1000, at:6500, text:"internal-only"});
@@ -63,7 +70,7 @@ test("Tanner omits operator data and accepts only bounded, non-secret questions"
   assert.equal(guide({...ctx, links:0},"Help").rack,"A06");
 });
 
-test("Tanner sends DeepSeek the selected clue and only recent hosted turns", () => {
+test("TannerCyber sends DeepSeek the selected clue and only recent hosted turns", () => {
   const { ctx } = fixture();
   const question = "Where is B06?";
   const hint = guide(ctx, question);
@@ -82,7 +89,7 @@ test("Tanner sends DeepSeek the selected clue and only recent hosted turns", () 
   assert.doesNotMatch(JSON.stringify(payload), /private-identity|Private Operator|old-turn|offline-turn/);
 });
 
-test("Tanner uses only complete, in-scope DeepSeek replies", () => {
+test("TannerCyber uses only complete, in-scope DeepSeek replies", () => {
   const reply = (content: unknown, finish_reason = "stop") =>
     ({ choices: [{ finish_reason, message: { content, reasoning_content: "hidden" } }] });
   assert.equal(deepSeekAnswer(reply("  Check the clock. ")), "Check the clock.");

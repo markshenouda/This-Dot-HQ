@@ -61,10 +61,6 @@ export class BasketballShootout {
     const active = this.active;
     const player = active?.entries.get(id);
     if (!active || !player || player.left || action?.shootoutId !== active.id) return;
-    if (action.action === "leave") {
-      this.leave(id, true, now);
-      return;
-    }
     if (action.action !== "shoot" || now < active.startsAt || now >= active.endsAt || player.shot ||
       action.attempt !== player.results.length || action.attempt >= attempts ||
       !Number.isFinite(action.yaw) || action.yaw < BASKETBALL_AIM.minYaw || action.yaw > BASKETBALL_AIM.maxYaw ||
@@ -79,14 +75,13 @@ export class BasketballShootout {
     };
   }
 
-  leave(id: string, returnToOffice: boolean, now = Date.now()): void {
+  leave(id: string, now = Date.now()): void {
     const active = this.active;
     const player = active?.entries.get(id);
     if (!active || !player || player.left) return;
     if (player.shot) this.resolve(player, Math.min(now, active.endsAt));
     player.left = true;
     player.withdrew = player.results.length < attempts;
-    if (returnToOffice) this.place(id, player.returnFloor);
     if ([...active.entries.values()].every((entry) => entry.left || entry.results.length === attempts))
       this.complete(this.hasFinishers(active) ? "complete" : "abandoned", now);
   }
@@ -157,6 +152,7 @@ export class BasketballShootout {
     for (const entry of rows) if (!entry.left) this.place(entry.id, entry.returnFloor);
   }
 
+  cancel() { this.active = null; }
   get running(): boolean { return this.active !== null; }
 
   get deadline(): number {

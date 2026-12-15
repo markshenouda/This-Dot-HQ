@@ -397,11 +397,7 @@ class NetClient {
     this.send("photo-booth", payload);
   }
   rcRace(payload: GroupRcAction): boolean {
-    if (payload.action === "drive" && !this.canSendMotion) return false;
-    if (!this.connected && payload.action === "leave") {
-      bus.emit("toast", { text: "Reconnecting. Try leaving the race again in a moment.", tone: "warn" });
-      return false;
-    }
+    if (!this.canSendMotion) return false;
     this.send("rc-race", payload);
     return true;
   }

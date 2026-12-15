@@ -1,4 +1,4 @@
-import type { Cluster } from "../../shared/blackout";
+import { clusterClock, type Cluster } from "../../shared/blackout";
 import { MAINFRAME, type MainframeView } from "../../shared/mainframe";
 import { hardwareReport, MAX_FILES, MAX_TEXT, processes, type DotFile, type DotOS, type Operator } from "./DotOS";
 
@@ -11,6 +11,8 @@ export const MANUAL = [
   "pwd   cd PATH   ls [PATH]   cat FILE   mkdir DIR   rm PATH",
   "write FILE TEXT   append FILE TEXT   cp FROM TO   backup   restore FILE   find NAME",
   "shutdown confirm   boot   reboot confirm   clear",
+  "ls -la /var/log   tail -f /var/log/booking-api.log   grep WARN /var/log/audit.log",
+  "systemctl status zeus   systemctl status booking-api   journalctl -u booking-api -f   top   df -h   free -m",
   "Read /sys/guide for a guided session. Use ↑ ↓ for history, Tab to complete.",
 ].join("\n");
 
@@ -42,8 +44,8 @@ export function resolvePath(cwd: string, input: string): string {
 
 const parent = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
 
-export function systemLog(os: DotOS) {
-  return os.events.map((e) => new Date(e.at).toISOString().slice(11, 19) + "  " + e.text).join("\n");
+export function systemLog(os: DotOS, cluster?:Cluster) {
+  return os.events.map((e) => (cluster ? clusterClock(cluster,e.at) : new Date(e.at).toISOString().slice(11, 19)) + "  " + e.text).join("\n");
 }
 
 export function volumes(os: DotOS, machine: MainframeView) {
@@ -61,13 +63,19 @@ export function filesystem(os: DotOS, machine: MainframeView, cluster?: Cluster)
   const tree = new Map<string, string | null>();
   for (const dir of ["/", "/sys", "/etc", "/dev", "/proc", "/log", "/spool", "/tape", "/work"]) tree.set(dir, null);
   tree.set("/sys/guide", GUIDE);
+  tree.set("/etc/hostname",os.appNode ? "api-01" : "dot-9");
   tree.set("/sys/help", MANUAL);
   tree.set("/sys/version", `DOT/OS ${os.release} · OPS on DOT-9`);
   tree.set("/etc/scheduler.conf", `slots=${os.slots}\npolicy=FIFO\nqueue_limit=8`);
   tree.set("/dev/hardware", hardwareReport(machine));
   tree.set("/dev/volumes", volumes(os, machine));
-  tree.set("/log/system", systemLog(os));
+  tree.set("/log/system", systemLog(os,cluster));
   if (cluster) {
+    tree.set("/var",null);
+    tree.set("/var/log",null);
+    tree.set("/var/log/syslog",systemLog(os,cluster));
+    tree.set("/var/log/booking-api.log",cluster.logs.join("\n"));
+    tree.set("/var/log/audit.log",cluster.incident?.audit.join("\n") ?? cluster.logs.filter(row=>row.includes("deploy")).join("\n"));
     tree.set("/log/bookings",cluster.logs.join("\n"));
     tree.set("/etc/booking.conf",["build="+cluster.release,"replicas="+cluster.replicas,
       "monitor="+cluster.source,"intake="+(cluster.paused ? "paused" : "open")].join("\n"));
@@ -76,7 +84,7 @@ export function filesystem(os: DotOS, machine: MainframeView, cluster?: Cluster)
     if (!cluster.cabinet.isolated && !cluster.cabinet.trip && os.services.spooler)
       for (let i=0;i<cluster.replicas;i++) tree.set("/proc/"+(4101+i),"booking-worker · queued " + cluster.queue);
   }
-  for (const row of processes(os)) tree.set("/proc/" + row.pid, `${row.name} · ${row.owner} · ${row.memory} MiB`);
+  if (!os.appNode) for (const row of processes(os)) tree.set("/proc/" + row.pid, `${row.name} · ${row.owner} · ${row.memory} MiB`);
   for (const j of os.jobs) if (j.output) tree.set("/spool/" + j.id, j.output);
   for (const f of os.files) tree.set(f.path, f.text);
   if (machine.tapeMounted)

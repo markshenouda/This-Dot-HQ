@@ -1306,6 +1306,7 @@ export function CamelCrossing({ playerName, foreground }: { playerName: string; 
     }
     if (event.code === "Space" && !(event.target instanceof HTMLButtonElement)) {
       event.preventDefault();
+      if (event.repeat) return;
       const status = roundRef.current.status;
       if (status === "playing" || status === "paused") pause();
       else start();

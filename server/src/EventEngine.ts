@@ -29,10 +29,11 @@ import {
   type StationDef,
 } from "../../shared/world";
 import { BOARD_NOTE_LIMIT } from "../../shared/activities";
-import { SOLO_GAMES, isSoloGame } from "../../shared/soloGames";
+import { GAME_STATIONS, isGameStation } from "../../shared/soloGames";
 import {
   ACTIVE_MS,
   HEARTBEAT_TIMEOUT_MS,
+  HOSTED_GAME_MIN_PLAYERS,
   EVENT_NAME,
   type AdminPlayer,
   type AdminSnapshot,
@@ -65,7 +66,7 @@ import { createMainframe, MAINFRAME_STEP_MS, measureLoad, readMainframe, type Ma
 import { nearOperations } from "../../shared/serverLayout";
 import { advanceSystem, createDotOS, dotOSView, serverRoomView, logOS, partitionLoad, type DotOS } from "./DotOS";
 import { announce, buildingStatus, checkAccess, createBuilding, dispatchElevator, dotNetView, postNote, readPage, syncBuilding } from "./Building";
-import { runDotCommand } from "./DotShell";
+import { record as incidentRecord } from "./Incident";
 import { B1_PASSWORD, BlackoutRace, execute, updateSession, type Session } from "./Blackout";
 import { commitLog, advanceCluster, createCluster, operate, sample } from "./Operations";
 import type { HostBlackout, Blackout, Cluster } from "../../shared/blackout";
@@ -108,6 +109,10 @@ import { GROUP_SWAG_PANEL } from "../../shared/swagSprint";
 import { GOLF_ID, GOLF_TITLE, GROUP_GOLF_PANEL } from "../../shared/deskGolf";
 import { GroupDeskGolf } from "./GroupDeskGolf";
 
+const GAME_INPUTS = new Set(["cards", "dance-off", "plane:throw", "maintenance",
+  "rc-race", SHOOTOUT_ID, GROUP_SWAG_PANEL, GROUP_GOLF_PANEL]);
+const GAME_ACTIVITIES = new Set(["Dance-off", ...GAME_STATIONS.values()]);
+
 export interface Client {
   sessionId: string;
   send(type: string, payload: unknown): void;
@@ -133,9 +138,9 @@ export interface EventTransport {
 }
 const CREATURE_HOME_VERSION = 1;
 const PHONE_LINES = [
-  "Pizza Friday Shuffleboard is ready in the break room.",
+  "Try Cup Catch at the water cooler on Floor 1.",
   "Try basketball or Desk Golf in the lounge on Floor 3.",
-  "Try Find the Bug in the QA lab on Floor 2.",
+  "Try Sticker Flick in the Swag Store on Floor 2.",
 ];
 function cleanName(value: unknown): string {
   if (typeof value !== "string") return "Guest";
@@ -301,9 +306,10 @@ export class EventEngine {
       "dot-clash": () => !!lobby.duel && this.cards.startDuel(scored, lobby.duel),
       [GOLF_ID]: () => this.golf.start(players, scored),
     } satisfies Record<HostedGameId, () => boolean>;
-    if (!start[game]()) return false;
-    this.waitingGame = null;
-    return true;
+    // A failed Start or canceled waiting room must leave the current games intact.
+    if (this.onlineCount() < HOSTED_GAME_MIN_PLAYERS[game] || (game === "dot-clash" && !lobby.duel)) return false;
+    this.interruptGames();
+    return start[game]();
   }
 
   cancelHostedGame(lobbyId: string): boolean {
@@ -352,12 +358,36 @@ export class EventEngine {
   }
 
   controlBlackout(action: HostBlackout) {
-    if (action.action === "trigger-blackout" && (this.waitingGame || this.hostedGameRunning ||
-        (action.scored && !this.eventStandings.canScore("blackout")))) return false;
+    if (action.action === "trigger-blackout" && action.scored && !this.eventStandings.canScore("blackout")) return false;
     const now = Date.now();
     if (!this.blackout.host(action, now, this.recordGame, () => crypto.randomUUID())) return false;
+    if (action.action === "trigger-blackout") this.interruptGames();
     if (action.action !== "extend-blackout") this.transition(now);
     return true;
+  }
+
+  private interruptGames() {
+    // Clear the rounds before releasing players. A normal leave can settle
+    // the last player's match, publish results and award coins.
+    this.waitingGame = null;
+    this.rcRace.cancel();
+    this.shootout.cancel();
+    this.swagSprint.cancel();
+    this.golf.cancel();
+    this.cards.cancelAll();
+    this.danceOff.reset();
+    for (const [id, player] of this.state.players) {
+      const p = this.presence.get(id);
+      if (!p) continue;
+      if (p.beforeGame) {
+        this.relocate(id, p.beforeGame.floor);
+        continue;
+      }
+      this.paperPlanes.release(id);
+      this.maintenance.release(id);
+      if (isCardTableSeat(player.seatId)) this.standUp(id, player);
+      if (GAME_ACTIVITIES.has(p.activity)) p.activity = "Exploring";
+    }
   }
 
   private transition(now: number) {
@@ -382,7 +412,7 @@ export class EventEngine {
     const p = this.state.players.get(id), presence = this.presence.get(id);
     const empty = { operator:null, mainframe:null, dotOS:null, serverRoom:null };
     if (!p || p.floor !== BASEMENT_FLOOR || !presence) return empty;
-    const session = this.blackout.entries.get(this.profileIds.get(id) ?? id);
+    const session = this.blackout.session(this.profileIds.get(id) ?? id);
     if (this.blackout.active && !session) return empty;
     const os = session?.os ?? this.dotOS;
     const machine = session?.machine ?? this.mainframe;
@@ -400,7 +430,7 @@ export class EventEngine {
   }
 
   snapshotFor(id: string, snapshot = this.view()): OfficeView {
-    const privateRoom = this.blackout.active && this.state.players.get(id)?.floor === BASEMENT_FLOOR;
+    const privateRoom = this.blackout.active && !this.blackout.view.scenario && this.state.players.get(id)?.floor === BASEMENT_FLOOR;
     const players = privateRoom ? snapshot.players.filter(p => p.id === id || p.floor !== BASEMENT_FLOOR) : snapshot.players;
     return { ...snapshot, players, ...this.b1View(id) };
   }
@@ -411,10 +441,10 @@ export class EventEngine {
     const presence = this.presence.get(id);
     const b = this.blackout.view;
     if (!player?.connected || player.floor !== BASEMENT_FLOOR || !presence?.root || !presence.atConsole ||
-        !nearOperations(player.x, player.y, 0.4) || this.waitingGame || this.hostedActivity(id) ||
+        !nearOperations(player.x, player.y, 0.4) || this.waitingGame || this.cards.seating || this.hostedActivity(id) ||
         player.seatId || player.drinking || player.eatingUntil || ridingCreature(this.state, id) ||
         this.personalMountFor(id) || b.runId !== runId || b.phase === "briefing") return;
-    const entry = this.blackout.entries.get(this.profileIds.get(id) ?? id);
+    const entry = this.blackout.session(this.profileIds.get(id) ?? id);
     if (b.phase === "running" && (!entry || entry.time !== null || Date.now() >= b.endsAt)) return;
     const { operator, mainframe } = this.b1View(id);
     const os = entry?.os ?? this.dotOS;
@@ -427,7 +457,7 @@ export class EventEngine {
     const client = this.client(id);
     const physical = type === "b1" && payload?.action === "hardware";
     const deny = (error:string) => {
-      if (type === "dot-os") client.send("dot-os:reply",{cwd:"/work",input:"",text:error,error:true});
+      if (type === "dot-os") client.send("dot-os:reply",{tab:payload?.tab===1?1:0,cwd:"/work",input:"",text:error,error:true});
       else if (payload?.action === "login") client.send("b1:access",{target:"root",ok:false,error});
       else presence.b1Reply = error;
     };
@@ -459,15 +489,22 @@ export class EventEngine {
       if (!device || distance(device.approachX,device.approachZ,player.x,player.y) > 1.1)
         return deny("Walk to the cabinet to operate it.");
       presence.b1Reply = operate(c,machine,payload);
+      if (presence.b1Reply.endsWith("changed")) incidentRecord(c,player.name,presence.b1Reply);
       return;
     }
     if (type === "b1" && payload?.action !== "execute") return;
     const command = type === "dot-os" ? payload : {cwd:"/work",line:payload.command};
-    const reply = execute(c,os,machine,reading,actor,command,now,session?.hints ?? []);
+    const reply = execute(c,os,machine,reading,actor,command,now,session?.hints ?? [],this.dotOS.system);
     if (reply.verified && session) this.blackout.verify(session,now);
-    if (type === "dot-os") client.send("dot-os:reply",reply);
+    if (type === "dot-os") client.send("dot-os:reply",{...reply,tab:payload?.tab===1?1:0});
     else presence.b1Reply = reply.text;
-    if (session?.time != null) return "blackout-verified" as const;
+    if (session?.time != null) {
+      if (this.blackout.team) {
+        this.blackout.finish(now,this.recordGame);
+        this.transition(now);
+      }
+      return "blackout-verified" as const;
+    }
   }
 
   join(token: string | null, options: JoinOptions) {
@@ -579,11 +616,11 @@ export class EventEngine {
     }
   }
   private removePlayer(id: string) {
-    this.rcRace.leave(id, false);
-    this.shootout.leave(id, false);
-    this.swagSprint.leave(id, false);
-    this.golf.leave(id, false);
-    this.cards.leaveEvent(id, false);
+    this.rcRace.leave(id);
+    this.shootout.leave(id);
+    this.swagSprint.leave(id);
+    this.golf.leave(id);
+    this.cards.leaveEvent(id);
     this.danceOff.release(id);
     this.photoBooth.release(id);
     this.paperPlanes.release(id, true);
@@ -615,12 +652,16 @@ export class EventEngine {
       client.send("pong", { serverTime: presence.lastSeenAt, seq, at });
       return;
     }
+    // Dot Bluff assigns seats at the end of the countdown. No side games in the interim.
+    if (this.cards.seating) return;
     if (type === "personal-mount" || type === "camel") {
+      if (this.waitingGame || this.hostedActivity(id) || (this.blackout.active && payload?.action === "claim")) return;
       this.handlePersonalMount(client, player, payload);
       return;
     }
     if (type === "activity") {
       const activity = payload?.activity;
+      if (this.blackout.active && isGameStation(activity)) return;
       presence.atConsole = activity === "server-console" && player.floor === BASEMENT_FLOOR;
       // Input updates repeat the active station. Only a new visit clears the display.
       if (!payload?.input && (presence.atConsole || activity === "rack-inspection")) presence.b1Reply = "";
@@ -628,21 +669,15 @@ export class EventEngine {
       if (this.waitingGame) return;
       const riding = ridingCreature(this.state, id);
       const personal = this.personalMountFor(id);
-      presence.activity = this.hostedActivity(id) ?? (this.danceOff.isDancing(id) ? "Dance-off" : riding ? `Riding the ${riding}` : personal ? `Riding ${personalMountLabel(personal.ownerName, personal.kind)}` : isSoloGame(activity)
-        ? SOLO_GAMES[activity].title
-        : activity === "basketball"
-          ? "Basketball"
-          : activity === "copier"
-            ? "Paper Jam (copier)"
-          : activity === "card-table"
-            ? "Card table"
-          : activity === "computer"
-            ? "Computer"
-            : activity === "photo-booth"
-              ? "Photo Booth"
-              : activity === "server-console" || activity === "rack-inspection"
-                ? "Server diagnostics"
-                : "Exploring");
+      presence.activity = this.hostedActivity(id) ?? (
+        this.danceOff.isDancing(id) ? "Dance-off" :
+        riding ? `Riding the ${riding}` :
+        personal ? `Riding ${personalMountLabel(personal.ownerName, personal.kind)}` :
+        activity === "computer" ? "Computer" :
+        activity === "photo-booth" ? "Photo Booth" :
+        activity === "server-console" || activity === "rack-inspection" ? "Server diagnostics" :
+        GAME_STATIONS.get(activity) ?? "Exploring"
+      );
       if (payload?.input === true) presence.lastActiveAt = Date.now();
       return;
     }
@@ -650,6 +685,7 @@ export class EventEngine {
       return this.handleB1(id,player,presence,type,payload);
     }
     if (this.waitingGame) return;
+    if (this.blackout.active && GAME_INPUTS.has(type)) return;
     if (type !== "move" || payload?.moving === true)
       presence.lastActiveAt = Date.now();
     if (type === "rc-race") {
@@ -749,6 +785,7 @@ export class EventEngine {
     this.swagSprint.tick(now);
     this.golf.tick(now);
     this.maintenance.tick(now);
+    this.blackout.advance(now);
     if (this.blackout.deadline && now >= this.blackout.deadline) {
       this.blackout.finish(this.blackout.deadline,this.recordGame);
       this.transition(now);
@@ -790,7 +827,7 @@ export class EventEngine {
       ...this.kitchen.deadlines,
       ...this.maintenance.deadlines,
       // Between operator visits the machine catches up on the next office event.
-      this.basementOccupied ? this.mainframe.sampledAt + MAINFRAME_STEP_MS : 0,
+      this.basementOccupied || this.blackout.team ? this.mainframe.sampledAt + MAINFRAME_STEP_MS : 0,
       this.blackout.deadline,
       ...this.cards.deadlines,
       ...this.waterUntil.values(),
@@ -930,7 +967,7 @@ export class EventEngine {
           view, updatedAt, online: this.onlineCount(),
           blackout: this.blackout.active ? this.adminBlackout() : { ...this.blackout.view, operators: [] },
           scoredRoundUsed: !this.eventStandings.canScore("blackout"),
-          canPrepare: !this.waitingGame && !this.hostedGameRunning,
+          canPrepare: !this.blackout.active,
         };
       case "group-games":
         return {
@@ -1184,6 +1221,7 @@ export class EventEngine {
     this.paperPlanes.restore(saved.paperPlanes);
     this.danceOff.restore(saved.danceOff);
     this.photoBooth.restore(saved.photoBooth);
+    if (this.blackout.active) this.interruptGames();
   }
   private handleMove(client: Client, payload: MovePayload) {
     const player = this.state.players.get(client.sessionId);
@@ -1736,6 +1774,8 @@ export class EventEngine {
     )
       return;
     if (player.drinking || player.eatingUntil) return;
+    if (this.blackout.active && (isGameStation(payload.stationId) || isCardTableSeat(payload.stationId)))
+      return this.rejectInteract(client, player, payload.stationId, "unavailable");
     const personalChoice = /^mount:([^:]+):([^:]+):(mount|dismount)$/.exec(payload.stationId);
     if (personalChoice && isPersonalMountKind(personalChoice[1])) {
       if (personalChoice[3] === "mount") this.mountPersonalMount(client, player, personalChoice[1], personalChoice[2]);
@@ -1995,11 +2035,11 @@ export class EventEngine {
     const moving = [...this.state.players].filter(([id, player]) => player.floor === from &&
       (playerId === undefined || id === playerId));
     for (const [id] of moving) {
-      this.rcRace.leave(id, false);
-      this.shootout.leave(id, false);
-      this.swagSprint.leave(id, false);
-      this.golf.leave(id, false);
-      this.cards.leaveEvent(id, false);
+      this.rcRace.leave(id);
+      this.shootout.leave(id);
+      this.swagSprint.leave(id);
+      this.golf.leave(id);
+      this.cards.leaveEvent(id);
       this.relocate(id, to);
       this.toast(this.client(id), `The event host moved you to ${floorLabel(to)}.`);
     }

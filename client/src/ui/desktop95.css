@@ -205,7 +205,8 @@
 .ta-line b { display: block; color: var(--navy); margin-bottom: .1em; }
 .ta-line .os-icon { width: 2.8em; height: 2.8em; }
 .ta-line svg.os-icon { padding: .35em; }
-.ta-line div { min-width: 0; white-space: pre-wrap; }
+.ta-line div { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.ta-line code { background: #def0f1; color: #00504d; padding: .07em .23em; font: bold 1em/1.45 monospace; }
 .ta-chat [role=alert] { color: #8c190d; }
 .ta-chat form button { font-weight: bold; min-width: 4em; }
 .ta-chat > small, .os-monitor > small { box-shadow: inset 1px 1px #888, inset -1px -1px #fff; padding: .21em .46em; }
@@ -260,6 +261,14 @@
   .os-shortcuts { display: flex; height: 4.4em; overflow-x: auto; gap: 0; }
   .os95 .os-shortcuts button { min-width: 6.8em; font-size: 12px; }
   .os-shortcuts .os-icon { height: 2em; width: 2em; }
+  .os-desk.desktop .os-shortcuts {
+    display: grid;
+    grid-template: repeat(4, 1fr) / repeat(3, minmax(0, 1fr));
+    grid-auto-flow: row;
+    height: 100%;
+  }
+  .os95 .desktop .os-shortcuts button { min-width: 0; font-size: clamp(11px, 3.4cqw, 13px); }
+  .desktop .os-shortcuts .os-icon { width: min(3em, 8cqh); height: min(3em, 8cqh); }
   .os95 .os-taskbar button.os-tile, .os95 .os-max, .os-taskbar button > span, .os-tray span { display: none; }
   .os-title { cursor: default; }
   .os95 .os-taskbar button { padding-inline: .45em; min-height: 2.24em; }
@@ -267,7 +276,11 @@
   .os95 input { font-size: 16px; }
   .os-taskbar { gap: .2em; }
 }
+@container glass (max-height: 490px) and (min-width: 390px) {
+  .os-desk.desktop .os-shortcuts { grid-template: repeat(3, 1fr) / repeat(4, minmax(0, 1fr)); }
+}
 @container glass (max-height: 345px) {
+  .desktop .os-shortcuts .os-icon { display: block; }
   .os95 .os-shortcuts button { min-width: 6em; }
   .os-shortcuts .os-icon { display: none; }
   .os-shortcuts { height: 2.5em; }

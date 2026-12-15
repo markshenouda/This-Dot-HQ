@@ -59,7 +59,7 @@ export function SnakeGame({ playerName, foreground }: { playerName: string; fore
   return <div className="os-app arcade-app" ref={game} tabIndex={0} aria-label="Snake arcade" onKeyDown={(event) => {
     const directions: Record<string, Point> = { ArrowUp: { x: 0, y: -1 }, w: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 }, s: { x: 0, y: 1 }, ArrowLeft: { x: -1, y: 0 }, a: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, d: { x: 1, y: 0 } };
     if (directions[event.key]) { event.preventDefault(); turn(directions[event.key]); }
-    if (event.code === "Space" && !(event.target instanceof HTMLButtonElement)) { event.preventDefault(); if (round.status === "playing" || round.status === "paused") pause(); else start(); }
+    if (event.code === "Space" && !(event.target instanceof HTMLButtonElement)) { event.preventDefault(); if (event.repeat) return; if (round.status === "playing" || round.status === "paused") pause(); else start(); }
   }}>
     <div className="arcade-heading"><div><small>DOT ARCADE · 01</small><h3>Snake</h3></div><span>Score <strong aria-label="Snake score">{round.score}</strong></span><span>Best <strong aria-label="Snake high score">{best}</strong></span></div>
     <div className="arcade-board"><canvas ref={canvas} width={288} height={288} aria-label="Snake game board" />{round.status !== "playing" && <div className="arcade-overlay"><strong>{round.status === "ready" ? "One more little round?" : round.status === "paused" ? "Paused" : round.status === "won" ? "You filled the board!" : "Game over"}</strong><button type="button" className="os-primary" onClick={() => round.status === "paused" ? pause() : start()}>{round.status === "paused" ? "Resume game" : round.status === "ready" ? "Start game" : "Play again"}</button></div>}</div>

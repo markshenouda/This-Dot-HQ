@@ -60,7 +60,6 @@ export class GroupDeskGolf {
     const tournament = this.active;
     const entry = tournament?.entries.get(id);
     if (!tournament || !entry || entry.left || action?.golfId !== tournament.id) return;
-    if (action.action === "leave") { this.leave(id, true, now); return; }
     if (now < tournament.startsAt || now >= tournament.endsAt || entry.shot || entry.finishedAt !== null || action.hole !== entry.hole) return;
 
     if (action.action === "next" && entry.scorecard[entry.hole]) {
@@ -93,7 +92,7 @@ export class GroupDeskGolf {
     }
   }
 
-  leave(id: string, returnToOffice: boolean, now = Date.now()): void {
+  leave(id: string, now = Date.now()): void {
     const tournament = this.active;
     const entry = tournament?.entries.get(id);
     if (!tournament || !entry || entry.left) return;
@@ -101,7 +100,6 @@ export class GroupDeskGolf {
     entry.left = true;
     entry.shot = null;
     entry.strokeResult = null;
-    if (returnToOffice) this.place(id, entry.returnFloor);
     this.finishIfReady(tournament, now);
   }
 
@@ -161,6 +159,7 @@ export class GroupDeskGolf {
     for (const entry of entries) if (!entry.left) this.place(entry.id, entry.returnFloor);
   }
 
+  cancel() { this.active = null; }
   get running(): boolean { return this.active !== null; }
 
   get deadline(): number {

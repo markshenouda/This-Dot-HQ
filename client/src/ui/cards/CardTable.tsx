@@ -24,9 +24,9 @@ export function CardTable() {
           cards?.mode === "solo" ? "Private game · computer opponents" : "Shared office table"}</small>}</div>
       <div className="event-coin-actions">
         <EventCoinBadge />
-        <button type="button" className="card-seat-exit" onClick={() => reading ? bus.emit("cards:control", "close-folio") : close(null)}>
-          {reading ? "Back to table" : hosted ? "Leave event" : "Stand up"} <kbd>Esc</kbd>
-        </button>
+        {(!hosted || reading) && <button type="button" className="card-seat-exit" onClick={() => reading ? bus.emit("cards:control", "close-folio") : close(null)}>
+          {reading ? "Back to table" : "Stand up"} <kbd>Esc</kbd>
+        </button>}
       </div>
     </header>
     <footer className="card-seat-footer">

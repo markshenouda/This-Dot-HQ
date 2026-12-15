@@ -18,7 +18,7 @@ import { PHOTO_BOOTH } from "@shared/photoBooth";
 import { GROUP_RC_PANEL, RC_FLOOR } from "@shared/rcRace";
 import { GROUP_SWAG_PANEL } from "@shared/swagSprint";
 import { GOLF_ID, GROUP_GOLF_PANEL } from "@shared/deskGolf";
-import { DESK_GOLF, SOLO_GAMES, isSoloGame, type StationGameId } from "@shared/soloGames";
+import { DESK_GOLF, SOLO_GAMES, isGameStation, isSoloGame, type StationGameId } from "@shared/soloGames";
 import { isKitchenStation } from "@shared/food";
 import { FRONT, MIDDLE, OPERATIONS, REAR } from "@shared/serverLayout";
 import { isMaintenanceGame } from "@shared/maintenance";
@@ -44,8 +44,8 @@ import type {
   OfficeView,
   PlayerView,
 } from "@shared/protocol";
-import { useGame, type Prompt } from "../../store";
-import { bus } from "../bus";
+import { useGame, waitingForHost, type Prompt } from "../../store";
+import { bus, type HoldPhase } from "../bus";
 import { canAlignMonitor, COMPACT_DOT9, DOT9_CRT, OFFICE_CRT, rackView, type MonitorFrame } from "../computerView";
 import { canAlignCopier, COPIER_SCREEN_WIDTH, copierWidthInPixels } from "../copierView";
 import { inputState } from "../input";
@@ -227,7 +227,7 @@ export class OfficeScene {
     const self = net.latest?.players.find((player) => player.id === net.selfId);
     return {
       active: useGame.getState().screen === "game" && net.connected &&
-        Boolean(self?.connected && self.floor === DISCO_FLOOR),
+        Boolean(self?.connected && self.floor === DISCO_FLOOR && net.latest?.building.mode !== "blackout"),
       serverTime: net.serverNow(),
     };
   });
@@ -236,6 +236,7 @@ export class OfficeScene {
   private cardControlsSignature = "";
   private lastCardControlsAt = 0;
   private golf: GolfGame | null = null;
+  private holdSource: "keyboard" | "pointer" | null = null;
   private stationActivity: StationActivity | null = null;
   private rcRaceSession: string | null = null;
   private swagSprintSession: string | null = null;
@@ -271,6 +272,7 @@ export class OfficeScene {
   private fpLight: THREE.SpotLight | null = null;
   private fpLightTarget: THREE.Object3D | null = null;
   private dim = 0;
+  private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   private emergency = new THREE.PointLight(0xff6034, 0, 13, 1.6);
   private previewTime = 0;
   private dragging = false;
@@ -433,6 +435,7 @@ export class OfficeScene {
   // -----------------------------------------------------------------------
   private onVisibility = (): void => {
     if (document.visibilityState === "hidden") {
+      this.onBlur();
       cancelAnimationFrame(this.frame);
       this.frame = 0;
       return;
@@ -454,7 +457,7 @@ export class OfficeScene {
     if (preview && time - this.lastFrameAt < PREVIEW_FRAME_INTERVAL) return;
     this.lastFrameAt = time;
     const dt = Math.min(preview ? 0.1 : 0.05, this.clock.getDelta());
-    if (!preview && net.latest?.hostedLobby) return;
+    if (!preview && waitingForHost(net.latest)) return;
     this.previewTime += dt;
 
     this.syncPlayers();
@@ -463,7 +466,7 @@ export class OfficeScene {
     this.discoAudio.update();
     const view = net.latest, state = useGame.getState();
     const emergency = view?.building.mode === "blackout";
-    this.dim = THREE.MathUtils.damp(this.dim, emergency ? 1 : 0, 2.6, dt);
+    this.dim = THREE.MathUtils.damp(this.dim, emergency ? 1 : 0, emergency ? 9 : 2.6, dt);
     // Only the cabin has independent power. Keep the outage fade running during the trip.
     const fade = state.elevatorOpen ? 0 : this.dim;
     const hall = this.currentOffice?.serverRoom;
@@ -501,9 +504,21 @@ export class OfficeScene {
       this.closeFirstPersonGame();
       this.openGolf(golf.id);
     }
-    if (view) hall?.update(view, dt, fade);
-    if (view?.maintenance) {
-      this.currentOffice?.maintenance.update(view, state.worldPanel === "find-bug");
+    const outageMs = view?.building.cachedAt == null ? 0 : Math.max(0, net.serverNow() - view.building.cachedAt);
+    const motion = !this.reducedMotion.matches;
+    if (view) hall?.update(view, dt, fade, emergency && motion ? outageMs : null);
+    if (this.currentOffice && !hall) {
+      // Stagger signal loss by desk. B1 and the player's UI never use this material.
+      const monitors = this.currentOffice.officeMonitors;
+      const { desktop, desktopFaults } = this.materials;
+      for (let i = 0; i < monitors.length; i++) {
+        const monitor = monitors[i];
+        const phase = ((motion ? outageMs : 0) + i * 1171) % 5400;
+        const fault = emergency && (phase < 1350 || (phase > 2950 && phase < 3480));
+        const prompt = monitor === this.localComputerScreen?.mesh && state.prompt?.id === "computer";
+        monitor.material = fault ? desktopFaults[Math.floor(phase / 145) % desktopFaults.length]
+          : prompt ? this.materials.desktopPrompt : desktop;
+      }
     }
     const kitchen = net.latest?.kitchen;
     if (kitchen) this.currentOffice?.kitchen?.update(kitchen, dt, time, Math.hypot(this.localX - 8.3, this.localZ + 6.8) < 5, net.serverNow());
@@ -512,7 +527,7 @@ export class OfficeScene {
     this.updateLocal(dt, time);
     this.updateRemotes(dt, time);
     if (this.local) this.currentOffice?.receptionist?.update(dt, time,
-      this.localX, this.localZ, state.worldPanel === "reception", emergency);
+      this.localX, this.localZ, state.worldPanel === "reception", emergency ? outageMs : null);
     this.updatePersonalMounts(dt, time);
     this.positionCreatures();
     this.positionPersonalMounts();
@@ -996,6 +1011,7 @@ export class OfficeScene {
   private togglePaperPlanes(): void {
     const state = useGame.getState();
     if (state.paperPlaneMode) { state.setPaperPlaneMode(false); return; }
+    if (net.latest?.building.mode === "blackout") return;
     if (state.screen !== "game" || !this.local || !net.connected || this.localDancing || state.worldPanel ||
       state.elevatorOpen || state.emoteWheel || state.rosterOpen) return;
     const self = net.latest?.players.find((player) => player.id === net.selfId);
@@ -1244,6 +1260,8 @@ export class OfficeScene {
   }
 
   private interactionChoice(): InteractionChoice | null {
+    const view = net.latest;
+    const outage = view?.building.mode === "blackout";
     if (this.localMountKind) {
       const station = nearestStation(this.localX, this.localZ, this.floor);
       if (station?.station.id === "elevator") {
@@ -1262,7 +1280,7 @@ export class OfficeScene {
       };
     }
     if (this.localSeatId) {
-      if (isCardTableSeat(this.localSeatId)) {
+      if (!outage && isCardTableSeat(this.localSeatId)) {
         return { id: "card-table", kind: "station", label: "Play cards at the table", icon: "game", network: false };
       }
       const seat = seatById(this.localSeatId, this.floor);
@@ -1271,9 +1289,9 @@ export class OfficeScene {
       }
       return { id: "stand", kind: "station", label: "Stand up", icon: "chair", network: true };
     }
-    const station = nearestStation(this.localX, this.localZ, this.floor);
+    const station = nearestStation(this.localX, this.localZ, this.floor,
+      outage ? station => !isGameStation(station.id) : undefined);
     const seat = nearestSeat(this.localX, this.localZ, this.floor);
-    const view = net.latest;
     const stationChoice = station
       ? {
           id: station.station.id,
@@ -1331,7 +1349,7 @@ export class OfficeScene {
     const target = stationChoice;
     const atCubicleEntrance = seat?.seat.computer && seat.distance <= 0.94 &&
       Math.abs(this.localX - seat.seat.x) <= 0.65 && this.localZ < seat.seat.z;
-    if (seat && (atCubicleEntrance || !target || seat.distance < target.distance)) {
+    if (seat && !(outage && isCardTableSeat(seat.seat.id)) && (atCubicleEntrance || !target || seat.distance < target.distance)) {
       const occupied = view?.players.some((player) => player.floor === this.floor && player.seatId === seat.seat.id);
       return {
         id: seat.seat.id,
@@ -1459,7 +1477,7 @@ export class OfficeScene {
   private tryInteract = (): void => {
     const state = useGame.getState();
     if (
-      state.screen !== "game" || net.latest?.hostedLobby ||
+      state.screen !== "game" || waitingForHost(net.latest) ||
       !this.local ||
 
       state.emoteWheel ||
@@ -1516,7 +1534,7 @@ export class OfficeScene {
       this.keys.clear(); useGame.getState().setWorldPanel("server-console"); return;
     }
     if (isMaintenanceGame(stationId)) {
-      const ownerId = stationId === "find-bug" ? net.latest?.maintenance.qa.ownerId : net.latest?.maintenance.patch.ownerId;
+      const ownerId = net.latest?.maintenance.patch.ownerId;
       if (ownerId && ownerId !== net.selfId) { useGame.getState().addToast("A coworker is using this bench. Give them a moment."); return; }
     }
     if (isKitchenStation(stationId)) {
@@ -1645,6 +1663,7 @@ export class OfficeScene {
   }
 
   private closeFirstPersonGame(): void {
+    this.holdSource = null;
     const mount = this.currentOffice?.rcPitMount;
     if (this.rcRaceSession && mount) {
       mount.visible = true;
@@ -1717,8 +1736,6 @@ export class OfficeScene {
     if (!atCardTable && !atCardEvent && this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     const inGame = state.screen === "game" && Boolean(this.local);
     const copierScreenRef = this.currentOffice?.copierScreen;
-    const shuffleboardSign = this.currentOffice?.shuffleboardSign;
-    if (shuffleboardSign) shuffleboardSign.visible = !(inGame && state.worldPanel === "fridge");
     const golfSign = this.currentOffice?.golfSign;
     if (golfSign) golfSign.visible = !(inGame && this.golf);
     if (inGame && state.elevatorOpen) {
@@ -1825,8 +1842,6 @@ export class OfficeScene {
     }
     if (inGame && this.localComputerScreen) {
       const focusScreen = state.worldPanel === "computer";
-      this.localComputerScreen.mesh.material = state.prompt?.id === "computer"
-        ? this.materials.desktopPrompt : this.materials.desktop;
       if (focusScreen) this.renderer.domElement.style.cursor = "";
       this.updateComputerCamera(this.localComputerScreen, focusScreen, dt);
       return;
@@ -2137,24 +2152,16 @@ export class OfficeScene {
       if (action === "shoot") this.basketball?.shoot();
       else this.basketball?.replay();
     }));
-    this.offs.push(bus.on("golf", (event) => {
-      if (event.action === "putt") this.golf?.putt();
-      else if (event.action === "advance") this.golf?.advance();
-      else if (event.action === "power") this.golf?.power(event.value);
-    }));
+    this.offs.push(bus.on("golf", () => this.golf?.advance()));
+    this.offs.push(bus.on("hold", (phase) => this.handleHold("pointer", phase)));
     this.offs.push(bus.on("activity", (event) => {
       if (event.action === "primary") this.stationActivity?.primary(this.camera);
-      else if (event.action === "power") this.stationActivity?.power(event.value);
-      else if (event.action === "joystick") this.stationActivity?.joystick(event.x, event.y, event.active);
-      else if (this.stationActivity && this.stationActivity.key(event.key, event.down)) {
-        if (event.down) this.keys.add(event.key);
-        else this.keys.delete(event.key);
-      }
+      else this.stationActivity?.joystick(event.x, event.y, event.active);
     }));
     this.offs.push(useGame.subscribe((state, previous) => {
       if (state.screen !== previous.screen) this.discoAudio.update();
       if (state.scoreboard && !previous.scoreboard) this.onBlur();
-      if (state.view?.hostedLobby && !previous.view?.hostedLobby) {
+      if (waitingForHost(state.view) && !waitingForHost(previous.view)) {
         this.onBlur();
         this.stationActivity?.joystick(0, 0, false);
         inputState.joyX = inputState.joyY = 0;
@@ -2263,7 +2270,7 @@ export class OfficeScene {
   // Card reference pages get Escape before the general HUD's stand-up shortcut,
   // including after hot reload or reconnect changes listener registration order.
   private onCardKeyDown = (event: KeyboardEvent): void => {
-    if (!this.cardTable || net.latest?.hostedLobby || useGame.getState().scoreboard) return;
+    if (!this.cardTable || waitingForHost(net.latest) || useGame.getState().scoreboard) return;
     const target = event.target as HTMLElement | null;
     if (target && (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)) return;
     if (!["Escape", "ArrowLeft", "ArrowRight"].includes(event.key) && target instanceof HTMLButtonElement) return;
@@ -2273,8 +2280,20 @@ export class OfficeScene {
     }
   };
 
+  private handleHold(source: "keyboard" | "pointer", phase: HoldPhase): void {
+    if (phase === "start") {
+      if (this.holdSource || waitingForHost(net.latest) || useGame.getState().scoreboard) return;
+      this.holdSource = source;
+    } else {
+      if (this.holdSource !== source) return;
+      this.holdSource = null;
+    }
+    this.golf?.hold(phase);
+    this.stationActivity?.hold(phase);
+  }
+
   private onKeyDown = (event: KeyboardEvent): void => {
-    if (net.latest?.hostedLobby || useGame.getState().scoreboard) return;
+    if (waitingForHost(net.latest) || useGame.getState().scoreboard) return;
     const key = event.key.toLowerCase();
     if (key === "escape" && useGame.getState().paperPlaneMode) {
       event.preventDefault();
@@ -2315,37 +2334,43 @@ export class OfficeScene {
     }
     if (useGame.getState().elevatorOpen) return;
     if (this.cardTable) return;
+    const space = event.code === "Space" && (!(target instanceof HTMLButtonElement) || target.classList.contains("game-hold"));
     if (this.basketball) {
       const yaw = key === "arrowright" ? 1 : key === "arrowleft" ? -1 : 0;
       const pitch = key === "arrowup" ? 1 : key === "arrowdown" ? -1 : 0;
       if (yaw || pitch) {
         event.preventDefault();
         this.basketball.aim(yaw * 0.024, pitch * 0.024);
-      } else if (event.code === "Space" && !(event.target instanceof HTMLButtonElement)) {
+      } else if (space) {
         event.preventDefault();
-        if (!event.repeat) this.basketball.shoot();
+        if (!event.repeat) {
+          if (useGame.getState().basketballRound?.results.length === BASKETBALL.shots.length) this.basketball.replay();
+          else this.basketball.shoot();
+        }
       }
       return;
     }
     if (this.golf) {
-      if (event.target instanceof HTMLInputElement) return;
       const yaw = key === "arrowright" ? 1 : key === "arrowleft" ? -1 : 0;
-      const power = key === "arrowup" ? 1 : key === "arrowdown" ? -1 : 0;
-      if (yaw || power) {
+      if (yaw) {
         event.preventDefault();
         this.golf.aim(yaw * 0.027);
-        if (power) this.golf.nudgePower(power * 3);
-      } else if (event.code === "Space" && !(event.target instanceof HTMLButtonElement)) {
+      } else if (space) {
         event.preventDefault();
-        if (!event.repeat) this.golf.putt();
+        if (!event.repeat) {
+          if (useGame.getState().golfRound?.outcome) this.golf.advance();
+          else this.handleHold("keyboard", "start");
+        }
       }
       return;
     }
     if (this.stationActivity) {
-      if (event.target instanceof HTMLInputElement) return;
-      if (event.code === "Space" && !(event.target instanceof HTMLButtonElement)) {
+      if (space) {
         event.preventDefault();
-        if (!event.repeat) this.stationActivity.primary(this.camera);
+        if (!event.repeat) {
+          if (this.stationActivity.canHold) this.handleHold("keyboard", "start");
+          else this.stationActivity.primary(this.camera);
+        }
       } else if (this.stationActivity.key(key, true)) {
         event.preventDefault();
         this.keys.add(key);
@@ -2362,12 +2387,14 @@ export class OfficeScene {
   };
 
   private onKeyUp = (event: KeyboardEvent): void => {
+    if (event.code === "Space") this.handleHold("keyboard", "release");
     const key = event.key.toLowerCase();
     this.keys.delete(key);
     this.stationActivity?.key(key, false);
   };
 
   private onBlur = (): void => {
+    if (this.holdSource) this.handleHold(this.holdSource, "cancel");
     for (const key of this.keys) this.stationActivity?.key(key, false);
     if (this.dragging) this.stationActivity?.pointer("cancel", this.camera, 0, 0);
     this.keys.clear();
@@ -2489,7 +2516,7 @@ export class OfficeScene {
   }
 
   private onCanvasClick = (event: MouseEvent): void => {
-    if (net.latest?.hostedLobby || event.button !== 0 || this.dragTravel > 5) return;
+    if (waitingForHost(net.latest) || event.button !== 0 || this.dragTravel > 5) return;
     if (this.firstPersonActive()) {
       this.tryInteract();
       return;

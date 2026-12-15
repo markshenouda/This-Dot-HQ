@@ -77,9 +77,7 @@ export interface ShootoutSummary {
   finished: number;
 }
 
-export type ShootoutAction =
-  | { action: "shoot"; shootoutId: string; attempt: number; yaw: number; pitch: number }
-  | { action: "leave"; shootoutId: string };
+export type ShootoutAction = { action: "shoot"; shootoutId: string; attempt: number; yaw: number; pitch: number };
 
 export interface BasketballFlight {
   x: number;

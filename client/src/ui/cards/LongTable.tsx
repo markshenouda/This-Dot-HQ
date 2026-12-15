@@ -75,7 +75,6 @@ export function LongTable() {
   const cards = useGame((state) => state.cards);
   const cardEvent = useGame((state) => state.view?.cardEvent);
   const selfId = useGame((state) => state.selfId);
-  const setWorldPanel = useGame((state) => state.setWorldPanel);
   const bluff = cards?.mode === "long-table" ? cards.bluff : null;
   const [now, setNow] = useState(() => net.serverNow());
   const [claimId, setClaimId] = useState<CardId | null>(null);
@@ -88,15 +87,6 @@ export function LongTable() {
   useEffect(() => {
     setClaimId(bluff?.privateCardId ?? null);
   }, [roundKey, bluff?.privateCardId]);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
-      event.preventDefault();
-      setWorldPanel(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [setWorldPanel]);
 
   if (!bluff) {
     return <div className="long-table is-loading" role="status">
@@ -150,9 +140,6 @@ export function LongTable() {
             <strong>{phase === "finished" ? "—" : `${seconds}s`}</strong>
           </div>
           <EventCoinBadge />
-          <button type="button" className="secondary-button long-table-leave" onClick={() => setWorldPanel(null)}>
-            Leave event
-          </button>
         </div>
       </header>
 

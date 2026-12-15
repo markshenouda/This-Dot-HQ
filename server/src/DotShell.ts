@@ -11,7 +11,7 @@ import { BUILDING_SERVICES, buildingReport, serviceReport } from "./Building";
 /** The operator identity, clock and machine readings are supplied by the server.
  * Only a command line and a session-local working directory come from the client. */
 export function runDotCommand(os: DotOS, machine: MainframeView, operator: Operator,
-  command: DotCommand, now: number, cluster?: Cluster): DotReply {
+  command: DotCommand, now: number, cluster?: Cluster, building = os.system): DotReply {
   const actor = { ...operator, name: redactConsoleText(operator.name) };
   const cwd = typeof command?.cwd === "string" && /^\/[a-z0-9._/-]{0,95}$/i.test(command.cwd)
     && redactConsoleText(command.cwd) === command.cwd ? command.cwd : "/work";
@@ -38,9 +38,9 @@ export function runDotCommand(os: DotOS, machine: MainframeView, operator: Opera
       `DOT/OS ${os.release} · ${os.phase.toUpperCase()}${os.updateReady ? " · release 1.1 pending reboot" : ""}`,
       `${processes(os).length} processes · ${running.length} active job${running.length === 1 ? "" : "s"} · ${os.slots} worker slot${os.slots === 1 ? "" : "s"}`,
       `CPU ${machine.cpuPercent}% · ${machine.temperatureC} °C · ${machine.watts} W`,
-      os.system.incident ? "SYSTEM · Blackout · elevators online · priority broadcasts only" : "SYSTEM · all building services live",
+      building.incident ? "SYSTEM · Blackout · elevators online · priority broadcasts only" : "SYSTEM · all building services live",
     ].join("\n"));
-    case "building": return reply(buildingReport(os.system));
+    case "building": return reply(buildingReport(building));
     case "hardware": return reply(hardwareReport(machine));
     case "diagnose": {
       const issues = [];
@@ -49,13 +49,13 @@ export function runDotCommand(os: DotOS, machine: MainframeView, operator: Opera
       if (machine.channels < 2) issues.push(`${machine.channels}/2 storage channels`);
       if (!machine.tapeMounted) issues.push("Tape not mounted");
       if (machine.pending) issues.push(`${machine.pending} transactions waiting`);
-      if (os.system.incident) issues.push("Blackout\n" + serviceReport(os.system));
+      if (building.incident) issues.push("Blackout\n" + serviceReport(building));
       if (os.phase !== "online") issues.push("OPS " + os.phase);
       else for (const service of SERVICES) if (!os.services[service]) issues.push(service + " stopped");
       return reply(issues.length ? issues.join("\n") : "Power, temperature, storage and services nominal.");
     }
     case "partitions": return reply(`SYSTEM  Protected office workload · ${BUILDING_SERVICES.join(", ")} · ${machine.power}\nOPS     DOT/OS ${os.release} · ${os.phase} · up to 25% of available throughput`);
-    case "logs": return reply(systemLog(os));
+    case "logs": return reply(systemLog(os,cluster));
     case "boot":
       if (os.phase !== "halted" || machine.power === "offline") return fail("Boot requires a halted partition and available power.");
       beginBoot(os, machine.sampledAt);
@@ -82,7 +82,7 @@ export function runDotCommand(os: DotOS, machine: MainframeView, operator: Opera
     case "services": return reply(SERVICES.map((service) => {
       const pid = os.services[service];
       return `${service.padEnd(14)}${pid ? "running · PID " + pid : "stopped"}`;
-    }).concat(serviceReport(os.system)).join("\n"));
+    }).concat(serviceReport(building)).join("\n"));
     case "service": {
       if (BUILDING_SERVICES.some((name) => name === arg?.toLowerCase())) return fail("Protected SYSTEM service. Use building to inspect it.");
       const service = SERVICES.find((s) => s === arg);

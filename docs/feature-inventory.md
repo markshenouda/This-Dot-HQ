@@ -1,8 +1,8 @@
 # This Dot HQ · Feature inventory
 
-Updated 12 December 2026 to include Dot Clash Duel. This is a shared 3D office for one private team event. Players can explore on their own, start games with coworkers or join rounds run by a host.
+Updated 15 December 2026. This is a shared 3D office for one private team event. Players can explore on their own, start games with coworkers or join rounds run by a host.
 
-**18 games and challenges · 5 floors · 9 computer apps · 7 games that can award prize coins.** Each game counts once across solo, computer and hosted modes. The two B1 repair activities have different objectives and controls, so each gets its own entry. The two computer games also appear in the app list. Free play, photos and plant care are listed separately.
+**16 games and challenges · 5 floors · 9 computer apps · 7 games that can award prize coins.** Each game counts once across solo, computer and hosted modes. The two B1 repair activities have different objectives and controls, so each gets its own entry. The two computer games also appear in the app list. Free play, photos and plant care are listed separately.
 
 [Games](#games) · [Competition](#competition) · [Office](#office) · [This Dot OS](#this-dot-os) · [Host tools](#host-tools) · [Cleanup and additions](#cleanup-and-additions) · [Code map](#code-map)
 
@@ -12,7 +12,6 @@ Updated 12 December 2026 to include Dot Clash Duel. This is a shared 3D office f
 
 | Game and location | What you do | Round and result |
 | --- | --- | --- |
-| **Pizza Friday Shuffleboard** · break room | Drag back to launch a slice or tap to aim and set power. Bank off the edges and bump earlier slices across three plates. | Solo, 5 slices. Final positions score 3 for a center, 1 for an outer ring, 0 off plate. The display is out of 15. |
 | **Water Cooler Cup Catch** · cooler | Move the cup under three flashing taps with left/right, A/D or joystick. Drops speed up as you score. | Solo, 1 point per catch. Three misses end the run. |
 | **Coffee Corner Pour-Off** · coffee cart | Hold and trace the milk guides for a heart, a leaf and the This Dot logo. Serve each design. | Solo, 3 lattes. Coverage adds points and stray pours cost accuracy. Up to 100 each, 300 total. |
 | **Office RC Grand Prix** · pit mat | Drive through 9 checkpoints in order around the actual office. Follow the guide arrow, steer, brake and reverse with WASD, arrows or joystick. | 3 laps. Solo against two computer cars with position, time, best lap and bumps. Hosted **Group RC Grand Prix** allows 5 minutes. Finish order wins and clean driving earns a bonus. |
@@ -29,16 +28,15 @@ Updated 12 December 2026 to include Dot Clash Duel. This is a shared 3D office f
 
 | Game and location | What you do | Round and result |
 | --- | --- | --- |
-| **Find the Bug** · QA lab | Compare three devices to a reference. Click the faulty unit or press 1–3. Inspect lights, USB modules, antennas and battery clips. | One user at a time, 5 batches in 50 seconds. The shared bench records the inspector and score. Only 5/5 verifies the batch. |
 | **Swag Box Sprint** · Swag Store | Pack 10 orders totaling 40 items, including duplicates. Choose from 8 products using clicks or 1–8. Six desk slots. Click or Backspace to return, Space to ship. | Solo gives +100 per correct item, −50 per extra, then up to 2,000 for speed weighted by accuracy. Hosted players get the same orders and 3 minutes. Finishers rank by accuracy, then time. |
-| **Sticker Flick** · Swag Store | Lead moving mugs and laptops. Tap or drag to aim, or use arrows. Rotate with Q/E or the angle control, then flick. | Solo, 5 stickers. Hit 1, perfect alignment 3, consecutive perfects 4 each. Maximum 19. |
+| **Sticker Flick** · Swag Store | Lead moving mugs and laptops. Tap or drag to aim, or use arrows. Hold Space or Flick to rotate, then release to launch. Q/E fine-tunes rotation. | Solo, 5 stickers. Hit 1, perfect alignment 3, consecutive perfects 4 each. Maximum 19. |
 
 ### Floor 3 · Conference & Lounge
 
 | Game and location | What you do | Round and result |
 | --- | --- | --- |
 | **Basketball** · hoop | Drag or use arrows to aim from five positions. Shoot with Space or the button. The ball can bounce off the rim and backboard. | Solo counts baskets out of 5. Hosted **Basketball Shootout** gives the same 5 attempts in 60 seconds. Most baskets wins, then earliest last basket. At least one basket to place. |
-| **Desk Golf** · putting green | Aim and set power around bumpers and rails. Putt with Space or the button. Watch speed near the cup. | 5 holes, 5 attempts per hole. Solo shows holes sunk and total strokes. Hosted **Desk Golf Tournament** gives 4 minutes and charges 6 strokes for a missed hole. Finish all holes, then fewest strokes wins, with time breaking ties. |
+| **Desk Golf** · putting green | Drag or use left/right arrows to aim. Hold Space or Putt for power and release to shoot. Watch speed near the cup. | 5 holes, 5 attempts per hole. Solo shows holes sunk and total strokes. Hosted **Desk Golf Tournament** gives 4 minutes and charges 6 strokes for a missed hole. Finish all holes, then fewest strokes wins, with time breaking ties. |
 | **Dot Clash** · conference table | 2–4 players or one human against one computer. Pick distinct families. Secretly choose attack, guard, charge or special. All moves resolve together. | 25 seconds to choose, 6 to reveal. Timeout guards. Everyone who damages a knocked-out creature that round earns a point. It returns in basic form. Reach 3 points or lead after 12 rounds. Ties stand. |
 | **Dot Bluff** · conference table | 3–8 players or one human against two computers. Only the speaker sees the draw. Claim a creature and let the others secretly vote Believe or Bluff. | Two turns per speaker. Claim in 25 seconds, vote in 20, reveal for 6. Correct voters get 1 each. Speaker gets 1 per fooled voter. Missed claim defaults to truth, missed vote abstains. Highest score wins, ties allowed. Two hosted variants below. |
 
@@ -163,12 +161,12 @@ Sit at a computer on Floor 1 or 2. The retro desktop has a clock, online count, 
 | Avatars and social play | [Wardrobe](../shared/avatar.ts), [editor](../client/src/ui/Lobby.tsx), [mounts](../shared/personalMounts.ts), [group photos](../server/src/PhotoBooth.ts), [planes](../server/src/PaperPlanes.ts), [kitchen](../server/src/Kitchen.ts) |
 | Multiplayer rules | [Card games](../server/src/CardGames.ts), [Dance-off](../server/src/DanceOff.ts), [RC](../server/src/GroupRcRace.ts), [Shootout](../server/src/BasketballShootout.ts), [Swag](../server/src/GroupSwagSprint.ts), [Golf](../server/src/GroupDeskGolf.ts) |
 | Dot Clash Duel | [Battle rules](../shared/duel.ts), [matchmaking and scoring](../server/src/DuelTournament.ts), [player screen](../client/src/ui/cards/DuelTournament.tsx) |
-| QA and B1 | [QA and legacy repairs](../server/src/Maintenance.ts), [incidents](../shared/incident.ts), [drill](../server/src/ServerDrill.ts), [Firewall Floor](../client/src/game/three/activities/FirewallFloor.ts) |
+| B1 | [Legacy repairs](../server/src/Maintenance.ts), [incidents](../shared/incident.ts), [drill](../server/src/ServerDrill.ts), [Firewall Floor](../client/src/game/three/activities/FirewallFloor.ts) |
 | Hosting and rewards | [Dashboard](../client/src/admin/AdminDashboard.tsx), [hosted games](../shared/event.ts), [payout rules](../shared/eventStandings.ts), [record keeping](../server/src/EventStandings.ts), [standings UI](../client/src/ui/EventLeaderboard.tsx) |
 | Runtime and deployment | [React entry](../client/src/App.tsx), [Zustand state](../client/src/store.ts), [WebSocket client](../client/src/game/net.ts), [event engine](../server/src/EventEngine.ts), [Cloudflare Worker and Durable Object](../server/src/index.ts), [deployment config](../wrangler.jsonc) |
 | Art and performance | [Asset notes](../art/prompts.md), [procedural office](../client/src/game/three/buildOffice.ts), [3D avatars](../client/src/game/three/Avatar3D.ts), [startup](../client/src/game/startupAssets.ts), [network updates](../server/src/OfficeUpdates.ts) |
 | Testing | [Game Lab](../client/src/lab/main.ts), [Playwright specs](../tests/), [production guard](../scripts/check-prod.mjs), [repository instructions](../AGENTS.md) |
 
-**Under the hood** · Three.js renders the office. The client predicts movement, smooths other players and loads floors, cards, cars and activities on demand. The server validates movement and shared actions, sends floor-specific motion updates and checkpoints the event. WebSocket hibernation and alarms support quiet periods. The development-only Game Lab runs seven station activities with seeded randomness and fixed time steps. The production check looks for leaked lab or debug code.
+**Under the hood** · Three.js renders the office. The client predicts movement, smooths other players and loads floors, cards, cars and activities on demand. The server validates movement and shared actions, sends floor-specific motion updates and checkpoints the event. WebSocket hibernation and alarms support quiet periods. The development-only Game Lab runs five station activities with seeded randomness and fixed time steps. The production check looks for leaked lab or debug code.
 
-**Verification at this snapshot** · TypeScript, 18 logic tests, both Game Lab checks and the production build passed. The office suite passed 30 of 31 on the full run. Swag Sprint passed on retry. Dot Clash Duel passed a two-player browser test with desktop and phone layouts. A local multiplayer test ran 30 unique matches over three rounds with 20 connected guests, then 18 unique matches over two rounds with 19 guests and rotating rests. Earlier checks covered six station completions, the QA opening state, the card shortcut, the B1 drill and all six earlier hosted formats. The schedule was checked for 2–100 players. The largest connected tournament tested was 20.
+**Verification at this snapshot** · TypeScript, 18 logic tests, both Game Lab checks and the production build passed. The office suite passed 30 of 31 on the full run. Swag Sprint passed on retry. Dot Clash Duel passed a two-player browser test with desktop and phone layouts. A local multiplayer test ran 30 unique matches over three rounds with 20 connected guests, then 18 unique matches over two rounds with 19 guests and rotating rests. Earlier checks covered station completions, the card shortcut, the B1 drill and all six earlier hosted formats. The schedule was checked for 2–100 players. The largest connected tournament tested was 20.

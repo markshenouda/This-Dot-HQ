@@ -198,11 +198,19 @@ test("20 coworkers can walk, race, shoot, putt, ship and vote together through d
     cleanup = { action: "cancel-game", lobbyId: lobby.id };
     const table = (await host({ action: "start-game", lobbyId: lobby.id })).cardEvent!;
     cleanup = { action: "end-card-event", eventId: table.id };
+    await expect(page.getByRole("timer").filter({ hasText: "Taking seats" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    expect(await page.evaluate(() => {
+      const read = (window as any).readCards;
+      read().setWorldPanel("cup-catch");
+      return read().worldPanel;
+    })).toBeNull();
     const phase = (state: string) => all(p => p.waitForFunction(state => {
       const { cards } = (window as any).readCards();
       return cards?.mode === "long-table" && cards.bluff.phase === state;
     }, state, { timeout: 22_000 }));
     await phase("claiming");
+    await expect(page.getByRole("button", { name: "Leave event" })).toHaveCount(0);
     const draws = await all(p => p.evaluate(() => {
       const { privateCardId, speakerId, roundKey } = (window as any).readCards().cards.bluff;
       const net = (window as any).__officeNet;

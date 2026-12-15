@@ -50,7 +50,7 @@ export function createCluster(now: number, fault = false): Cluster {
   };
 }
 
-const log = (c: Cluster, text: string) => {
+export const log = (c: Cluster, text: string) => {
   c.logs.push(clusterClock(c) + " · " + text);
   // Keep the original incident evidence even after many probes and repairs.
   if (c.logs.length > 40) c.logs.splice(c.incidentAt === undefined ? 0 : 7, 1);
@@ -62,7 +62,7 @@ export function compatible(c: Cluster, client: "web" | "mobile") {
 function storage(c: Cluster) {
   return !c.cabinet.powerOff && c.cabinet.drive === "ready";
 }
-function worker(c: Cluster, os: DotOS) {
+export function worker(c: Cluster, os: DotOS) {
   return (
     os.phase === "online" && os.services.spooler !== null && !c.cabinet.isolated && !c.cabinet.trip && storage(c)
   );
@@ -94,7 +94,7 @@ export function advanceCluster(c: Cluster, os: DotOS, machine: MainframeState, n
   const capacity = worker(c, os) ? c.replicas * 5 : 0;
   const processed = Math.min(c.queue + (retries ? steps * 24 : 0), capacity * steps);
   c.queue = Math.min(4096, c.queue + (retries ? steps * 24 : 0) - processed);
-  if (c.queue >= 320 && !c.cabinet.trip && !c.cabinet.isolated && retries) {
+  if (!c.incident && c.queue >= 320 && !c.cabinet.trip && !c.cabinet.isolated && retries) {
     c.cabinet.trip = true;
     log(c, "B06 · overload · worker latched");
   }
@@ -292,6 +292,8 @@ export function operateSoftware(
       return change("Retained " + entry.request + " · " + arg);
     }
     case "verify-live": {
+      if (c.incident && c.incident.containedAt === undefined)
+        return fail("Source still active. Check /var/log/audit.log and contain the unapproved source.");
       const checks = ["web", "mobile"].map((k) => probe(c, os, m, k as "web" | "mobile"));
       const errors = [
         checks.some((t) => !t.includes("HTTP 201")) && "Client contract or dispatch failure",

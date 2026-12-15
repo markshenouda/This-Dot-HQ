@@ -3,6 +3,9 @@ import { DESK_GOLF } from "@shared/soloGames";
 import { GOLF_MAX_STROKES, GOLF_POWER, GOLF_STEP_MS, beginGolfPutt, golfStrokes, golfTee, stepGolfPutt,
   type GolfBall, type GroupGolfAction, type GroupGolfPlayer, type RollingGolfBall } from "@shared/deskGolf";
 import { net } from "../net";
+import type { HoldPhase } from "../bus";
+
+const CHARGE_SECONDS = 1.25;
 
 export interface GolfRound {
   hole: number;
@@ -10,6 +13,7 @@ export interface GolfRound {
   totalStrokes: number;
   sunk: number;
   power: number;
+  charging: boolean;
   outcome: "sunk" | "limit" | null;
   rolling: boolean;
   busy?: boolean;
@@ -73,10 +77,11 @@ export class GolfGame {
   private yaw = 0;
   private motion: RollingGolfBall | null = null;
   private elapsed = 0;
+  private chargeTime = 0;
   private pendingPutt: Extract<GroupGolfAction, { action: "putt" }> | null = null;
   private synced: GroupGolfPlayer | null = null;
   private retryAt = 0;
-  private round: GolfRound = { hole: 0, strokes: 0, totalStrokes: 0, sunk: 0, power: GOLF_POWER.initial, outcome: null, rolling: false };
+  private round: GolfRound = { hole: 0, strokes: 0, totalStrokes: 0, sunk: 0, power: GOLF_POWER.min, charging: false, outcome: null, rolling: false };
 
   constructor(scene: THREE.Scene, private readonly onRound: (round: GolfRound) => void, readonly tournamentId?: string) {
     this.cup.rotation.x = -Math.PI / 2;
@@ -123,18 +128,27 @@ export class GolfGame {
     if (!this.round.rolling && !this.round.outcome && !this.round.busy) this.yaw += delta;
   }
 
-  power(value: number): void {
-    if (this.round.rolling || this.round.outcome || this.round.busy) return;
-    this.round.power = THREE.MathUtils.clamp(value, GOLF_POWER.min, GOLF_POWER.max);
+  hold(phase: HoldPhase): void {
+    if (phase === "start") {
+      if (this.round.charging || this.round.rolling || this.round.outcome || this.round.busy) return;
+      if (this.tournamentId) {
+        const tournament = net.latest?.groupGolf;
+        const now = net.serverNow();
+        if (tournament?.id !== this.tournamentId || !this.synced || now < tournament.startsAt || now >= tournament.endsAt) return;
+      }
+      this.chargeTime = 0;
+      this.round.power = GOLF_POWER.min;
+      this.round.charging = true;
+    } else {
+      if (!this.round.charging) return;
+      this.round.charging = false;
+      if (phase === "release") this.putt();
+      else this.round.power = GOLF_POWER.min;
+    }
     this.publish();
   }
 
-  nudgePower(delta: number): void {
-    this.power(this.round.power + delta);
-  }
-
-  putt(): void {
-    if (this.round.rolling || this.round.outcome || this.round.busy) return;
+  private putt(): void {
     const angle = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw));
     if (this.tournamentId) {
       this.sendTournament({ action: "putt", golfId: this.tournamentId, hole: this.round.hole,
@@ -146,7 +160,6 @@ export class GolfGame {
     this.round.strokes += 1;
     this.round.totalStrokes += 1;
     this.round.rolling = true;
-    this.publish();
   }
 
   advance(): void {
@@ -156,12 +169,12 @@ export class GolfGame {
       return;
     }
     if (this.round.hole === DESK_GOLF.holes.length - 1) {
-      this.round = { hole: 0, strokes: 0, totalStrokes: 0, sunk: 0, power: GOLF_POWER.initial, outcome: null, rolling: false };
+      this.round = { hole: 0, strokes: 0, totalStrokes: 0, sunk: 0, power: GOLF_POWER.min, charging: false, outcome: null, rolling: false };
     } else {
       this.round.hole += 1;
       this.round.strokes = 0;
       this.round.outcome = null;
-      this.round.power = GOLF_POWER.initial;
+      this.round.power = GOLF_POWER.min;
     }
     this.loadHole();
     this.publish();
@@ -169,6 +182,14 @@ export class GolfGame {
 
   update(dt: number): void {
     if (this.tournamentId) this.syncTournament();
+    if (this.round.charging) {
+      this.chargeTime += dt;
+      const power = Math.round(THREE.MathUtils.lerp(GOLF_POWER.min, GOLF_POWER.max, Math.min(1, this.chargeTime / CHARGE_SECONDS)));
+      if (power !== this.round.power) {
+        this.round.power = power;
+        this.publish();
+      }
+    }
     const motion = this.motion;
     if (!motion) return;
     const shot = this.synced?.shot;
@@ -226,9 +247,10 @@ export class GolfGame {
       return;
     }
     this.synced = player;
+    this.round.charging = false;
     if (player.hole !== previous?.hole) {
       this.round.hole = player.hole;
-      this.round.power = GOLF_POWER.initial;
+      this.round.power = GOLF_POWER.min;
       this.loadHole();
     }
     const score = player.scorecard[player.hole];
@@ -278,7 +300,8 @@ export class GolfGame {
     camera.lookAt(camera.position.x + dx, 0.32, camera.position.z + dz);
     this.guide.visible = !this.round.rolling && !this.round.outcome && !this.round.busy;
     this.guidePoints.setXYZ(0, this.teeView.x, 0.053, this.teeView.y);
-    this.guidePoints.setXYZ(1, this.teeView.x + dx * 0.63, 0.053, this.teeView.y + dz * 0.63);
+    const length = this.round.charging ? 0.32 + this.round.power * 0.012 : 0.63;
+    this.guidePoints.setXYZ(1, this.teeView.x + dx * length, 0.053, this.teeView.y + dz * length);
     this.guidePoints.needsUpdate = true;
   }
 

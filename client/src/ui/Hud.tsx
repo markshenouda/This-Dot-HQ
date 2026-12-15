@@ -231,7 +231,7 @@ export function Hud() {
       <Toasts />
       <PaperPlaneHitFeedback />
       <BlackoutHud />
-      <DanceOffHud blocked={modalOpen} />
+      <DanceOffHud blocked={modalOpen || view?.building.mode === "blackout"} />
       {showHud && !modalOpen && !dancePlaying && <PaperPlaneHud />}
       {showHud && !modalOpen && !paperPlaneMode && !dancePlaying && <CarriedFood />}
       {!dancePlaying && worldPanel !== "reception" && <Joystick />}

@@ -475,7 +475,8 @@ export class CardTable3D {
     } else if (!active) {
       const ready = table.players.length >= CARD_GAMES[game].minPlayers && table.players.every((player) => player.connected);
       const host = table.hostId === this.selfId;
-      this.button("commit", { title: table.phase === "finished" ? "PLAY AGAIN" : solo ? "START VS COMPUTER" : "START MATCH", subtitle: host ? ready ? "Everyone is ready" : "Waiting for more players" : `Host: ${nameOf(table.players, table.hostId)}` }, 0.1, 0.91, 2.0, 0.25,
+      const action = table.phase === "finished" ? "PLAY AGAIN" : solo ? "START VS COMPUTER" : "START MATCH";
+      this.button("commit", { title: host ? action : "WAITING FOR HOST", subtitle: host ? ready ? "Everyone is ready" : "Waiting for more players" : `Host: ${nameOf(table.players, table.hostId)}` }, 0.1, 0.91, 2.0, 0.25,
         () => this.send({ game, action: table.phase === "finished" ? "rematch" : "start" }), !ready || !host, true);
     }
     if (self || occupied) this.button("leave-match", { title: solo ? "OFFICE MODE" : "LEAVE MATCH" }, -1.79, 1.09, 0.7, 0.15,
@@ -608,7 +609,7 @@ export class CardTable3D {
     }
     this.lobbyFooter("dot-bluff", table);
     if (phase === "finished") this.status = event ? "Your table is done. The results will appear when all tables finish." :
-      `${this.winnerTitle(table.winners, table.players)} Choose Play Again for a rematch.`;
+      `${this.winnerTitle(table.winners, table.players)} ${table.hostId === this.selfId ? "Choose Play Again for a rematch." : "The host can start a rematch."}`;
   }
   private winnerTitle(winners: string[], players: CardPlayerView[]): string {
     const names = winners.map((id) => nameOf(players, id));

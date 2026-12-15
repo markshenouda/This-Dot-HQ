@@ -30,13 +30,11 @@ interface SoloStation {
 }
 
 export const SOLO_GAMES = {
-  "pizza-shuffle": { title: "Pizza Friday Shuffleboard", sign: "PIZZA SHUFFLEBOARD", floor: 1, x: 9.18, z: -6.62 },
   "cup-catch": { title: "Water Cooler Cup Catch", sign: "CUP CATCH", floor: 1, x: CUP_CATCH.x, z: CUP_CATCH.z + 0.72 },
   "coffee-pour": { title: "Coffee Corner Pour-Off", sign: "COFFEE POUR-OFF", floor: 1, x: COFFEE_CORNER.x, z: COFFEE_CORNER.z + 1 },
   "desk-golf": { title: "Desk Golf", sign: "DESK GOLF", floor: 3, x: DESK_GOLF.x, z: DESK_GOLF.entranceZ },
   "swag-sprint": { title: "Swag Box Sprint", sign: "SWAG BOX SPRINT", floor: 2, x: 8.45, z: -4.94 },
   "sticker-flick": { title: "Sticker Flick", sign: "STICKER FLICK", floor: 2, x: 10.07, z: -5.48 },
-  "find-bug": { title: "Find the Bug", sign: "FIND THE BUG", floor: 2, x: -6.67, z: -5.10 },
   "rc-race": { title: "Office RC Grand Prix", sign: "RC GRAND PRIX", floor: 1, x: 1.81, z: -1.35 },
   "firewall-floor": {
     title: FIREWALL_FLOOR.title,
@@ -66,7 +64,6 @@ export interface ActivityMount {
 }
 
 export const ACTIVITY_MOUNTS: Record<StationGameId, ActivityMount> = {
-  "pizza-shuffle": { x: 7.57, z: -5.77, height: 0.806, width: 0.92, depth: 1.7, yaw: Math.PI / 2, eye: [0, 0.75, 1.43], focus: [0, 0, -0.07] },
   "cup-catch": { x: CUP_CATCH.x, z: CUP_CATCH.z, height: CUP_CATCH.trayY, width: CUP_CATCH.width, depth: CUP_CATCH.depth,
     eye: [0, 0.78, 1.78], focus: [0, 0.54, 0.05] },
   "coffee-pour": { x: COFFEE_CORNER.x + 0.18, z: COFFEE_CORNER.z - 0.025, height: COFFEE_CORNER.topY,
@@ -74,7 +71,6 @@ export const ACTIVITY_MOUNTS: Record<StationGameId, ActivityMount> = {
   "swag-sprint": { x: 6.64, z: -6.28, height: 0.82, width: 1.28, depth: 0.60, bench: true,
     eye: [0, 0.76, 1.18], focus: [0, 0.10, 0], framingAspect: 1.4 },
   "sticker-flick": { x: 10.04, z: -6.20, height: 0.87, width: 1.20, depth: 0.60, bench: true, focus: [0, 0.29, 0] },
-  "find-bug": { x: -6.83, z: -5.92, height: 0.87, width: 1.30, depth: 0.58, bench: true, focus: [0, 0.23, 0], framingAspect: 1.65 },
   "rc-race": { x: 2.10, z: -2.32, height: 0, width: 1.72, depth: 1.22 },
   "firewall-floor": {
     x: FIREWALL_FLOOR.x,
@@ -90,4 +86,16 @@ export const ACTIVITY_MOUNTS: Record<StationGameId, ActivityMount> = {
 
 export function isSoloGame(id: string | null): id is SoloGameId {
   return id !== null && Object.hasOwn(SOLO_GAMES, id);
+}
+
+/** Walk-up games that lose power along with the hosted rounds. */
+export const GAME_STATIONS: ReadonlyMap<string, string> = new Map([
+  ...SOLO_GAME_IDS.map(id => [id, SOLO_GAMES[id].title] as const),
+  ["basketball", "Basketball"],
+  ["copier", "Paper Jam (copier)"],
+  ["card-table", "Card table"],
+]);
+
+export function isGameStation(id: string | null): boolean {
+  return id !== null && GAME_STATIONS.has(id);
 }

@@ -9,7 +9,7 @@ import type {
 import { GROUND_FLOOR, type FloorId } from "@shared/constants";
 import { isKitchenStation, type KitchenStation } from "@shared/food";
 import { BASKETBALL, SHOOTOUT_ID } from "@shared/basketball";
-import { isSoloGame, SOLO_GAMES, type SoloGameId } from "@shared/soloGames";
+import { isGameStation, isSoloGame, SOLO_GAMES, type SoloGameId } from "@shared/soloGames";
 import { bus } from "./game/bus";
 import type { BasketballRound } from "./game/three/BasketballGame";
 import type { GolfRound } from "./game/three/GolfGame";
@@ -307,36 +307,9 @@ export const useGame = create<GameState>((set, get) => ({
   standUp: () => bus.emit("stand", undefined),
   setScoreboard: (scoreboard) => set({ scoreboard }),
   setWorldPanel: (panel) => {
-    if (get().worldPanel === DUEL_PANEL) {
-      const event = net.latest?.cardEvent;
-      if (panel === null && event?.format === "duel")
-        net.cards({ game: "dot-clash", action: "leave-duel", eventId: event.id });
-      return;
-    }
-    if (get().worldPanel === GROUP_GOLF_PANEL) {
-      const golf = net.latest?.groupGolf;
-      if (panel === null && golf) net.groupGolf({ action: "leave", golfId: golf.id });
-      return;
-    }
-    if (get().worldPanel === CARD_EVENT_PANEL || get().worldPanel === CARD_LONG_TABLE_PANEL) {
-      if (panel === null) net.cards({ game: "dot-bluff", action: "leave" });
-      return;
-    }
-    if (get().worldPanel === GROUP_SWAG_PANEL) {
-      const sprint = net.latest?.swagSprint;
-      if (panel === null && sprint) net.swagSprint({ action: "leave", sprintId: sprint.id });
-      return;
-    }
-    if (get().worldPanel === SHOOTOUT_ID) {
-      const shootout = net.latest?.shootout;
-      if (panel === null && shootout) net.shootout({ action: "leave", shootoutId: shootout.id });
-      return;
-    }
-    if (get().worldPanel === GROUP_RC_PANEL) {
-      const race = net.latest?.rcRace;
-      if (panel === null && race) net.rcRace({ action: "leave", raceId: race.id });
-      return;
-    }
+    if (net.latest?.building.mode === "blackout" && isGameStation(panel)) return;
+    // Only the server can replace a hosted round, including while it is assigning seats.
+    if (waitingForHost(net.latest) || isHostedPanel(get().worldPanel)) return;
     if (get().worldPanel === PHOTO_BOOTH.id && panel !== PHOTO_BOOTH.id) net.photoBooth({ action: "leave" });
     const wasComputer = get().worldPanel === "computer";
     const isComputer = panel === "computer";
@@ -402,6 +375,15 @@ function resetSnapshotBuffer() {
   }
 }
 
+export function waitingForHost(view: OfficeView | null) {
+  return !!view?.hostedLobby || view?.cardEvent?.phase === "countdown";
+}
+
+function isHostedPanel(panel: WorldPanel | null) {
+  return panel === GROUP_RC_PANEL || panel === SHOOTOUT_ID || panel === GROUP_SWAG_PANEL ||
+    panel === CARD_EVENT_PANEL || panel === CARD_LONG_TABLE_PANEL || panel === DUEL_PANEL || panel === GROUP_GOLF_PANEL;
+}
+
 function hostedPanel(view: OfficeView | null) {
   if (view?.groupGolf?.players.some((player) => player.id === net.selfId)) return GROUP_GOLF_PANEL;
   if (view?.cardEvent?.seats.some((seat) => seat.id === net.selfId))
@@ -438,8 +420,10 @@ function applySnapshot() {
   const moved = Boolean(previousSelf && self && (previousSelf.relocationId ?? 0) !== (self.relocationId ?? 0));
   const hosted = hostedPanel(view);
   const cardEventStarted = Boolean(view.cardEvent && view.cardEvent.id !== state.view?.cardEvent?.id);
+  const outage = view.building.mode === "blackout";
+  const powerCut = outage && state.view?.building.mode !== "blackout";
   let scoreboard = state.scoreboard;
-  if (cardEventStarted || (hosted && hosted !== panel)) scoreboard = null;
+  if (powerCut || cardEventStarted || (hosted && hosted !== panel)) scoreboard = null;
   else if (state.screen === "game" && state.view) {
     if (view.golfResults && view.golfResults.id !== state.view.golfResults?.id) scoreboard = "golf";
     else if (view.cardEventResults && view.cardEventResults.id !== state.view.cardEventResults?.id) scoreboard = "card-event";
@@ -459,14 +443,14 @@ function applySnapshot() {
     (panel === "reception" && (!self?.connected || self.floor !== GROUND_FLOOR)) ||
     (panel === "computer" && (!self?.connected || !self.seatId)) ||
     (gameFloor !== null && (!self?.connected || self.floor !== gameFloor));
-  const wasHosted = panel === GROUP_RC_PANEL || panel === SHOOTOUT_ID || panel === GROUP_SWAG_PANEL ||
-    panel === CARD_EVENT_PANEL || panel === CARD_LONG_TABLE_PANEL || panel === DUEL_PANEL || panel === GROUP_GOLF_PANEL;
-  const resetControls = moved || cardEventStarted || hosted !== (wasHosted ? panel : null);
+  const resetControls = moved || cardEventStarted || hosted !== (isHostedPanel(panel) ? panel : null) ||
+    (outage && isGameStation(panel));
   if (resetControls) net.activity(hosted);
   useGame.setState({
     view,
     selfId: net.selfId,
     scoreboard,
+    ...(powerCut && { ...initialPaperPlanes, prompt: null }),
     ...(view.blackout.phase === "results" && state.view?.blackout.phase === "running" &&
       { blackoutReport: view.blackout.runId }),
     ...(closePanel && { worldPanel: null }),
@@ -490,7 +474,9 @@ function scheduleSnapshot(view: OfficeView) {
   pendingSnapshot = view;
   const elapsed = performance.now() - lastSnapshotAt;
   const wait = Math.max(0, 190 - elapsed);
-  if (wait === 0 || view.hostedLobby?.id !== useGame.getState().view?.hostedLobby?.id) {
+  const previous = useGame.getState().view;
+  if (wait === 0 || view.hostedLobby?.id !== previous?.hostedLobby?.id ||
+      hostedPanel(view) !== hostedPanel(previous) || view.building.mode !== previous?.building.mode) {
     if (snapshotTimer !== undefined) {
       window.clearTimeout(snapshotTimer);
       snapshotTimer = undefined;

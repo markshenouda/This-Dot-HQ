@@ -1,0 +1,60 @@
+.game-result {
+  display: grid;
+  place-items: center;
+  padding: max(12px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom));
+  background: #07130f66;
+  pointer-events: auto;
+}
+
+.game-result-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(100%, 370px);
+  max-height: 100%;
+  min-height: 0;
+  padding: 26px 24px 6px;
+  gap: 8px;
+  color: var(--ink);
+  background: var(--panel-solid);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 14px 60px #02090866;
+  text-align: center;
+}
+
+.game-result-card h2 {
+  margin: 0;
+  font-size: .8rem;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.game-result-card output {
+  font-weight: 800;
+  font-size: clamp(1.6rem, 5vw, 2.25rem);
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-result-card p { margin: 0; font-size: .92rem; color: var(--ink-dim); }
+.game-result-details { width: 100%; overflow: auto; }
+.game-result-details .basketball-shots { width: 60%; margin: 4px auto; }
+.game-result-card .basketball-shoot { width: 100%; min-height: 52px; margin-top: 12px; font-size: 1rem; }
+.game-result-exit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--ink-dim);
+  font-size: .8rem;
+  cursor: pointer;
+}
+.game-result-exit:hover { color: var(--ink); text-decoration: underline; }
+@media (max-height: 480px) {
+  .game-result-card { padding: 12px 16px 0; gap: 4px; }
+  .game-result-card .basketball-shoot { margin-top: 5px; min-height: 44px; }
+}

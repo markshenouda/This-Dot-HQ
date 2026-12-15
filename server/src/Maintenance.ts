@@ -1,10 +1,10 @@
-import { createMaintenance, MAINTENANCE_STEP_MS, QA_LIMIT_MS, rackById, type MaintenancePayload, type MaintenanceGame } from "../../shared/maintenance";
+import { createMaintenance, MAINTENANCE_STEP_MS, rackById, type MaintenancePayload, type MaintenanceGame } from "../../shared/maintenance";
 import { nearOperations } from "../../shared/serverLayout";
 import { BASEMENT_FLOOR } from "../../shared/constants";
 import { distance, stationById } from "../../shared/world";
 import type { OfficeState, PlayerState } from "./state";
 
-/** Shared QA bench and legacy maintenance state. */
+/** Legacy maintenance state. */
 export class Maintenance {
   constructor(private state: OfficeState, private tell: (id: string, text: string) => void) {}
   handle(id: string, payload: MaintenancePayload) {
@@ -15,23 +15,8 @@ export class Maintenance {
       this.release(id, "patch-panel"); player.maintenance.targetRackId = ""; player.maintenance.inspectedRackId = ""; return;
     }
     if (player.seatId || player.drinking || player.eatingUntil || player.usingComputer) return;
-    const now = Date.now(), { qa, patch, racks } = this.state.maintenance;
+    const now = Date.now(), { patch, racks } = this.state.maintenance;
     switch (payload.action) {
-      case "start-qa":
-        if (!this.near(player, "find-bug", 2)) return;
-        if (qa.ownerId) {
-          if (qa.ownerId !== id) this.tell(id, "A coworker is using the QA bench.");
-          return;
-        }
-        player.maintenance.qaResult = null;
-        Object.assign(qa, { ownerId: id, runId: crypto.randomUUID(), startedAt: now, deadline: now + QA_LIMIT_MS, batch: 0,
-          faults: Array.from({ length: 5 }, () => 1 + Math.floor(Math.random() * 3)), choices: [], nextAt: 0 });
-        break;
-      case "flag-unit":
-        if (qa.ownerId !== id || qa.runId !== payload.runId || qa.batch !== payload.batch || qa.nextAt || now >= qa.deadline || !this.near(player, "find-bug", 2)) return;
-        if (!Number.isInteger(payload.unit) || payload.unit < 1 || payload.unit > 3) return;
-        qa.choices.push(payload.unit); qa.nextAt = now + MAINTENANCE_STEP_MS;
-        break;
       case "select-rack": {
         if (!this.near(player, "server-console", BASEMENT_FLOOR)) return;
         const rack = racks.find((rack) => rack.id === payload.rackId && rack.status === "fault");
@@ -81,18 +66,10 @@ export class Maintenance {
     return Boolean(station && distance(player.x, player.y, station.x, station.z) <= station.radius + 0.4);
   }
   release(id: string, game?: MaintenanceGame) {
-    if ((!game || game === "find-bug") && this.state.maintenance.qa.ownerId === id) {
-      const lastResult = this.state.maintenance.qa.lastResult;
-      this.state.maintenance.qa = { ...createMaintenance().qa, lastResult };
-    }
     if ((!game || game === "patch-panel") && this.state.maintenance.patch.ownerId === id) this.state.maintenance.patch = createMaintenance().patch;
   }
   tick(now: number) {
-    const { qa, patch } = this.state.maintenance;
-    if (qa.ownerId) {
-      if (now >= qa.deadline || qa.nextAt && now >= qa.nextAt && qa.batch === 4) this.finishQa(now, now >= qa.deadline && qa.choices.length < 5);
-      else if (qa.nextAt && now >= qa.nextAt) { qa.batch++; qa.nextAt = 0; }
-    }
+    const { patch } = this.state.maintenance;
     if (patch.ownerId) {
       if (now >= patch.expiresAt) this.release(patch.ownerId, "patch-panel");
       else if (patch.nextAt && now >= patch.nextAt) {
@@ -100,13 +77,6 @@ export class Maintenance {
         else { patch.stage++; patch.connected = []; patch.nextAt = 0; }
       }
     }
-  }
-  private finishQa(now: number, timedOut: boolean) {
-    const qa = this.state.maintenance.qa, player = this.state.players.get(qa.ownerId);
-    const result = { runId: qa.runId, correct: qa.choices.filter((choice, index) => choice === qa.faults[index]).length,
-      total: 5, author: player?.name ?? "Coworker", completedAt: now, timedOut };
-    if (player) player.maintenance.qaResult = result;
-    qa.lastResult = result; qa.ownerId = ""; qa.deadline = 0; qa.nextAt = 0;
   }
   private finishRepair(now: number) {
     const patch = this.state.maintenance.patch, player = this.state.players.get(patch.ownerId);
@@ -121,7 +91,7 @@ export class Maintenance {
     this.state.maintenance.patch = createMaintenance().patch;
   }
   get deadlines(): number[] {
-    const { qa, patch } = this.state.maintenance;
-    return [qa.deadline, qa.nextAt, patch.expiresAt, patch.nextAt].filter((at) => at > 0);
+    const { patch } = this.state.maintenance;
+    return [patch.expiresAt, patch.nextAt].filter((at) => at > 0);
   }
 }

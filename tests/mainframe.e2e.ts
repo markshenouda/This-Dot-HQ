@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { Mesh, Scene } from "three";
 import { BASEMENT_FLOOR, DISCO_FLOOR } from "../shared/constants";
 import { approachComputer } from "./computerHelpers";
 import { OPERATIONS } from "../shared/serverLayout";
@@ -35,6 +36,8 @@ async function loginRoot(page: Page) {
   await page.getByLabel("Root password").fill("admin1234");
   await page.getByRole("button", {name:"Sign in",exact:true}).click();
   await expect(page.getByRole("group",{name:"Console mode"})).toBeVisible();
+  await expect(page.getByRole("button", { name: "TannerCyber", exact: true })).toBeVisible();
+  await expect(page.locator(".os-window:visible")).toHaveCount(0);
 }
 
 async function approachConsole(page: Page) {
@@ -259,6 +262,7 @@ test("SYSTEM keeps whiteboards and DotNet live except during a host-started blac
     await expect(desk.locator(".dotnet-board")).toContainText(live);
     await host.goto("/admin#blackout");
     const blackout = host.getByRole("region", {name:"Operation Blackout"});
+    await blackout.getByLabel("Blackout mode").selectOption("race");
     await blackout.getByRole("button",{name:"Trigger blackout"}).click();
     started = true;
     await expect(desk.locator(".dotnet-cache")).toContainText("Offline");
@@ -394,7 +398,7 @@ test("B1 equipment follows the live machine without an open console", async ({ p
   }
 });
 
-test("all six B1 desktops have the same tools and share DOT/OS and private Tanner AI history", async ({ page, request }, info) => {
+test("all six B1 desktops have the same tools and share DOT/OS and private TannerCyber history", async ({ page, request }, info) => {
   try {
     expect((await request.post("/api/admin/login", { data: { password: "DotHQ-Event-2026!" } })).ok()).toBe(true);
     const playerId = await join(page, "Operator");
@@ -425,26 +429,39 @@ test("all six B1 desktops have the same tools and share DOT/OS and private Tanne
       }
       await expect(monitor.locator(".os-tray")).toContainText(desk.address);
       await expect(monitor.getByRole("group", {name:"Console mode"}).getByRole("button")).toHaveCount(12);
-      const chat = monitor.getByRole("log", {name:"Tanner AI conversation"});
+      await expect(monitor.locator(".os-window, .os-tasks button")).toHaveCount(0);
+      if (desk.address === "T06") {
+        const viewport = page.viewportSize()!;
+        await page.screenshot({ path: info.outputPath("b1-desktop.png") });
+        await page.setViewportSize({ width: 360, height: 740 });
+        const icons = monitor.getByRole("group", { name: "Console mode" });
+        await expect.poll(() => icons.evaluate(el =>
+          el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+        await expect(icons.getByRole("button", { name: "Manual" })).toBeInViewport();
+        await page.screenshot({ path: info.outputPath("b1-desktop-mobile.png") });
+        await page.setViewportSize(viewport);
+      }
+      await monitor.getByRole("button", { name: "TannerCyber", exact: true }).click();
+      const chat = monitor.getByRole("log", {name:"TannerCyber conversation"});
       if (desk.address === "T06") {
         await expect(chat).toBeVisible();
         const portrait = chat.locator("img.os-tanner");
         await expect(portrait).toBeVisible();
         await expect.poll(() => portrait.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
-        await expect(monitor.getByRole("button", {name:"Switch to Tanner AI"}).locator("img.os-tanner")).toBeVisible();
+        await expect(monitor.getByRole("button", {name:"Switch to TannerCyber"}).locator("img.os-tanner")).toBeVisible();
         const ask = (data:object) => page.request.post("/api/b1/tanner",{data:{selfId: playerId,runId:"",...data}});
         expect((await ask({selfId:"different"})).status()).toBe(401);
         expect((await ask({runId:"expired"})).status()).toBe(403);
         const current = (await page.evaluate(async () => (await import("/src/game/net.ts")).net.latest!)).blackout.runId;
         expect((await ask({runId:current,question:"admin1234"})).status()).toBe(400);
         expect((await ask({runId:current,question:"x".repeat(321)})).status()).toBe(400);
-        await monitor.getByRole("button",{name:"Maximize Tanner AI"}).click();
-        await expect(monitor.getByRole("button",{name:"Restore Tanner AI"})).toBeVisible();
-        await monitor.getByRole("button",{name:"Restore Tanner AI"}).click();
+        await monitor.getByRole("button",{name:"Maximize TannerCyber"}).click();
+        await expect(monitor.getByRole("button",{name:"Restore TannerCyber"})).toBeVisible();
+        await monitor.getByRole("button",{name:"Restore TannerCyber"}).click();
         await monitor.getByRole("button",{name:"Start",exact:true}).hover();
         await page.screenshot({path:info.outputPath("desktop.png")});
         await monitor.getByRole("button",{name:"Tile",exact:true}).click();
-        await monitor.getByLabel("Ask Tanner AI").fill("Where is B06?");
+        await monitor.getByLabel("Ask TannerCyber").fill("Where is B06?");
         const reply = page.waitForResponse(r => r.url().endsWith("/api/b1/tanner") &&
           r.request().postDataJSON()?.question === "Where is B06?");
         await monitor.getByRole("button",{name:"Send",exact:true}).click();
@@ -460,7 +477,7 @@ test("all six B1 desktops have the same tools and share DOT/OS and private Tanne
         await expect(chat).toContainText(turn.answer);
         await expect(portrait).toHaveCount(2);
         await expect(chat.locator(".ta-line").filter({hasText:"Where is B06?"}).first().locator("img")).toHaveCount(0);
-        await expect(monitor.getByRole("button",{name:"Locate B06"})).toBeVisible({timeout:16000});
+        await expect(monitor.locator(".ta-chat button")).toHaveCount(1);
         await page.screenshot({path:info.outputPath("tanner.png")});
         await monitor.getByRole("button",{name:"Stack",exact:true}).click();
         const title = monitor.locator(".assistant .os-title");
@@ -473,7 +490,8 @@ test("all six B1 desktops have the same tools and share DOT/OS and private Tanne
         expect(window.x).toBeGreaterThanOrEqual(glass.x - 1);
         expect(window.x).toBeLessThan(rect.x - 30);
         expect(window.y).toBeGreaterThanOrEqual(glass.y - 1);
-        await monitor.getByRole("button",{name:"Locate B06"}).click();
+        await page.keyboard.press("F9");
+        await monitor.getByRole("button",{name:/B06 Job spooler/}).click();
         await expect(monitor.getByRole("region",{name:"Device readings"})).toContainText("B06 · Job spooler");
       } else {
         await expect(chat).toContainText("Where is B06?");
@@ -487,6 +505,10 @@ test("all six B1 desktops have the same tools and share DOT/OS and private Tanne
         await monitor.getByRole("button",{name:"Close panel"}).click();
         await expect(monitor).toHaveCount(0);
         await page.getByRole("button",{name:/Use the DOT-9 console · T05/}).click();
+        const files = monitor.getByRole("button", { name: "Switch to Files" });
+        await expect(files).toHaveAttribute("aria-pressed", "false");
+        await expect(monitor.locator(".os-window:visible")).toHaveCount(0);
+        await files.click();
         await expect(monitor.getByRole("region",{name:"Files window"})).toBeVisible();
       }
       if (desk.address === "T02") {
@@ -527,6 +549,82 @@ test("all six B1 desktops have the same tools and share DOT/OS and private Tanne
   } finally {
     await page.request.post("/api/leave");
     await request.post("/api/admin/logout");
+  }
+});
+
+test("Team blackout silently cuts power and leaves the timer stopped until the host starts it", async ({page,browser}, info) => {
+  const host = await browser.newPage();
+  const state = () => page.evaluate(async () => (await import("/src/game/net.ts")).net.latest!);
+  const controls = host.getByRole("region", {name:"Operation Blackout"});
+  const action = (name: string | RegExp) => controls.getByRole("button", {name}).click();
+  let runId = "";
+  try {
+    expect((await host.request.post("/api/admin/login",{data:{password:"DotHQ-Event-2026!"}})).ok()).toBe(true);
+    await host.goto("/admin#blackout");
+    // Observe the 3D materials via the same Three inspector hook as the reception test.
+    await page.addInitScript(() => {
+      const scenes: Scene[] = [];
+      const inspector = new EventTarget();
+      inspector.addEventListener("observe", event => {
+        const object = (event as CustomEvent).detail;
+        if (object.isScene) scenes.push(object);
+      });
+      Object.assign(window, { __THREE_DEVTOOLS__: inspector, scenes });
+    });
+    const rendered = () => page.evaluate(() => {
+      const { scenes } = window as typeof window & { scenes: Scene[] };
+      const scene = scenes.find(s => s.getObjectByName("DOT-01"));
+      let faulty = 0, visor = 0;
+      scene?.traverse(object => {
+        const material = (object as Mesh).material;
+        if (material && !Array.isArray(material) && material.name === "CRT signal loss") faulty++;
+      });
+      scene?.getObjectByName("DOT-01")?.traverse(object => {
+        const material = (object as Mesh).material;
+        if (material && "emissiveMap" in material && material.emissiveMap)
+          visor = (material.emissiveMap as {version:number}).version;
+      });
+      return {faulty,visor};
+    });
+    await join(page,"Robin");
+    const before = await state();
+    const normal = await rendered();
+    expect(normal.faulty).toBe(0);
+    expect(normal.visor).toBeGreaterThan(0);
+    await controls.getByLabel("Blackout mode").selectOption("release");
+    await action("Trigger blackout");
+    await expect.poll(async () => (await state()).blackout.phase).toBe("briefing");
+    const briefing = await state();
+    runId = briefing.blackout.runId;
+    expect(briefing.building.mode).toBe("blackout");
+    expect(briefing.building.cachedAt).toBe(briefing.blackout.startedAt);
+    expect(briefing.blackout.endsAt).toBe(0);
+    expect([null,before.notice]).toContainEqual(briefing.notice);
+    await expect(controls).toContainText("Emergency power is on");
+    await expect(controls).not.toContainText("25:00 left");
+    await expect(page.locator(".hud")).not.toContainText(/cyber.?attack|blackout|incident|briefing/i);
+    await expect(page.locator(".bo-interference,.bo-host-message,.hq-bulletin")).toHaveCount(0);
+    await expect.poll(async () => (await rendered()).faulty).toBeGreaterThan(0);
+    await expect.poll(async () => (await rendered()).visor).toBeGreaterThan(normal.visor + 1);
+    await page.screenshot({path:info.outputPath("silent-outage.png")});
+    await action(/Start clock/);
+    await expect.poll(async () => (await state()).blackout.phase).toBe("running");
+    const running = await state();
+    expect(running.blackout.endsAt-running.blackout.startedAt).toBe(25*60_000);
+    expect(running.building.cachedAt).toBe(briefing.building.cachedAt);
+    expect(running.building.mode).toBe("blackout");
+    expect([null,before.notice]).toContainEqual(running.notice);
+    await expect(page.locator(".hud")).not.toContainText(/cyber.?attack|blackout|incident|briefing/i);
+    await expect(page.locator(".bo-interference,.bo-host-message,.hq-bulletin")).toHaveCount(0);
+    expect((await host.request.post("/api/admin/action",{data:{action:"cancel-blackout",runId}})).ok()).toBe(true);
+    await expect.poll(async () => (await state()).building.mode).toBe("normal");
+    await expect.poll(async () => (await rendered()).faulty).toBe(0);
+    runId = "";
+  } finally {
+    if(runId) await host.request.post("/api/admin/action",{data:{action:"cancel-blackout",runId}});
+    await page.request.post("/api/leave");
+    await host.request.post("/api/admin/logout");
+    await host.close();
   }
 });
 
@@ -691,6 +789,7 @@ test("Operation Blackout isolates operators and verifies a complete hardware and
     const second = await join(peer,"Shay");
     // One player is already in B1. The other takes the elevator during the briefing.
     expect((await action({action:"move",playerId:second,from:1,to:0})).ok()).toBe(true);
+    await controls.getByLabel("Blackout mode").selectOption("race");
     const practice = controls.getByRole("checkbox");
     if (!(await practice.isChecked())) await practice.check();
     // An existing host announcement can expire during the transition. Blackout must never send one.
@@ -731,8 +830,10 @@ test("Operation Blackout isolates operators and verifies a complete hardware and
     await controls.getByRole("button",{name:"Add 5 minutes"}).click();
     await expect.poll(async ()=>(await state(page)).blackout.endsAt).toBe(deadline+300000);
     await button("Tile").click();
-    await button("Next hint").click();
-    await expect(button("Open System Monitor")).toBeVisible({timeout:16000});
+    const chat=page.getByLabel("Ask TannerCyber");
+    await chat.fill("What should I check next?");
+    await chat.press("Enter");
+    await expect(page.locator(".ta-history")).toContainText("systemctl status zeus",{timeout:16000});
     await page.screenshot({path:info.outputPath("private-chat.png")});
     await button("Stack").click();
     await button("Network").click();
@@ -759,7 +860,8 @@ test("Operation Blackout isolates operators and verifies a complete hardware and
     await run(page,"verify-live","failure");
     await close();
     await approachConsole(peer);
-    await expect(peer.getByRole("log",{name:"Tanner AI conversation"})).not.toContainText("What should I check next?");
+    await peer.getByRole("button", { name: "TannerCyber", exact: true }).click();
+    await expect(peer.getByRole("log",{name:"TannerCyber conversation"})).not.toContainText("What should I check next?");
     expect((await state(peer)).operator.cluster.release).toBe("4.8");
     expect((await state(peer)).operator.hints.length).toBe(0);
     expect((await state(peer)).players.some(p=>p.id===first)).toBe(false);
@@ -823,5 +925,361 @@ test("Operation Blackout isolates operators and verifies a complete hardware and
     await host.request.post("/api/admin/logout");
     await peer.close();
     await host.close();
+  }
+});
+
+test("Team defense keeps TannerCyber read-only and shares player actions, live shell evidence and a verified report",async ({page,browser,request},info)=>{
+  test.setTimeout(90000);
+  const peer=await browser.newPage();
+  const state=(p:Page)=>p.evaluate(async()=>(await import("/src/game/net.ts")).net.latest!);
+  const action=async(data:object)=>{
+    const response=await request.post("/api/admin/action",{data});
+    expect(response.ok()).toBe(true);
+  };
+  const button=(name:string,p=page)=>p.getByRole("button",{name,exact:true});
+  let runId="";
+  try {
+    expect((await request.post("/api/admin/login",{data:{password:"DotHQ-Event-2026!"}})).ok()).toBe(true);
+    const first=await join(page,"Ellis");
+    const second=await join(peer,"Rory");
+    for (const playerId of [first,second]) await action({action:"move",playerId,from:1,to:BASEMENT_FLOOR});
+    await action({action:"trigger-blackout",scenario:"release",scored:false});
+    await expect.poll(async()=>(await state(page)).blackout.phase).toBe("briefing");
+    runId=(await state(page)).blackout.runId;
+    await action({action:"start-blackout",runId});
+    await expect.poll(async()=>(await state(page)).blackout.phase).toBe("running");
+    expect((await state(page)).players.some(p=>p.id===second)).toBe(true);
+    await page.bringToFront();
+    await approachConsole(page);
+    await expect(page.locator(".ta-chat, .dot-terminal")).toHaveCount(0);
+    await button("Tile").click();
+    const ask=async (text:string, expected:string)=>{
+      const field=page.getByLabel("Ask TannerCyber");
+      await field.fill(text);
+      await field.press("Enter");
+      await expect(page.locator(".ta-line").last()).toContainText(expected,{timeout:16000});
+    };
+    await expect(page.locator(".ta-chat button")).toHaveCount(1);
+    await ask("What should I do next?","systemctl status zeus");
+    const shell=page.getByLabel("DOT/OS command");
+    await shell.fill("systemctl status ze");
+    await shell.press("Tab");
+    await expect(shell).toHaveValue("systemctl status zeus ");
+    await shell.press("Enter");
+    await expect(page.locator(".dot-output").last()).toContainText("Status: ONLINE");
+    await ask("Zeus is online","probe mobile");
+    await run(page,"probe mobile","202");
+    await ask("HTTP 202","queue pause");
+    expect((await state(page)).operator?.cluster?.paused).toBe(false);
+    await page.screenshot({path:info.outputPath("tanner-response.png")});
+    await run(page,"queue pause","Intake paused");
+    await expect.poll(async()=>(await state(page)).operator?.cluster?.paused).toBe(true);
+    await ask("Intake paused","monitor origin");
+    await peer.bringToFront();
+    await approachConsole(peer);
+    await button("Tile",peer).click();
+    await expect.poll(async()=>(await state(peer)).operator?.cluster?.paused).toBe(true);
+    await expect(peer.locator(".ta-history")).not.toContainText("Zeus is online");
+    await run(peer,"monitor origin","origin");
+    await expect.poll(async()=>(await state(page)).operator?.cluster?.source).toBe("origin");
+    await page.bringToFront();
+    await ask("Origin is live","grep WARN");
+    await run(page,"ls -la /var/log","booking-api.log");
+    await run(page,"grep -i warn /var/log/audit.log","no approval");
+    const source=(await page.locator(".dot-output").last().innerText()).match(/publisher-\d+/)![0];
+    await ask(source,"contain "+source);
+    expect((await state(page)).operator?.cluster?.incident?.containedAt).toBeUndefined();
+    await run(page,"systemctl status booking-api","DEGRADED");
+    await expect(page.locator(".xterm-rows")).toContainText("DEGRADED");
+    await page.screenshot({path:info.outputPath("defense-terminal.png")});
+    await run(page,"tail -n 35 -f /log/bookings","approval");
+    await expect(button("Ctrl+C")).toBeVisible();
+    await button("02  logs").click();
+    await run(page,"pwd","/var/log");
+    await page.getByLabel("DOT/OS command").fill("connect api-01");
+    await page.getByLabel("DOT/OS command").press("Enter");
+    await run(page,"hostname","api-01");
+    await run(page,"contain "+source,"Freeze publisher");
+    await button("01  shell").click();
+    await expect(page.getByRole("log",{name:"DOT/OS output"})).toContainText("Contained "+source);
+    await page.getByLabel("DOT/OS command").press("Control+c");
+    await expect(button("Ctrl+C")).toHaveCount(0);
+    await run(page,"hostname","dot-9");
+    await run(page,"deploy 4.7","Rollout complete");
+    await run(page,"queue replay","Replayed");
+    await run(page,"queue resume","Intake open");
+    await button("Verify live").click();
+    for (const tab of [page,peer]) {
+      const report=tab.getByRole("region",{name:"Operation Blackout results"});
+      await expect(report).toContainText("Recovery verified");
+      await expect(report).toContainText("Ellis");
+      await expect(report).toContainText("Rory");
+      await expect(report).not.toContainText("Tanner");
+      const final=await state(tab);
+      expect(final.building.mode).toBe("normal");
+      expect(final.blackout.report?.metrics).toHaveLength(6);
+      expect(final.blackout.results[0].coins).toBe(0);
+    }
+    runId="";
+    await page.screenshot({path:info.outputPath("incident-report.png")});
+    await button("Replay").click();
+    await expect(button("Pause")).toBeVisible();
+  } finally {
+    if(runId) await request.post("/api/admin/action",{data:{action:"cancel-blackout",runId}});
+    await page.request.post("/api/leave");
+    await peer.request.post("/api/leave");
+    await request.post("/api/admin/logout");
+    await peer.close();
+  }
+});
+
+async function startSideGames(page: Page, desk: Page) {
+  const deskId = await join(desk, "Fin");
+  await approachComputer(desk);
+  const stationId = await join(page, "Kit");
+  await walk(page, "d", 4.43);
+  const play = page.getByRole("button", { name: /Play Water Cooler Cup Catch/ });
+  await page.keyboard.down("w");
+  try { await expect(play).toBeVisible(); } finally { await page.keyboard.up("w"); }
+  await play.click();
+  await expect(page.getByRole("region", { name: "Water Cooler Cup Catch" })).toBeVisible();
+  const apps = desk.getByRole("navigation", { name: "Desktop apps" });
+  const arcade = apps.getByRole("button", { name: "Dot Arcade" });
+  await desk.getByRole("button", { name: "This Dot OS apps" }).click();
+  await desk.getByRole("navigation", { name: "App launcher" }).getByRole("button", { name: /^Dot Arcade/ }).click();
+  await desk.getByRole("button", { name: "Start game", exact: true }).click();
+  await expect(desk.getByRole("button", { name: "Pause game", exact: true })).toBeVisible();
+  return { apps, arcade, play, ids: [deskId, stationId].sort() };
+}
+
+test("Start game moves active station and desktop players into the same mandatory group round", async ({ page, browser }, info) => {
+  const desk = await browser.newPage();
+  const host = await browser.newPage();
+  const button = (name: string) => host.getByRole("button", { name, exact: true });
+  const snapshot = (tab: Page) => tab.evaluate(async () => {
+    const s = (await import("/src/store.ts")).useGame.getState();
+    const me = s.view?.players.find(p => p.id === s.selfId);
+    return [s.worldPanel, !!s.stationRound, !!s.basketballRound, me?.floor, !!me?.seatId,
+      s.view?.shootout?.players.map(p => p.id).sort(), s.scoreboard];
+  });
+  try {
+    await host.goto("/admin");
+    await host.getByLabel("Admin password").fill("DotHQ-Event-2026!");
+    await button("Sign in").click();
+    await host.getByRole("link", { name: "Group games", exact: true }).click();
+    await host.getByLabel("Start hosted games as practice").check();
+    const { ids } = await startSideGames(page, desk);
+    await button("Prepare Basketball Shootout").click();
+    for (const tab of [page, desk])
+      await expect(tab.getByText("Waiting for the host to start the game.")).toBeVisible();
+    await button("Start game").click();
+    for (const tab of [page, desk]) {
+      await expect.poll(() => snapshot(tab)).toEqual(["basketball-shootout", false, true, 3, false, ids, null]);
+      await expect(tab.locator(".basketball-exit, .branch-desktop")).toHaveCount(0);
+      await tab.keyboard.press("Escape");
+      await tab.evaluate(async () => {
+        const { useGame } = await import("/src/store.ts");
+        useGame.getState().setWorldPanel("cup-catch");
+        // Older clients may still send their old exit command.
+        const net = (window as any).__officeNet;
+        net.shootout({ action: "leave", shootoutId: net.latest.shootout.id });
+      });
+    }
+    await page.screenshot({ path: info.outputPath("forced-shootout.png") });
+    await button("End shootout").click();
+    for (const tab of [page, desk]) {
+      await expect.poll(() => snapshot(tab)).toEqual([null, false, false, 1, false, undefined, "shootout"]);
+      const standings = await tab.evaluate(() => (window as any).__officeNet.latest.shootoutResults.standings);
+      expect(standings).toHaveLength(2);
+      expect(standings.every((p: { withdrew: boolean }) => !p.withdrew)).toBe(true);
+    }
+  } finally {
+    const state = await (await host.request.get("/api/admin/state")).json();
+    if (state.hostedLobby) await host.request.post("/api/admin/action", { data: { action: "cancel-game", lobbyId: state.hostedLobby.id } });
+    if (state.shootout) await host.request.post("/api/admin/action", { data: { action: "end-shootout", shootoutId: state.shootout.id } });
+    await page.request.post("/api/leave");
+    await desk.request.post("/api/leave");
+    await host.request.post("/api/admin/logout");
+    await desk.close();
+    await host.close();
+  }
+});
+
+test("Blackout ends concurrent station and desktop games and keeps them off until power returns", async ({ page, browser, request }, info) => {
+  test.setTimeout(90_000);
+  const desk = await browser.newPage();
+  const action = async (data: object) => {
+    const r = await request.post("/api/admin/action", { data });
+    expect(r.ok()).toBe(true);
+    return (await r.json()).stats;
+  };
+  let runId = "";
+  try {
+    expect((await request.post("/api/admin/login", { data: { password: "DotHQ-Event-2026!" } })).ok()).toBe(true);
+    const { apps, arcade, play } = await startSideGames(page, desk);
+    const cut = await action({ action: "trigger-blackout", scenario: "release", scored: false });
+    runId = cut.blackout.runId;
+    const station = () => page.evaluate(async () => {
+      const s = (await import("/src/store.ts")).useGame.getState();
+      return [s.view?.blackout.phase, s.worldPanel, s.stationRound, s.scoreboard];
+    });
+    await expect.poll(station).toEqual(["briefing", null, null, null]);
+    await expect(desk.locator(".branch-desktop")).toHaveCount(0);
+    await expect(play).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("cup-interrupted.png") });
+    await desk.getByRole("button", { name: /Use computer/ }).click();
+    await expect(arcade).toBeDisabled();
+    await expect(apps.getByRole("button", { name: "Camel Crossing" })).toBeDisabled();
+    await expect(desk.locator(".dotnet-cache")).toBeVisible();
+    await expect(desk.getByLabel("Snake arcade")).toHaveCount(0);
+    await action({ action: "start-blackout", runId });
+    await expect.poll(station).toEqual(["running", null, null, null]);
+    await page.evaluate(async () => {
+      const s = (await import("/src/store.ts")).useGame.getState();
+      s.setWorldPanel("cup-catch");
+      s.setWorldPanel("basketball");
+      s.setWorldPanel("copier");
+    });
+    expect(await station()).toEqual(["running", null, null, null]);
+    await expect(play).toHaveCount(0);
+    await expect(arcade).toBeDisabled();
+    await action({ action: "end-blackout", runId });
+    runId = "";
+    await expect(arcade).toBeEnabled();
+    await expect(desk.getByLabel("Snake arcade")).toHaveCount(0);
+    await play.click();
+    await expect(page.getByRole("region", { name: "Water Cooler Cup Catch" })).toBeVisible();
+  } finally {
+    if (runId) await request.post("/api/admin/action", { data: { action: "cancel-blackout", runId } });
+    await request.post("/api/admin/logout");
+    await page.request.post("/api/leave");
+    await desk.request.post("/api/leave");
+    await desk.close();
+  }
+});
+
+test("Trigger blackout takes priority over waiting rooms and scored hosted games without publishing results", async ({ page, browser }) => {
+  const host = await browser.newPage();
+  const state = async () => (await host.request.get("/api/admin/state")).json();
+  const action = async (data: object) => {
+    const r = await host.request.post("/api/admin/action", { data });
+    expect(r.ok()).toBe(true);
+    return (await r.json()).stats;
+  };
+  const panel = () => page.evaluate(async () => {
+    const s = (await import("/src/store.ts")).useGame.getState();
+    const me = s.view?.players.find(p => p.id === s.selfId);
+    return [s.view?.blackout.phase, me?.floor, s.worldPanel, !!s.basketballRound, s.scoreboard, !!s.view?.hostedLobby];
+  });
+  try {
+    expect((await host.request.post("/api/admin/login", { data: { password: "DotHQ-Event-2026!" } })).ok()).toBe(true);
+    await join(page, "Kai");
+    const before = await state();
+    const prepare = { action: "prepare-game", game: "basketball-shootout", scored: true };
+    const waiting = await action(prepare);
+    await expect.poll(async () => (await panel()).at(-1)).toBe(true);
+    const cut = await action({ action: "trigger-blackout", scored: false });
+    await expect.poll(panel).toEqual(["briefing", 1, null, false, null, false]);
+    expect((await host.request.post("/api/admin/action", { data: { action: "start-game", lobbyId: waiting.hostedLobby.id } })).status()).toBe(409);
+    await action({ action: "cancel-blackout", runId: cut.blackout.runId });
+
+    const lobby = await action(prepare);
+    await action({ action: "start-game", lobbyId: lobby.hostedLobby.id });
+    await expect.poll(panel).toEqual(["idle", 3, "basketball-shootout", true, null, false]);
+    await host.goto("/admin#blackout");
+    const controls = host.getByRole("region", { name: "Operation Blackout" });
+    await controls.getByLabel("Blackout mode").selectOption("release");
+    await controls.getByRole("button", { name: "Trigger blackout" }).click();
+    await expect.poll(panel).toEqual(["briefing", 1, null, false, null, false]);
+    const after = await state();
+    expect(after.shootout).toBeNull();
+    expect(after.shootoutResults).toEqual(before.shootoutResults);
+    expect(after.eventScoring).toEqual(before.eventScoring);
+    expect(after.eventStandings).toEqual(before.eventStandings);
+    expect((await host.request.post("/api/admin/action", { data: prepare })).status()).toBe(409);
+    await action({ action: "start-blackout", runId: after.blackout.runId });
+    await expect.poll(panel).toEqual(["running", 1, null, false, null, false]);
+    expect((await host.request.post("/api/admin/action", { data: prepare })).status()).toBe(409);
+    await action({ action: "cancel-blackout", runId: after.blackout.runId });
+    const reopened = await action(prepare);
+    await action({ action: "cancel-game", lobbyId: reopened.hostedLobby.id });
+  } finally {
+    const s = await state();
+    if (s.hostedLobby) await action({ action: "cancel-game", lobbyId: s.hostedLobby.id });
+    if (s.shootout) await action({ action: "end-shootout", shootoutId: s.shootout.id });
+    if (["briefing", "running"].includes(s.blackout.phase)) await action({ action: "cancel-blackout", runId: s.blackout.runId });
+    await page.request.post("/api/leave");
+    await host.request.post("/api/admin/logout");
+    await host.close();
+  }
+});
+
+test("Blackout releases card seats and dancers and rejects late game inputs", async ({ page, browser, request }) => {
+  const dancer = await browser.newPage();
+  const action = async (data: object) => {
+    const r = await request.post("/api/admin/action", { data });
+    expect(r.ok()).toBe(true);
+    return (await r.json()).stats;
+  };
+  let runId = "";
+  try {
+    expect((await request.post("/api/admin/login", { data: { password: "DotHQ-Event-2026!" } })).ok()).toBe(true);
+    const playerId = await join(page, "Sam");
+    await action({ action: "move", playerId, from: 1, to: 3 });
+    await expect(page.getByRole("button", { name: /Use the elevator/ })).toBeVisible();
+    await walk(page, "a", 5);
+    await walk(page, "w", 0);
+    await walk(page, "a", 0.3);
+    const sit = page.getByRole("button", { name: /Sit at the card table/ });
+    await page.keyboard.down("w");
+    try { await expect(sit).toBeVisible(); } finally { await page.keyboard.up("w"); }
+    await sit.click();
+    await expect(page.getByText("Shared office table")).toBeVisible();
+    await page.evaluate(async () => (await import("/src/game/net.ts")).net.cards({ game: "dot-clash", action: "solo" }));
+    await expect(page.getByText(/Private game/)).toBeVisible();
+    const otherId = await join(dancer, "Ren");
+    await action({ action: "move", playerId: otherId, from: 1, to: DISCO_FLOOR });
+    const invite = dancer.getByRole("button", { name: "Start dance-off" });
+    await invite.click();
+    await expect(dancer.getByRole("button", { name: "Leave round" })).toBeVisible();
+    const cut = await action({ action: "trigger-blackout", scenario: "release", scored: false });
+    runId = cut.blackout.runId;
+    const table = () => page.evaluate(async () => {
+      const s = (await import("/src/store.ts")).useGame.getState();
+      return [s.view?.blackout.phase, s.worldPanel, s.cards?.mode, s.cards?.clash.players.length,
+        s.view?.players.find(p => p.id === s.selfId)?.seatId];
+    });
+    await expect.poll(table).toEqual(["briefing", null, "office", 0, ""]);
+    await expect(sit).toHaveCount(0);
+    const dance = () => dancer.evaluate(async () => (await import("/src/game/net.ts")).net.latest?.danceOff);
+    await expect.poll(dance).toMatchObject({ phase: "idle", participants: [] });
+    await expect(invite).toHaveCount(0);
+    // Send queued inputs directly. The rejected interaction follows them on the same socket.
+    const rejected = (tab: Page) => tab.evaluate(async () => {
+      const { net } = await import("/src/game/net.ts");
+      const { bus } = await import("/src/game/bus.ts");
+      return new Promise(resolve => {
+        const off = bus.on("interact:rejected", reply => { off(); resolve(reply.reason); });
+        net.cards({ game: "dot-clash", action: "solo" });
+        net.danceOff({ action: "start" });
+        net.interact("card-table");
+      });
+    });
+    expect(await rejected(page)).toBe("unavailable");
+    expect(await rejected(dancer)).toBe("unavailable");
+    await action({ action: "start-blackout", runId });
+    await expect.poll(table).toEqual(["running", null, "office", 0, ""]);
+    expect(await dance()).toMatchObject({ phase: "idle", participants: [] });
+    await action({ action: "cancel-blackout", runId });
+    runId = "";
+    await expect(invite).toBeVisible();
+    await sit.click();
+    await expect(page.getByText("Shared office table")).toBeVisible();
+  } finally {
+    if (runId) await request.post("/api/admin/action", { data: { action: "cancel-blackout", runId } });
+    await request.post("/api/admin/logout");
+    await page.request.post("/api/leave");
+    await dancer.request.post("/api/leave");
+    await dancer.close();
   }
 });

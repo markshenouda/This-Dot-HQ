@@ -6,7 +6,7 @@ export const GOLF_TITLE = "Desk Golf Tournament";
 export const GOLF_COUNTDOWN_MS = 6_000;
 export const GOLF_ROUND_MS = 4 * 60_000;
 export const GOLF_MAX_STROKES = 5;
-export const GOLF_POWER = { min: 8, max: 100, initial: 54 } as const;
+export const GOLF_POWER = { min: 8, max: 100 } as const;
 
 export interface GolfBall { x: number; z: number }
 export interface GolfHoleScore { strokes: number; sunk: boolean }
@@ -47,8 +47,7 @@ export interface GroupGolfResults {
 }
 export type GroupGolfAction =
   | { action: "putt"; golfId: string; hole: number; stroke: number; angle: number; power: number }
-  | { action: "next"; golfId: string; hole: number }
-  | { action: "leave"; golfId: string };
+  | { action: "next"; golfId: string; hole: number };
 
 export function golfTee(hole: number): GolfBall {
   const [x, z] = DESK_GOLF.holes[hole].tee;

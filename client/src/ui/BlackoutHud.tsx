@@ -6,6 +6,7 @@ import { blackoutCue, createBlackoutMusic } from "../game/blackoutMusic";
 import { net } from "../game/net";
 import { useGame } from "../store";
 import "./blackout.css";
+import { Postmortem } from "./Defense";
 
 function useEmergencyHum(active: boolean) {
   const muted = useSyncExternalStore(subscribeAudioMuted, audioMuted);
@@ -85,6 +86,7 @@ export function BlackoutHud() {
 }
 
 export function BlackoutReport({ b, onReturn }: { b: Blackout; onReturn: () => void }) {
+  if (b.report) return <Postmortem round={b} onReturn={onReturn}/>;
   return (
     <section className="bo-results" aria-label="Operation Blackout results">
       <small>DOT-9 / SERVICE RESTORED · {b.scored ? "SCORED" : "PRACTICE"}</small>

@@ -232,9 +232,13 @@ export class ServerRoomScene {
     }
   }
 
-  update(view: OfficeView, dt: number, fade: number) {
+  update(view: OfficeView, dt: number, fade: number, outageMs: number | null) {
     // During briefing there is building power information but no private machine yet.
-    this.hall.setEmergency(fade);
+    // Only the overhead fixtures dip. Terminal glass and rack displays
+    // have their own power supply and remain readable.
+    const cycle = outageMs === null ? Infinity : outageMs % 12500;
+    const dip = cycle < 190 || (cycle >= 540 && cycle < 710);
+    this.hall.setEmergency(fade, dip);
     const { serverRoom: room, building, operator } = view;
     const cabinet = operator?.cabinet;
     this.door.visible = !!room;

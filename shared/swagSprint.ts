@@ -77,9 +77,7 @@ export interface GroupSwagSummary {
   finished: number;
 }
 
-export type GroupSwagAction =
-  | { action: "ship"; sprintId: string; order: number; packed: number[] }
-  | { action: "leave"; sprintId: string };
+export type GroupSwagAction = { action: "ship"; sprintId: string; order: number; packed: number[] };
 
 export function createSwagOrders(): SwagOrder[] {
   function shuffle<T>(items: readonly T[]): T[] {

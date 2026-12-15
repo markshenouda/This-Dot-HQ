@@ -4,6 +4,7 @@ import { clamp, frontPoint, type BuildActivity } from "./StationActivity";
 const ATTEMPTS = 5;
 const FLIGHT = 0.40;
 const REST = 0.62;
+const MAX_TURN = 0.9;
 
 export const stickerFlick: BuildActivity = (station) => {
   const deck = station.color("#2b4146");
@@ -35,7 +36,7 @@ export const stickerFlick: BuildActivity = (station) => {
   face.rotation.x = Math.PI / 2;
   station.mesh(new THREE.CircleGeometry(0.032, 28), dark, 0, 0, 0.003, sticker);
   station.mesh(new THREE.CircleGeometry(0.011, 24), warm, 0, 0, 0.004, sticker);
-  station.box(0.009, 0.007, 0.003, warm, 0, 0.034, 0.005, sticker);
+  station.box(0.009, 0.022, 0.004, warm, 0, 0.039, 0.005, sticker);
   for (const yaw of [-1, 1]) {
     const curve = new THREE.TorusGeometry(0.022, 0.0022, 6, 14, 1.62);
     station.mesh(curve, matte, 0, 0, 0.004, sticker).rotation.z = (yaw === -1 ? Math.PI : 0) - 0.81;
@@ -44,14 +45,17 @@ export const stickerFlick: BuildActivity = (station) => {
   const aim = new THREE.Vector3(0, 0.241, 0.131);
   const launch = new THREE.Vector3(0.42, 0.08, 0.66);
   const attached = new THREE.Vector2();
-  let turn = 50, points = 0, shot = 0, streak = 0, elapsed = 0, age = 0, settled = 0;
+  let turn = 0, points = 0, shot = 0, streak = 0, elapsed = 0, age = 0, settled = 0;
   let flying = false, hit = false, feedback = "", attachedAngle = 0;
+  let holding = false, spinPhase = 0;
   function readout() {
-    station.publish({ progress: `${shot} / ${ATTEMPTS} stickers`, score: String(points), dial: "Angle",
-      hint: "Tap or drag to place your aim. Lead the moving target.", action: "Flick", power: turn, busy: flying || settled > 0, feedback });
+    station.publish({ progress: `${shot} / ${ATTEMPTS} stickers`, score: String(points), holding,
+      hint: holding ? "Match the marks and release to flick" : "Drag or use arrows to aim · Hold to rotate · Q/E to adjust",
+      action: "Flick", busy: flying || settled > 0, feedback });
   }
   function flick() {
     if (flying || settled > 0 || shot >= ATTEMPTS) return;
+    holding = false;
     flying = true;
     age = 0;
     readout();
@@ -59,7 +63,18 @@ export const stickerFlick: BuildActivity = (station) => {
   readout();
   return {
     primary: flick,
-    power(value) { turn = value; readout(); },
+    hold(phase) {
+      if (phase === "start") {
+        holding = true;
+        // Start from the angle set with Q/E so a quick tap preserves fine aim.
+        spinPhase = Math.asin(turn / MAX_TURN);
+        feedback = "";
+        readout();
+      } else if (holding) {
+        if (phase === "release") flick();
+        else { holding = false; readout(); }
+      }
+    },
     pointer(phase, ray) {
       if (flying || settled > 0 || (phase !== "move" && phase !== "down")) return;
       const point = frontPoint(ray, 0.142);
@@ -68,8 +83,9 @@ export const stickerFlick: BuildActivity = (station) => {
     key(key, down) {
       if (!["q", "e", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) return false;
       if (!down || flying || settled > 0) return true;
-      if (key === "q" || key === "e") { turn = clamp(turn + (key === "q" ? -6 : 6), 0, 100); readout(); }
-      else {
+      if (key === "q" || key === "e") {
+        if (!holding) turn = clamp(turn + (key === "q" ? -0.2 : 0.2), -MAX_TURN, MAX_TURN);
+      } else {
         aim.x = clamp(aim.x + (key === "arrowright" ? 0.027 : key === "arrowleft" ? -0.027 : 0), -0.59, 0.59);
         aim.y = clamp(aim.y + (key === "arrowup" ? 0.027 : key === "arrowdown" ? -0.027 : 0), 0.065, 0.49);
       }
@@ -81,7 +97,11 @@ export const stickerFlick: BuildActivity = (station) => {
       const current = settled > 0 ? shot - 1 : shot;
       const isMug = current % 2 === 0;
       const angle = Math.sin(elapsed * 1.23 + current * 0.9) * 0.69;
-      const aimAngle = (turn - 50) / 50 * 1.62;
+      if (holding) {
+        spinPhase += dt * 3;
+        turn = Math.sin(spinPhase) * MAX_TURN;
+      }
+      const aimAngle = turn;
       target.position.set(Math.sin(elapsed * (1.33 + current * 0.11)) * 0.41, isMug ? 0.236 : 0.192, -0.015);
       target.rotation.z = angle;
       goal.position.z = mark.position.z = isMug ? 0.117 : 0.044;
@@ -101,6 +121,7 @@ export const stickerFlick: BuildActivity = (station) => {
           streak = perfect ? streak + 1 : 0;
           attached.set(aim.x - target.position.x, aim.y - target.position.y).rotateAround(new THREE.Vector2(), -angle);
           attachedAngle = aimAngle - angle;
+          turn = 0;
           shot++;
           flying = false;
           settled = REST;
@@ -118,7 +139,7 @@ export const stickerFlick: BuildActivity = (station) => {
           sticker.rotation.z = angle + attachedAngle;
         }
         if (settled === 0) {
-          if (shot === ATTEMPTS) station.finish(`${points} / 19`, feedback);
+          if (shot === ATTEMPTS) station.finish(`${points} / 19`, "Five stickers flicked");
           else readout();
         }
         return;

@@ -92,6 +92,20 @@ test("desktop apps save drawings, wallpapers, avatar photos, notes and plant pro
   expect(errors).toEqual([]);
 });
 
+test("Camel Crossing keeps the play button on screen in portrait and landscape", async ({ page }) => {
+  await workstation(page, "CamelPlayer");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const camel = await app(page, "Camel Crossing");
+  const start = camel.getByRole("button", { name: "Start game" });
+  await expect(start).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(start).toBeInViewport({ ratio: 1 });
+  await start.click();
+  await expect(camel.getByRole("button", { name: "Pause", exact: true })).toBeEnabled();
+  await page.keyboard.press("Space");
+  await expect(camel.getByRole("button", { name: "Resume game" })).toBeInViewport({ ratio: 1 });
+});
+
 test("Web Audio radio produces sound, respects mute, and stops on close; Snake pauses between apps", async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => {

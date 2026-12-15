@@ -89,14 +89,13 @@ export class GroupRcRace {
     this.inputs.delete(id);
   }
 
-  leave(id: string, returnToOffice: boolean): void {
+  leave(id: string): void {
     const race = this.race;
     const entry = race?.entries.get(id);
     if (!race || !entry || entry.car.retired) return;
     entry.car.retired = true;
     entry.car.speed = 0;
     this.inputs.delete(id);
-    if (returnToOffice) this.place(id, entry.returnFloor);
     const entries = [...race.entries.values()];
     if (entries.every(({ car }) => car.retired || car.finishedAt)) {
       this.complete(entries.some(({ car }) => car.finishedAt) ? "completed" : "abandoned", Date.now());
@@ -147,9 +146,7 @@ export class GroupRcRace {
     const entry = race?.entries.get(id);
     if (!race || !entry || entry.car.retired || action?.raceId !== race.id) return;
     const { car } = entry;
-    if (action.action === "leave") {
-      this.leave(id, true);
-    } else if (action.action === "drive" && now >= race.startsAt && now < race.endsAt && !car.finishedAt &&
+    if (action.action === "drive" && now >= race.startsAt && now < race.endsAt && !car.finishedAt &&
       Number.isFinite(action.throttle) && Math.abs(action.throttle) <= 1 &&
       Number.isFinite(action.steer) && Math.abs(action.steer) <= 1) {
       // Integrate only this driver's previous controls up to the input edge.
@@ -216,6 +213,11 @@ export class GroupRcRace {
   get needsMotionUpdate(): boolean {
     return this.inputs.size > 0 || Boolean(this.race && [...this.race.entries.values()].some(({ car }) =>
       !car.retired && !car.finishedAt && car.speed !== 0));
+  }
+
+  cancel() {
+    this.race = null;
+    this.inputs.clear();
   }
 
   get running(): boolean { return this.race !== null; }

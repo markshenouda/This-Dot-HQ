@@ -15,6 +15,8 @@ import type { DanceMove } from "@shared/danceOff";
 import type { GroupPhoto } from "@shared/photoBooth";
 import type { DotReply } from "@shared/dotOS";
 
+export type HoldPhase = "start" | "release" | "cancel";
+
 export interface GameBusEvents {
   welcome: WelcomePayload;
   snapshot: OfficeView;
@@ -40,8 +42,9 @@ export interface GameBusEvents {
   interact: undefined;
   stand: undefined;
   basketball: "shoot" | "replay";
-  golf: { action: "putt" | "advance" } | { action: "power"; value: number };
-  activity: { action: "primary" } | { action: "power"; value: number } | { action: "key"; key: string; down: boolean }
+  golf: "advance";
+  hold: HoldPhase;
+  activity: { action: "primary" }
     | { action: "joystick"; x: number; y: number; active: boolean };
   emotePicked: EmoteId;
 }

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { ACTIVITY_MOUNTS, type ActivityMount, type StationGameId } from "@shared/soloGames";
+import type { HoldPhase } from "../../bus";
 import type { SwagRound } from "@shared/swagSprint";
 
 export interface StationRound {
@@ -8,8 +9,7 @@ export interface StationRound {
   feedback?: string;
   hint: string;
   action?: string;
-  power?: number;
-  dial?: "Angle";
+  holding?: boolean;
   busy?: boolean;
   finished?: boolean;
   driving?: boolean;
@@ -18,7 +18,6 @@ export interface StationRound {
   raceTimeLeft?: number;
   bumps?: number;
   swag?: SwagRound;
-  inspection?: { correct: number; total: number; remaining: number; choices: number[] };
   repair?: { rack: string; stage: number; connected: number[]; source: number; mistakes: number };
 }
 
@@ -31,7 +30,7 @@ export interface ActivityControls {
   pointer?: (phase: Gesture, ray: THREE.Ray) => void;
   key?: (key: string, down: boolean) => boolean;
   joystick?: (x: number, y: number, active: boolean) => void;
-  power?: (value: number) => void;
+  hold?: (phase: HoldPhase) => void;
   replay?: () => void;
   /** Lets a game own the first-person camera (the RC car follows the floor). */
   frameCamera?: (camera: THREE.PerspectiveCamera) => void;
@@ -95,8 +94,12 @@ export class StationActivity {
     }
   }
 
-  power(value: number): void {
-    this.controls.power?.(value);
+  get canHold(): boolean {
+    return Boolean(this.controls.hold) && !this.round.finished && !this.round.busy;
+  }
+
+  hold(phase: HoldPhase): void {
+    if (this.canHold) this.controls.hold?.(phase);
   }
 
   joystick(x: number, y: number, active: boolean): void {

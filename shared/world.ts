@@ -483,7 +483,6 @@ const OPERATIONS_PROPS: PropDef[] = [
 const OPERATIONS_STATIONS: StationDef[] = [
   { id: "whiteboard", label: "Write on the whiteboard", shortLabel: "Team whiteboard", x: -2.75, z: -7.95, radius: 1.2, network: false, icon: "whiteboard" },
   { id: "water", label: "Drink water", shortLabel: "Water cooler", x: 3.92, z: -2.12, radius: 1.45, network: true, icon: "water" },
-  { id: "find-bug", label: "Inspect QA devices", shortLabel: "QA lab", x: SOLO_GAMES["find-bug"].x, z: SOLO_GAMES["find-bug"].z, radius: 1.5, network: false, icon: "computer" },
   { id: "demo-desk", label: "Inspect the demo setup", shortLabel: "Demo desk", x: 8.5, z: 2.55, radius: 1.45, network: true, icon: "computer" },
   { id: PHOTO_BOOTH.id, label: "Open Photo Booth", shortLabel: "Photo Booth", x: PHOTO_BOOTH.queueX, z: PHOTO_BOOTH.queueZ,
     radius: PHOTO_BOOTH.queueRadius, network: false, icon: "camera" },
@@ -592,7 +591,7 @@ export interface OfficeLevel {
 const MANAGEMENT_STATIONS = new Set(["michael-office", "conference"]);
 
 function soloStations(floor: FloorId): StationDef[] {
-  return SOLO_GAME_IDS.filter((id) => SOLO_GAMES[id].floor === floor && id !== "find-bug").map((id) => {
+  return SOLO_GAME_IDS.filter((id) => SOLO_GAMES[id].floor === floor).map((id) => {
     const { title, x, z } = SOLO_GAMES[id];
     return { id, label: `Play ${title}`, shortLabel: title, x, z, radius: 1.8, network: false, icon: "game" };
   });

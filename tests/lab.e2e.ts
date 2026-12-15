@@ -6,8 +6,18 @@ type LabWindow = Window & {
     pause: () => void;
     run: (seconds: number) => void;
     primary: () => void;
+    press: (key: string) => boolean;
+    activity: { hold: (phase: "start" | "cancel" | "release") => void };
   };
 };
+
+test("retired stations cannot be launched from a Game Lab link", async ({ page }) => {
+  for (const game of ["pizza-shuffle", "find-bug"]) {
+    await page.goto("/lab.html?game=" + game);
+    await expect(page.locator(".lab-error")).toContainText("Unknown lab game");
+    expect(await page.evaluate(() => "__lab" in window)).toBe(false);
+  }
+});
 
 test("the firewall floor clock runs out in virtual time", async ({ page }) => {
   await page.goto("/lab.html?game=firewall-floor&seed=7");
@@ -40,6 +50,36 @@ test("cup catch mounts the real activity and publishes its HUD", async ({ page }
   expect(state.lives).toBe(3);
   expect(String(state.hint ?? "")).toContain("Move cup");
   expect(String(state.score)).toBe("0");
+});
+
+test("Sticker Flick can rotate, cancel, and release once without a slider", async ({ page }) => {
+  await page.goto("/lab.html?game=sticker-flick&seed=11");
+  await page.waitForFunction(() => Boolean((window as unknown as LabWindow).__lab));
+  const states = await page.evaluate(() => {
+    const lab = (window as unknown as LabWindow).__lab!;
+    lab.pause();
+    lab.activity.hold("start");
+    lab.run(1.3);
+    const holding = lab.state();
+    lab.activity.hold("cancel");
+    lab.activity.hold("release");
+    lab.run(0.35);
+    const canceled = lab.state();
+    // Lead the mug to the left edge and match its tilt during the hold.
+    for (let i = 0; i < 15; i++) lab.press("arrowleft");
+    lab.activity.hold("start");
+    lab.run(1.45);
+    lab.activity.hold("release");
+    const launched = lab.state();
+    lab.run(1.2);
+    lab.activity.hold("release");
+    lab.run(1.2);
+    return { holding, canceled, launched, final: lab.state() };
+  });
+  expect(states.holding).toMatchObject({ progress: "0 / 5 stickers", holding: true, busy: false });
+  expect(states.canceled).toMatchObject({ progress: "0 / 5 stickers", holding: false, busy: false });
+  expect(states.launched).toMatchObject({ holding: false, busy: true });
+  expect(states.final).toMatchObject({ progress: "1 / 5 stickers", busy: false, score: "3", feedback: "Perfect!" });
 });
 
 test("Sticker Flick counts five launches even on double taps and resets for replay", async ({ page }) => {

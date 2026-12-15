@@ -728,8 +728,17 @@ export class CardGames {
   inDuel(id: string): boolean { return this.duel?.players.get(id)?.left === false; }
   inEvent(id: string): boolean { return this.inDuel(id) || Boolean(this.eventTableFor(id)); }
   inLongTable(id: string): boolean { return this.event?.format === "long-table" && Boolean(this.eventTableFor(id)); }
+  get seating(): boolean { return this.event?.tables === null; }
   get eventRunning(): boolean { return this.event !== null || this.duel !== null; }
   get eventResults(): CardEventResults | null { return this.lastEventResults; }
+
+  cancelAll() {
+    this.duel = null;
+    this.event = null;
+    this.solo.clear();
+    this.office.restore(undefined);
+    this.office.publish();
+  }
 
   get eventView(): CardEventView | null {
     if (this.duel) return tournamentView(this.duel);
@@ -835,11 +844,10 @@ export class CardGames {
     }
   }
 
-  leaveEvent(id: string, returnToOffice: boolean, now = Date.now()): void {
+  leaveEvent(id: string, now = Date.now()): void {
     if (this.duel && this.inDuel(id)) {
       const t = this.duel;
       withdraw(t, id, now);
-      if (returnToOffice) this.place(id, t.players.get(id)!.returnFloor);
       if (this.officePlayers().get(id)?.connected) this.notify(id);
       const reason = tickDuel(t, now);
       if (reason) this.finishDuel(t, reason, now);
@@ -849,7 +857,6 @@ export class CardGames {
     const seat = table?.seats.find((seat) => seat.id === id);
     if (!table || !seat) return;
     seat.left = true;
-    if (returnToOffice) this.place(id, seat.returnFloor);
     // Remove the seat from the turn order instead of waiting out a claim/vote timeout.
     table.room.remove(id, now);
     if (this.officePlayers().get(id)?.connected) this.notify(id);
@@ -922,8 +929,7 @@ export class CardGames {
     const game = payload.game;
     if (this.duel && this.inDuel(id)) {
       if (game !== "dot-clash" || payload.eventId !== this.duel.id) return;
-      if (payload.action === "leave-duel") this.leaveEvent(id, true, now);
-      else if (payload.action === "duel" && lockDuel(this.duel, id, payload, now))
+      if (payload.action === "duel" && lockDuel(this.duel, id, payload, now))
         this.notify(id);
       return;
     }
@@ -931,8 +937,7 @@ export class CardGames {
     const table = this.eventTableFor(id);
     if (table) {
       if (game !== "dot-bluff") return;
-      if (payload.action === "leave") this.leaveEvent(id, true, now);
-      else if (payload.action === "claim" || payload.action === "vote") table.room.handle(id, payload, now);
+      if (payload.action === "claim" || payload.action === "vote") table.room.handle(id, payload, now);
       return;
     }
     if (payload.action === "solo") {

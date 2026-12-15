@@ -218,7 +218,7 @@ export class DanceOff {
     }
   }
 
-  private reset(): void {
+  reset(): void {
     this.round = { ...idleRound(), crown: this.round.crown };
     this.dancers.clear();
   }

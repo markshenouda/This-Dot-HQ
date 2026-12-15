@@ -1,3 +1,4 @@
+import type { Scenario, Incident, IncidentReport } from "./defense";
 export const BLACKOUT_MS = 25 * 60_000;
 export const JOURNAL_RACK = "server-rack-1-4";
 export interface BlackoutResult {
@@ -14,12 +15,14 @@ export interface Blackout {
   startedAt: number;
   endsAt: number;
   results: BlackoutResult[];
+  scenario?: Scenario;
+  report?: IncidentReport;
 }
 export interface BlackoutAdmin extends Blackout {
   operators: { name: string; ready: boolean; online: boolean; progress: number; time: number | null }[];
 }
 export type HostBlackout =
-  | { action: "trigger-blackout"; scored: boolean }
+  | { action: "trigger-blackout"; scored: boolean; scenario?: Scenario | "random" }
   | { action: "start-blackout" | "extend-blackout" | "cancel-blackout" | "end-blackout"; runId: string };
 
 export function blackoutActive(b: Blackout) {
@@ -75,6 +78,7 @@ export const RELEASES = [
   { tag: "4.9", api: "web v2 · mobile v1 + v2", schema: "R3", notes: "Candidate · restores v1 acknowledgements" },
 ] as const;
 export interface Cluster {
+  incident?: Incident;
   cabinet: Cabinet;
   release: string;
   source: "edge" | "origin";
@@ -92,8 +96,8 @@ export interface Cluster {
   latency: number;
 }
 /** Booking log and console clocks share the same simulated 09:05 start. */
-export function clusterClock(c: Cluster) {
-  const at = c.incidentAt === undefined ? c.last : (9 * 60 + 5) * 60_000 + c.last - c.incidentAt;
+export function clusterClock(c: Cluster, sample = c.last) {
+  const at = c.incidentAt === undefined ? sample : (9 * 60 + 5) * 60_000 + sample - c.incidentAt;
   return new Date(at).toISOString().slice(11, 19);
 }
 
@@ -111,6 +115,10 @@ export const MANUAL = [
   [
     "Field guide",
     "Inspect the booking API used by HQ on web and mobile. Follow request IDs from the client response to the ledger. Restore service without losing any acknowledged bookings. Run verify-live to test a new booking.",
+  ],
+  [
+    "Team defense",
+    "Ask TannerCyber what to check next. Type systemctl status zeus in Terminal and report the result in chat. Use incident to review the case, role NAME to choose a role and contain ID to stop an unapproved change. Share notes under /work. Verify live completes the team round.",
   ],
   [
     "Unix shell",

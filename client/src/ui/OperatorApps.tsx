@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { clusterClock } from "@shared/blackout";
-import { TANNER_LIMIT, type Conversation, type Destination, type DirectoryView } from "@shared/tanner";
+import { TANNER_LIMIT, type Conversation, type DirectoryView } from "@shared/tanner";
 import { useGame } from "../store";
 import { net } from "../game/net";
 
@@ -55,11 +55,7 @@ export function FileBrowser() {
   </div>;
 }
 
-export function TannerAI({ open, title, visible }: {
-  open: (app: Destination, rack?: string) => void;
-  title: (app: Destination) => string;
-  visible: boolean;
-}) {
+export function TannerCyber({ visible }: { visible: boolean }) {
   const [thread, show] = useState<Conversation>();
   const [draft, edit] = useState("");
   const [pending, setPending] = useState("");
@@ -85,37 +81,32 @@ export function TannerAI({ open, title, visible }: {
     edit("");
     fail("");
     try { show(await request<Conversation>("tanner", { question })); }
-    catch (e) { fail(e instanceof Error ? e.message : "Tanner AI disconnected. Try the Manual."); }
+    catch (e) { fail(e instanceof Error ? e.message : "TannerCyber disconnected. Try the Manual."); }
     finally { setPending(""); }
   }
-  const line = (user: boolean, text: string, guide = false) =>
+  const line = (user: boolean, text: string) =>
     <div className="ta-line">
       <Icon name={user ? "monitor" : "tanner"} />
-      <div><b>{user ? "You" : "Tanner AI"}{guide && <small> · Field guide</small>}</b>{text}</div>
+      <div><b>{user ? "You" : "TannerCyber"}</b>
+        {user ? text : text.split(/(`[^`]+`)/).map((part, i) =>
+          i % 2 ? <code key={i}>{part.slice(1,-1)}</code> : part)}
+      </div>
     </div>;
   return <div className="ta-chat">
-    <div className="os-inset ta-history" ref={transcript} role="log" aria-label="Tanner AI conversation">
-      {line(false, race ? "I can read your private DOT-9 session. Tell me what looks wrong, or ask for one clue at a time."
+    <div className="os-inset ta-history" ref={transcript} role="log" aria-label="TannerCyber conversation">
+      {line(false, race ? "I can read the system monitors. You’ll run the checks and handle repairs. Ask me what to check first, then tell me what you find."
         : "All six desks connect to DOT-9. Ask me about the hardware, files or jobs. Our conversation follows you between terminals.")}
-      {thread?.turns.map((turn,i) => <div key={i}>{line(true,turn.question)}{line(false,turn.answer,turn.source === "guide")}</div>)}
+      {thread?.turns.map((turn,i) => <div key={i}>{line(true,turn.question)}{line(false,turn.answer)}</div>)}
       {pending && <>{line(true,pending)}<span>Checking DOT-9…</span></>}
       {error && <div role="alert">{error}</div>}
     </div>
-    <div className="os-row">
-      <button disabled={!!pending} onClick={() => ask(race ? "What should I check next?" : "How do I run a job?")}>
-        {race ? "Next hint" : "How do I run a job?"}
-      </button>
-      {last ? <button onClick={() => open(last.destination, last.rack)}>
-        {last.rack ? "Locate " + last.rack : "Open " + title(last.destination)}
-      </button> : <button onClick={() => open(race ? "Logs" : "Manual")}>{race ? "Open event log" : "Open guide"}</button>}
-    </div>
     <form className="os-row" onSubmit={e => { e.preventDefault(); void ask(draft); }}>
-      <input placeholder="Ask Tanner AI…" aria-label="Ask Tanner AI" autoComplete="off" value={draft}
+      <input placeholder="Ask TannerCyber…" aria-label="Ask TannerCyber" autoComplete="off" value={draft}
         maxLength={TANNER_LIMIT} onChange={e => edit(e.target.value)} />
       <button type="submit" disabled={!draft.trim() || !!pending}>Send</button>
     </form>
     <small>{!connected ? "Link down · Local guide" : !thread ? "Connecting…" : !thread.available ? "Local field guide" :
-      last?.source === "guide" ? "Field guide reply" : "DeepSeek V4.1 Flash"} · Private · No passwords</small>
+      last?.source === "guide" ? "Field guide reply" : "DeepSeek V4.1 Flash"} · Private · Read only</small>
   </div>;
 }
 

@@ -21,10 +21,15 @@ export function CardEventNotice() {
   const seconds = Math.max(0, Math.ceil((event.startsAt - now) / 1000));
   const longTable = event.format === "long-table";
   const title = event.duel ? DUEL_TITLE : longTable ? LONG_TABLE_TITLE.replace("This.Cards · ", "") : "Dot Bluff";
+  if (countdown) return <div className="hosted-game-waiting">
+    <section className="hosted-game-waiting-panel" aria-label="This.Cards event">
+      <h1>{title} is starting</h1>
+      <p role="timer">{seconds ? `Taking seats in ${seconds}s` : "Taking seats…"}</p>
+    </section>
+  </div>;
   return <section className="card-event-notice" aria-label="This.Cards event">
-    <strong>{countdown ? `${title} is starting` : `${title} is underway`}</strong>
-    <span role={countdown ? "timer" : "status"}>{countdown ? seconds ? `Taking seats in ${seconds}s` : "Taking seats…" :
-      event.duel ? `Round ${event.duel.round} of ${event.duel.rounds}` : longTable ? `Turn ${event.turn} of ${event.turns}` :
+    <strong>{title} is underway</strong>
+    <span role="status">{event.duel ? `Round ${event.duel.round} of ${event.duel.rounds}` : longTable ? `Turn ${event.turn} of ${event.turns}` :
       `${event.finishedTables} of ${event.tableCount} tables finished`}</span>
   </section>;
 }

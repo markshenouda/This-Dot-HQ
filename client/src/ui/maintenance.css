@@ -23,23 +23,10 @@
 .maintenance-objective small { display: block; margin-top: 5px; color: var(--ink-dim); font-size: 11px; }
 .maintenance-objective button { flex: none; width: 36px; height: 36px; border: 0; border-radius: 8px; background: #ffffff08; color: var(--ink-dim); font-size: 20px; cursor: pointer; pointer-events: auto; }
 .hud.is-touch .maintenance-objective { top: 92px; left: 17px; }
-.maintenance-game-controls { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 14px; pointer-events: auto; }
-.maintenance-control-row { display: flex; align-items: center; justify-content: center; gap: 8px; }
-.maintenance-control-row > span { width: 78px; color: var(--ink-dim); font-size: 12px; text-align: right; }
-.maintenance-control-row button { min-width: 46px; min-height: 44px; padding: 8px 12px; border: 1px solid #81967580; border-radius: 9px; background: #203429ed; color: var(--ink); cursor: pointer; font: 600 13px Inter, sans-serif; }
-.maintenance-control-row button[aria-pressed="true"] { border-color: #f0d39d; background: #5d5333; }
-.maintenance-control-row button:disabled { opacity: .4; cursor: default; }
 .maintenance-results { margin-bottom: 10px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: #19251edb; color: var(--ink-dim); font-size: 12px; }
 @media (max-width: 700px) {
   .server-panel-content { padding: 14px 18px 20px; }
   .server-rack-grid { gap: 6px; }
   .server-rack-card { min-height: 83px; }
-  .maintenance-control-row { gap: 5px; }
-  .maintenance-control-row > span { width: 65px; font-size: 11px; }
-  .maintenance-control-row button { min-width: 42px; padding: 8px; }
   .hud.is-touch .maintenance-objective { top: 174px; left: 12px; }
-}
-@media (max-height: 500px) and (orientation: landscape) {
-  .maintenance-game-controls { gap: 5px; margin-bottom: 5px; }
-  .maintenance-control-row button { min-height: 36px; }
 }

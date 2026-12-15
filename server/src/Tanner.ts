@@ -18,7 +18,7 @@ async function askDeepSeek(key: string, sessionId: string, question: string, clu
     method: "POST", signal: AbortSignal.timeout(12_000), redirect: "manual",
     headers: {
       "Content-Type": "application/json", Authorization: "Bearer " + key,
-      "User-Agent": "TannerAI/1.0", "x-opencode-session": sessionId,
+      "User-Agent": "TannerCyber/1.0", "x-opencode-session": sessionId,
     },
     body: JSON.stringify(deepSeekRequest(question, clue, state, history)),
   });
@@ -55,13 +55,13 @@ export class Tanner {
     if (!question) return { status: 400, error: "Use a short question without passwords, keys or email addresses." };
     thread.requests = thread.requests.filter(time => now - time < 60_000);
     this.requests = this.requests.filter(time => now - time < 60_000);
-    if (thread.busy || thread.requests.length >= 10 || this.requests.length >= 240)
-      return { status: 429, error: "Tanner AI is busy. Try again shortly or open the Manual." };
+    if (thread.busy || thread.requests.length >= 30 || this.requests.length >= 240)
+      return { status: 429, error: "TannerCyber is busy. Try again shortly or open the Manual." };
     thread.requests.push(now);
     this.requests.push(now);
     if (!inScope(question)) return { status: 400, error: "Ask about the simulated DOT-9 machine and its equipment." };
 
-    const clue = guide(ctx, question, thread.stage);
+    let clue = guide(ctx, question, thread.stage);
     let answer: string | undefined;
     if (key && available) {
       thread.busy = true;
@@ -71,7 +71,18 @@ export class Tanner {
         // Keep the scripted field guide available on timeouts and temporary failures.
       } finally { thread.busy = false; }
     }
-    if (thread.scope !== scope || !valid()) return { status: 409, error: "Console session changed. Reopen Tanner AI." };
+    if (thread.scope !== scope || !valid()) return { status: 409, error: "Console session changed. Reopen TannerCyber." };
+    // A teammate may have changed the machine while the provider was responding.
+    const current = guide(ctx, question, thread.stage);
+    if (current.text !== clue.text) {
+      clue = current;
+      answer = undefined;
+    }
+    const commands = (text: string) => text.match(/`[^`]+`/g)?.join("\n") ?? "";
+    if (answer && (commands(answer) !== commands(clue.text) ||
+        (clue.rack && !answer.includes(clue.rack)) ||
+        /\bI(?:'ve|’ve| have| already)? (?:ran|paused|fixed|deployed|restarted|contained|isolated|assigned)\b/i.test(answer)))
+      answer = undefined;
     thread.stage = clue.stage;
     thread.turns = [...thread.turns.slice(-9), {
       question, answer: answer ?? clue.text, source: answer ? "deepseek" : "guide",

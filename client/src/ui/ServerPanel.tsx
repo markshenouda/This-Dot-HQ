@@ -58,7 +58,7 @@ export function ServerPanel({ close }: { close: () => void }) {
     <div className="bo-console os-logon">
       <header className="bo-strip">
         <h2 id="world-panel-title">DOT-9 console</h2>
-        <strong>{desk.address} / {b.phase === "running" ? "PRIVATE" : "SHARED"}</strong>
+        <strong>{desk.address} / {b.phase === "running" && !b.scenario ? "PRIVATE" : "SHARED"}</strong>
         <button type="button" aria-label="Close panel" onClick={close}>Exit</button>
       </header>
       {showReport ? (

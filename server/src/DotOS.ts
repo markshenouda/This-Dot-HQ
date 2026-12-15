@@ -36,6 +36,9 @@ interface DotJob {
 }
 
 export interface DotOS {
+  /** The booking node has a separate WORK volume. Its read-only logs mirror the shared deployment. */
+  apiFiles?: DotFile[];
+  appNode?: boolean;
   version: 1;
   system: BuildingSystem;
   phase: DotPhase;

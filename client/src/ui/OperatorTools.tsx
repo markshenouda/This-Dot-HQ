@@ -176,7 +176,7 @@ export function Tools({ tab, c, hints, race }: { tab: Destination; c: Cluster; h
           <h3>
             Operator handbook <small>DOT-9 / R3</small>
           </h3>
-          <p>Choose a desktop icon or use Start to find the function keys. Tile keeps Tanner AI beside a tool. F3 returns to the room. Use F2 for Terminal, then type =5 for Jobs or =9 for the rack map.</p>
+          <p>Choose a desktop icon or use Start to find the function keys. Tile keeps TannerCyber beside a tool. F3 returns to the room. Use F2 for Terminal, then type =5 for Jobs or =9 for the rack map.</p>
           {filter("Search the manual")}
           {MANUAL.filter((row) => matches(row.join(" "))).map(([title, body]) => (
             <article key={title}>

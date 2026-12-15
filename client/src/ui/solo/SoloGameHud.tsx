@@ -3,15 +3,49 @@ import { CUP_CATCH } from "@shared/cupCatch";
 import { DESK_GOLF, SOLO_GAMES, type SoloGameId, type StationGameId } from "@shared/soloGames";
 import { SWAG_CATALOG, SWAG_SPRINT, formatSwagAccuracy, type SwagRound } from "@shared/swagSprint";
 import { formatRcTime } from "@shared/rcRace";
-import { GOLF_MAX_STROKES, GOLF_POWER, GOLF_TITLE } from "@shared/deskGolf";
+import { GOLF_MAX_STROKES, GOLF_TITLE } from "@shared/deskGolf";
 import { FIREWALL_FLOOR } from "@shared/firewallFloor";
 import { bus } from "../../game/bus";
 import { net } from "../../game/net";
 import { useGame } from "../../store";
 import { JoystickPad } from "../Joystick";
 import { EventCoinBadge } from "../EventLeaderboard";
-import "../maintenance.css";
+import { GameResult } from "../GameResult";
 import "./soloGames.css";
+
+function HoldButton({ label, touch, disabled, holding }: {
+  label: string; touch: boolean; disabled?: boolean; holding?: boolean;
+}) {
+  const pointer = useRef<number | null>(null);
+  function end(id: number, canceled: boolean) {
+    if (pointer.current !== id) return;
+    pointer.current = null;
+    bus.emit("hold", canceled ? "cancel" : "release");
+  }
+  return (
+    <button type="button" className="basketball-shoot game-hold" disabled={disabled}
+      aria-label={label} data-holding={holding}
+      onPointerDown={(event) => {
+        if (!event.isPrimary || event.button !== 0 || pointer.current !== null) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        pointer.current = event.pointerId;
+        bus.emit("hold", "start");
+      }}
+      onPointerUp={(event) => end(event.pointerId, false)}
+      onPointerCancel={(event) => end(event.pointerId, true)}
+      onLostPointerCapture={(event) => end(event.pointerId, true)}
+      onContextMenu={(event) => event.preventDefault()}
+      onClick={(event) => {
+        // Enter and assistive technology can activate the button without a pointer.
+        if (event.detail !== 0) return;
+        bus.emit("hold", "start");
+        bus.emit("hold", "release");
+      }}>
+      {holding ? "Release" : label}
+      {!touch && <kbd className="basketball-key" aria-hidden="true">Space</kbd>}
+    </button>
+  );
+}
 
 function GolfHud({ touch, group }: { touch: boolean; group: boolean }) {
   const round = useGame((state) => state.golfRound);
@@ -19,14 +53,21 @@ function GolfHud({ touch, group }: { touch: boolean; group: boolean }) {
   const exit = useGame((state) => state.setWorldPanel);
   const hud = useRef<HTMLElement>(null);
   const [now, setNow] = useState(net.serverNow());
-  useEffect(() => hud.current?.focus({ preventScroll: true }), []);
+  useEffect(() => hud.current?.focus({ preventScroll: true }), [round?.outcome]);
   useEffect(() => {
     if (!group) return;
     const timer = window.setInterval(() => setNow(net.serverNow()), 150);
     return () => window.clearInterval(timer);
   }, [group]);
 
-  const summary = !group && round?.outcome && round.hole === DESK_GOLF.holes.length - 1;
+  if (!group && round?.outcome) {
+    const summary = round.hole === DESK_GOLF.holes.length - 1;
+    return <GameResult title="Desk Golf" touch={touch}
+      score={summary ? round.sunk + " / " + DESK_GOLF.holes.length + " holes" : "Hole " + (round.hole + 1)}
+      detail={summary ? round.totalStrokes + " total strokes" : round.outcome === "sunk" ? "Sunk!" : "Stroke limit reached"}
+      action={summary ? "Play again" : "Next hole"} onPlay={() => bus.emit("golf", "advance")} />;
+  }
+
   const countdown = tournament ? Math.max(0, Math.ceil((tournament.startsAt - now) / 1000)) : 0;
   const seconds = tournament ? Math.max(0, Math.ceil((tournament.endsAt - Math.max(now, tournament.startsAt)) / 1000)) : 0;
   const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -37,39 +78,36 @@ function GolfHud({ touch, group }: { touch: boolean; group: boolean }) {
         <div className="basketball-score">
           <h2 id="golf-title">{group ? GOLF_TITLE : "Desk Golf"}</h2>
           <output aria-label="Current hole">{(round?.hole ?? 0) + 1}<span> / {DESK_GOLF.holes.length}</span></output>
-          <span className="golf-strokes" role="status">{round?.strokes ?? 0} strokes{group && ` · ${round?.totalStrokes ?? 0} total`}</span>
+          <span className="golf-strokes" role="status">{round?.strokes ?? 0} {round?.strokes === 1 ? "stroke" : "strokes"}{group && ` · ${round?.totalStrokes ?? 0} total`}</span>
           {tournament && <span className="rc-race-clock" role="timer" data-low={seconds <= 30}>{clock} left</span>}
         </div>
         <div className="event-coin-actions">
           <EventCoinBadge />
-          <button type="button" className="basketball-exit" onClick={() => exit(null)}>
-            {group ? "Leave tournament" : "Exit"} {!touch && <kbd className="basketball-key" aria-hidden="true">Esc</kbd>}
-          </button>
+          {!group && <button type="button" className="basketball-exit" onClick={() => exit(null)}>
+            Exit {!touch && <kbd className="basketball-key" aria-hidden="true">Esc</kbd>}
+          </button>}
         </div>
       </div>
       {countdown > 0 && <div className="activity-countdown" aria-live="assertive">{countdown}</div>}
-      <div className="basketball-actions">
+      <div className={round?.outcome ? "basketball-actions" : "basketball-actions putt-actions"}>
         {round?.outcome ? <>
           <span className="basketball-feedback" role="status" data-made={round.outcome === "sunk"}>
             {round.finished ? `${round.totalStrokes} total strokes · Waiting for the other players` :
-              summary ? `${round.sunk} / ${DESK_GOLF.holes.length} holes · ${round.totalStrokes} strokes` :
-              round.outcome === "sunk" ? "Sunk!" : group ? `Stroke limit reached · ${GOLF_MAX_STROKES + 1} on the scorecard` : "Stroke limit reached"}
+              round.outcome === "sunk" ? "Sunk!" : `Stroke limit reached · ${GOLF_MAX_STROKES + 1} on the scorecard`}
           </span>
           {!round.finished && <button type="button" className="basketball-shoot" disabled={round.busy}
-            onClick={() => bus.emit("golf", { action: "advance" })}>
-            {summary ? "Play again" : "Next hole"}
+            onClick={() => bus.emit("golf", "advance")}>
+            Next hole
           </button>}
         </> : <>
-          <div className="golf-controls">
-            <label>Power <input type="range" min={GOLF_POWER.min} max={GOLF_POWER.max} value={round?.power ?? GOLF_POWER.initial}
-              disabled={!round || round.rolling || round.busy}
-              onChange={(event) => bus.emit("golf", { action: "power", value: event.target.valueAsNumber })} /></label>
-            <button type="button" className="basketball-shoot" disabled={blocked}
-              onClick={() => bus.emit("golf", { action: "putt" })}>
-              Putt {!touch && <kbd className="basketball-key" aria-hidden="true">Space</kbd>}
-            </button>
-          </div>
-          <small>{touch ? "Drag to aim" : "Drag or use ← → to aim"}</small>
+          {round?.charging && (
+            <div className="putt-power" role="meter" aria-label="Power" aria-valuenow={round.power}>
+              <span style={{ width: round.power + "%" }} />
+              <strong>{round.power}%</strong>
+            </div>
+          )}
+          <HoldButton label="Putt" touch={touch} disabled={blocked} holding={round?.charging} />
+          <small>{round?.charging ? "Release to putt" : touch ? "Drag to aim. Hold for power." : "Drag or ← → to aim · Hold for power"}</small>
         </>}
       </div>
     </section>
@@ -157,7 +195,7 @@ function ActivityHud({ id, touch, group = false }: { id: StationGameId; touch: b
   const round = useGame((state) => state.stationRound);
   const exit = useGame((state) => state.setWorldPanel);
   const hud = useRef<HTMLElement>(null);
-  useEffect(() => hud.current?.focus({ preventScroll: true }), []);
+  useEffect(() => hud.current?.focus({ preventScroll: true }), [round?.finished]);
   const groupSwag = group && id === "swag-sprint";
   const groupRc = group && id === "rc-race";
   const title = groupRc ? "Group RC Grand Prix" : SOLO_GAMES[id].title;
@@ -167,27 +205,42 @@ function ActivityHud({ id, touch, group = false }: { id: StationGameId; touch: b
         <div className="basketball-score"><h2>{title}</h2><span role="status">{groupRc ? "Loading race…" : "Preparing the packing desk…"}</span></div>
         <div className="event-coin-actions">
           <EventCoinBadge />
-          <button type="button" className="basketball-exit" onClick={() => exit(null)}>{groupRc ? "Exit race" : "Exit sprint"}</button>
         </div>
       </div>
     </section>
   ) : null;
 
-  const sendKey = (key: string, down: boolean) => bus.emit("activity", { action: "key", key, down });
-  const reticle = id === "find-bug";
   const catchControls = id === "cup-catch" && !round.finished;
   const rcRace = id === "rc-race";
   const showJoystick = touch && (catchControls || (rcRace && round.driving));
   const hint = showJoystick && catchControls ? "Move the stick left, center, or right"
     : showJoystick && round.countdown && round.countdown !== "GO!" ? "Up to accelerate · Left or right to steer · Down to brake or reverse"
+    : id === "sticker-flick" && touch && !round.holding ? "Drag to aim · Hold to rotate"
     : round.hint;
   const lives = round.lives;
   const firewall = id === "firewall-floor";
   const lifeTotal = firewall ? FIREWALL_FLOOR.shields : CUP_CATCH.hearts;
+  const hearts = lives !== undefined && (
+    <div className="activity-hearts" role="img" aria-label={lives + " of " + lifeTotal + (firewall ? " shields" : " hearts") + " remaining"}>
+      {Array.from({ length: lifeTotal }, (_, index) => (
+        <span key={index} aria-hidden="true" className={index < lives ? undefined : "is-empty"}>
+          {firewall ? (index < lives ? "◆" : "◇") : (index < lives ? "♥" : "♡")}
+        </span>
+      ))}
+    </div>
+  );
+  if (!group && round.finished) {
+    const detail = round.swag ? undefined : round.feedback;
+    return (
+      <GameResult title={title} score={round.score} detail={detail} touch={touch}
+        onPlay={() => bus.emit("activity", { action: "primary" })}>
+        {round.swag ? <SwagTicket round={round.swag} touch={touch} group={false} /> : hearts}
+      </GameResult>
+    );
+  }
   const timeLeft = round.raceTimeLeft;
   const clock = timeLeft === undefined ? null :
     `${Math.floor(timeLeft / 60)}:${String(timeLeft % 60).padStart(2, "0")}`;
-  const choose = (key: string) => { sendKey(key, true); sendKey(key, false); };
   return (
     <section className={`hud basketball-hud activity-hud${showJoystick ? " has-joystick" : ""}`} data-activity={id} aria-labelledby="activity-title" ref={hud} tabIndex={-1}>
       <div className={groupRc ? "basketball-top rc-race-top" : "basketball-top"}>
@@ -202,44 +255,28 @@ function ActivityHud({ id, touch, group = false }: { id: StationGameId; touch: b
               {groupRc && <>{" · "}{round.bumps ?? 0} {round.bumps === 1 ? "bump" : "bumps"}</>}
             </span>
           )}
-          {lives !== undefined && (
-            <div className="activity-hearts" role="img" aria-label={`${lives} of ${lifeTotal} ${firewall ? "shields" : "hearts"} remaining`}>
-              {Array.from({ length: lifeTotal }, (_, index) => (
-                <span key={index} aria-hidden="true" className={index < lives ? undefined : "is-empty"}>
-                  {firewall ? (index < lives ? "◆" : "◇") : (index < lives ? "♥" : "♡")}
-                </span>
-              ))}
-            </div>
-          )}
+          {hearts}
         </div>
         <div className="event-coin-actions">
           <EventCoinBadge />
-          <button type="button" className="basketball-exit" onClick={() => exit(null)}>
-            {groupRc ? "Exit race" : groupSwag ? "Exit sprint" : "Exit"} {!touch && <kbd className="basketball-key" aria-hidden="true">Esc</kbd>}
-          </button>
+          {!group && <button type="button" className="basketball-exit" onClick={() => exit(null)}>
+            Exit {!touch && <kbd className="basketball-key" aria-hidden="true">Esc</kbd>}
+          </button>}
         </div>
         {groupRc && <RcStandings />}
       </div>
       {groupSwag && <SwagProgress />}
-      {reticle && !round.finished && <span className="basketball-reticle" aria-hidden="true" />}
       {round.swag && <SwagTicket round={round.swag} touch={touch} group={groupSwag} />}
       {round.countdown && <div className="activity-countdown" aria-live="assertive">{round.countdown}</div>}
       <div className="basketball-actions">
-        {!round.finished && round.inspection && <div className="maintenance-game-controls" role="group" aria-label="QA devices"><div className="maintenance-control-row">{[1, 2, 3].map((unit) => <button type="button" key={unit} disabled={round.busy} onClick={() => choose(String(unit))}>Flag unit {unit}</button>)}</div></div>}
         {round.feedback && <span className="basketball-feedback" role="status">{round.feedback}</span>}
-        <div className="golf-controls">
-          {round.power !== undefined && !round.finished && (
-            <label>{round.dial ?? "Power"} <input type="range" min={round.dial ? 0 : 8} max={100}
-              value={round.power} disabled={round.busy} onChange={(event) =>
-                bus.emit("activity", { action: "power", value: event.target.valueAsNumber })} /></label>
-          )}
-          {round.action && (
-            <button type="button" className="basketball-shoot" disabled={round.busy}
-              onClick={() => bus.emit("activity", { action: "primary" })}>
-              {round.action}{!touch && !round.finished && <kbd className="basketball-key" aria-hidden="true">Space</kbd>}
-            </button>
-          )}
-        </div>
+        {round.action && (id === "sticker-flick" ?
+          <HoldButton label={round.action} disabled={round.busy} touch={touch} holding={round.holding} /> :
+          <button type="button" className="basketball-shoot" disabled={round.busy}
+            onClick={() => bus.emit("activity", { action: "primary" })}>
+            {round.action}{!touch && <kbd className="basketball-key" aria-hidden="true">Space</kbd>}
+          </button>
+        )}
         {!round.finished && hint && <small>{hint}</small>}
       </div>
       {showJoystick && <JoystickPad label={catchControls ? "Cup joystick" : "RC driving joystick"}

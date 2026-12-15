@@ -63,9 +63,10 @@ function installHallLights(live: THREE.Group) {
   ];
   return {
     tube,
-    setEmergency(fade: number) {
-      tube.color.lerpColors(white, amber, fade);
-      for (const light of lights) light.color.lerpColors(normal, backup, fade);
+    setEmergency(fade: number, dip: boolean) {
+      const power = dip ? 0.12 : 1;
+      tube.color.lerpColors(white, amber, fade).multiplyScalar(power);
+      for (const light of lights) light.color.lerpColors(normal, backup, fade).multiplyScalar(power);
     },
   };
 }

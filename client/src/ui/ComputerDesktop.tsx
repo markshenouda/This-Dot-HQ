@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { PlayerView } from "@shared/protocol";
 import { useGame } from "../store";
 import { CloseIcon, ClipboardIcon, ClockIcon, LogoutIcon } from "./icons";
@@ -29,6 +29,7 @@ const APPS = {
 } as const;
 type AppId = keyof typeof APPS;
 const APP_IDS = Object.keys(APPS) as AppId[];
+const isDesktopGame = (app: AppId | null) => app === "arcade" || app === "camel";
 const WALLPAPERS = ["evergreen", "blueprint", "terracotta"] as const;
 type Wallpaper = typeof WALLPAPERS[number];
 interface Bounds { x: number; y: number; width: number; height: number; }
@@ -98,7 +99,17 @@ function AppIcon({ app, size = 20 }: { app: AppId; size?: number }) {
 
 export function ComputerDesktop({ player, close }: { player: PlayerView; close: () => void }) {
   const storageKey = `clocked-in:branch-os:desktop:${player.name.toLowerCase()}`;
-  const [desktop, setDesktop] = useState(() => readDesktop(storageKey));
+  const outage = useGame(state => state.view?.building.mode === "blackout");
+  const [saved, setDesktop] = useState(() => readDesktop(storageKey));
+  // Filter restored and minimized games too, before any of them can mount.
+  const desktop = useMemo(() => {
+    if (!outage || !saved.running.some(isDesktopGame)) return saved;
+    const running = saved.running.filter(app => !isDesktopGame(app));
+    const active = isDesktopGame(saved.active)
+      ? [...running].reverse().find(app => !saved.windows[app].minimized) ?? null : saved.active;
+    return { ...saved, running, active };
+  }, [saved, outage]);
+  const wasPlaying = useRef(false);
   const [launcherOpen, setLauncherOpen] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [noteRequest, setNoteRequest] = useState<{ id: string } | null>(null);
@@ -121,6 +132,11 @@ export function ComputerDesktop({ player, close }: { player: PlayerView; close: 
     try { localStorage.setItem(storageKey, JSON.stringify(desktop)); } catch { /* Preferences are optional. */ }
   }, [desktop, storageKey]);
   useEffect(() => {
+    if (saved !== desktop) setDesktop(desktop);
+    if (outage && wasPlaying.current) close();
+    wasPlaying.current = isDesktopGame(desktop.active);
+  }, [outage, saved, desktop, close]);
+  useEffect(() => {
     const interval = window.setInterval(() => setNow(new Date()), 30_000);
     return () => window.clearInterval(interval);
   }, []);
@@ -139,6 +155,7 @@ export function ComputerDesktop({ player, close }: { player: PlayerView; close: 
     });
   }
   function launch(app: AppId, request?: { note?: string; drawing?: DesktopFile }) {
+    if (outage && isDesktopGame(app)) return;
     if (app === "notes") setNoteRequest(request?.note ? { id: request.note } : null);
     if (app === "paint") setDrawingRequest(request?.drawing ? { ...request.drawing } : null);
     setDesktop((state) => ({
@@ -204,7 +221,7 @@ export function ComputerDesktop({ player, close }: { player: PlayerView; close: 
     <div className={`branch-desktop branch-wallpaper-${desktop.wallpaper}${compact ? " is-compact" : ""}`}>
       <div className="branch-workspace" ref={workspace} style={desktop.customWallpaper ? { backgroundImage: `url(${desktop.customWallpaper})`, backgroundSize: "cover", backgroundPosition: "center", imageRendering: "pixelated" } : undefined} onPointerDown={() => launcherOpen && setLauncherOpen(false)}>
         <nav className="branch-shortcuts" aria-label="Desktop apps">
-          {APP_IDS.map((app) => <button type="button" className="branch-shortcut" key={app} onClick={() => launch(app)}>
+          {APP_IDS.map((app) => <button type="button" className="branch-shortcut" key={app} disabled={outage && isDesktopGame(app)} onClick={() => launch(app)}>
             <AppIcon app={app} size={28} /><span>{APPS[app].title}</span>
           </button>)}
         </nav>
@@ -250,7 +267,7 @@ export function ComputerDesktop({ player, close }: { player: PlayerView; close: 
         <button type="button" className="branch-launcher-button" aria-label="This Dot OS apps" aria-expanded={launcherOpen} aria-controls={launcherOpen ? "branch-launcher" : undefined} onClick={() => setLauncherOpen((open) => !open)}><DotMark /><span>This Dot OS</span></button>
         {launcherOpen && <nav className="branch-launcher" id="branch-launcher" aria-label="App launcher">
           <div className="branch-launcher-head"><DotMark /><div><strong>This Dot OS</strong><small>{player.name}’s workstation</small></div></div>
-          {APP_IDS.map((app) => <button type="button" key={app} onClick={() => launch(app)}><AppIcon app={app} size={23} /><span><strong>{APPS[app].title}</strong><small>{APPS[app].detail}</small></span></button>)}
+          {APP_IDS.map((app) => <button type="button" key={app} disabled={outage && isDesktopGame(app)} onClick={() => launch(app)}><AppIcon app={app} size={23} /><span><strong>{APPS[app].title}</strong><small>{APPS[app].detail}</small></span></button>)}
           <fieldset className="branch-wallpaper-picker"><legend>Desktop wallpaper</legend>{WALLPAPERS.map((wallpaper) => <button type="button" key={wallpaper} className={`branch-swatch-${wallpaper}`} aria-label={`${wallpaper} wallpaper`} aria-pressed={!desktop.customWallpaper && desktop.wallpaper === wallpaper} onClick={() => setDesktop((state) => ({ ...state, wallpaper, customWallpaper: null }))}>{wallpaper}</button>)}</fieldset>
         </nav>}
         <nav ref={taskbarApps} className="branch-open-apps" aria-label="Open apps">{desktop.running.map((app) => <button type="button" key={app} aria-label={APPS[app].title} title={APPS[app].title} aria-pressed={desktop.active === app && !desktop.windows[app].minimized}

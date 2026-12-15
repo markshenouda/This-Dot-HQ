@@ -1,0 +1,62 @@
+.postmortem header,
+.postmortem .replay {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+}
+.incident-history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.incident-history li {
+  padding: 0.35em 0;
+  border-bottom: 1px solid #ccc;
+  font-size: 0.95em;
+}
+.incident-history time {
+  color: #405277;
+  font: 0.92em monospace;
+}
+.bo-console.os-logon .postmortem {
+  width: min(95%, 43em);
+  color: #141c2a;
+}
+.postmortem header {
+  justify-content: space-between;
+}
+.postmortem header strong {
+  font: bold 2em monospace;
+  color: navy;
+}
+.postmortem .defense-scores {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6em 1em;
+  margin: 0.9em 0;
+}
+.defense-scores progress {
+  display: block;
+  width: 100%;
+  accent-color: teal;
+  height: 0.8em;
+}
+.defense-scores b {
+  float: right;
+}
+.postmortem .incident-history {
+  background: white;
+  padding: 0.5em;
+  max-height: 22cqh;
+  overflow: auto;
+  box-shadow: var(--recess);
+}
+.postmortem .replay {
+  margin-bottom: 0.5em;
+}
+.bo-console .postmortem .replay button {
+  margin: 0;
+}
+.postmortem .replay input {
+  flex: 1;
+}

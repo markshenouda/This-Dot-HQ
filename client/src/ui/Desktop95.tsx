@@ -7,12 +7,12 @@ import { useGame } from "../store";
 import { MainframeMonitor } from "./MainframeMonitor";
 import { EquipmentPanel } from "./EquipmentPanel";
 import { DotTerminal, type TerminalSession } from "./DotTerminal";
-import { FileBrowser, Icon, SystemMonitor, TannerAI } from "./OperatorApps";
+import { FileBrowser, Icon, SystemMonitor, TannerCyber } from "./OperatorApps";
 import { Tools } from "./OperatorTools";
 
-type App = Destination | "Tanner AI";
+type App = Destination | "TannerCyber";
 const programs: Record<App, [string, string]> = {
-  Building: ["monitor", "System Monitor"], "Tanner AI": ["tanner", "Tanner AI"],
+  Building: ["monitor", "System Monitor"], "TannerCyber": ["tanner", "TannerCyber"],
   "Rack map": ["map", "Rack Map"], Logs: ["log", "Event Log"], "DOT/OS": ["shell", "Terminal"],
   Files: ["files", "Files"], Mainframe: ["rack", "Mainframe"], Jobs: ["jobs", "Jobs"],
   Storage: ["storage", "Storage"], Network: ["network", "Network"],
@@ -34,7 +34,7 @@ interface Layout {
   rack: string;
 }
 interface Workspace {
-  layout: Layout;
+  layout: Pick<Layout, "tasks" | "position" | "rack">;
   shell: TerminalSession;
 }
 // Per-tab memory, never persisted on disk. A different player or round starts fresh.
@@ -44,9 +44,8 @@ function workspace(owner: string, address: string) {
   if (owner !== scope) { desks.clear(); scope = owner; }
   const existing = desks.get(address);
   if (existing) return existing;
-  const tasks: App[] = ["Building","Tanner AI"];
   const initial: Workspace = {
-    layout: { tasks, stack: [...tasks], position: {}, rack: "A01" },
+    layout: { tasks: [], position: {}, rack: "A01" },
     shell: { cwd: "/work", lines: [], history: [], lastSeq: 0, draft: "" },
   };
   desks.set(address, initial);
@@ -59,13 +58,16 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
   const race = blackout.phase === "running";
   const recovery = dotOS!.phase !== "online";
   const [local] = useState(() => workspace([net.selfId, blackout.runId, blackout.phase].join("/"),address));
-  const [layout, setLayout] = useState(local.layout);
+  // Returning to a desk keeps its session and taskbar, with every window minimized.
+  const [layout, setLayout] = useState<Layout>(() => ({ ...local.layout, stack: [] }));
   const [menu, setMenu] = useState(false);
   const drag = useRef<{ id: number; x: number; y: number } | null>(null);
   const area = useRef<HTMLDivElement>(null);
   const { stack, tasks, tile, maximized } = layout;
   const front = recovery ? "DOT/OS" : stack.at(-1);
-  useEffect(() => { local.layout = layout; }, [layout, local]);
+  useEffect(() => {
+    local.layout = { tasks, position: layout.position, rack: layout.rack };
+  }, [layout, local, tasks]);
   useEffect(() => { if (recovery) setMenu(false); }, [recovery]);
 
   function open(app: App, rack?: string) {
@@ -75,7 +77,7 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
       tasks: old.tasks.includes(app) ? old.tasks : [...old.tasks, app],
       stack: [...old.stack.filter(item => item !== app), app],
       maximized: old.maximized === app ? app : undefined,
-      tile: old.tile && app !== "Tanner AI" ? app : old.tile,
+      tile: old.tile && app !== "TannerCyber" ? app : old.tile,
       rack: rack ?? old.rack,
     }));
   }
@@ -88,9 +90,10 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
     }));
   }
   function arrange() {
-    const tool = [...stack].reverse().find((id): id is Destination => id !== "Tanner AI") ?? "Building";
+    const tool = [...stack].reverse().find((id): id is Destination => id !== "TannerCyber")
+      ?? (c.incident ? "DOT/OS" : "Building");
     open(tool);
-    open("Tanner AI");
+    open("TannerCyber");
     setLayout(old => ({...old, tile: tile ? undefined : tool, position: {}, maximized: undefined}));
   }
   function toggleFull(app: App) {
@@ -133,7 +136,7 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
 
   function content(app: App, visible: boolean) {
     if (app === "DOT/OS") return <DotTerminal active={visible} focused={app === front} session={local.shell} select={select}/>;
-    if (app === "Tanner AI") return <TannerAI open={open} visible={visible} title={app => programs[app][1]}/>;
+    if (app === "TannerCyber") return <TannerCyber visible={visible}/>;
     if (app === "Building") return <SystemMonitor/>;
     if (app === "Files") return <FileBrowser/>;
     return <>
@@ -162,13 +165,13 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
   function renderWindow(app: App) {
     const active = app === front;
     const tool = tile ?? "Building";
-    const paired = !recovery && !maximized && (front === "Tanner AI" || front === tool) &&
-      stack.includes(tool) && stack.includes("Tanner AI");
-    const visible = active || paired && (app === "Tanner AI" || app === tool);
+    const paired = !recovery && !maximized && (front === "TannerCyber" || front === tool) &&
+      stack.includes(tool) && stack.includes("TannerCyber");
+    const visible = active || paired && (app === "TannerCyber" || app === tool);
     const [icon,title] = programs[app];
     const pos = layout.position[app];
     const full = maximized === app;
-    const kind = app === "Tanner AI" ? "assistant" : app === "Building" ? "monitor" : app === "DOT/OS" ? "terminal" : "tool";
+    const kind = app === "TannerCyber" ? "assistant" : app === "Building" ? "monitor" : app === "DOT/OS" ? "terminal" : "tool";
     return <section key={app} hidden={!visible} aria-label={title + " window"}
       className={"os-window os-raised " + kind + (active ? " active" : "") + (full ? " full" : "")}
       style={pos && !tile && !full ? {left:pos.x+"%",top:pos.y+"%"} : undefined}
@@ -183,7 +186,7 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
         <button aria-label={"Close " + title} onClick={() => dismiss(app,true)}>×</button>
       </div>
       {content(app,visible)}
-      {active && operator!.reply && app !== "DOT/OS" && app !== "Tanner AI" && app !== "Files" &&
+      {active && operator!.reply && app !== "DOT/OS" && app !== "TannerCyber" && app !== "Files" &&
         <pre className="bo-response os-inset" role="status">{operator!.reply}</pre>}
     </section>;
   }
@@ -198,7 +201,7 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
     if (!(e.target as HTMLElement).closest(".os-start,.os-menu")) setMenu(false);
   }}>
     <h2 id="world-panel-title" hidden>DOT-9 console</h2>
-    <div className={"os-desk" + (tile ? " tiled" : "")} ref={area}>
+    <div className={"os-desk" + (!front ? " desktop" : tile ? " tiled" : "")} ref={area}>
       <div className="os-shortcuts" role="group" aria-label="Console mode">
         {apps.map(app => <button key={app} onClick={() => open(app)} aria-label={app}
           aria-pressed={front === app} title={programs[app][1] + (shortcut(app) ? " · F" + shortcut(app) : "")}>
@@ -217,14 +220,14 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
     </div>
     <footer className="os-taskbar">
       <button className="os-start" onClick={() => setMenu(!menu)} aria-expanded={menu}><Icon name="logo"/>Start</button>
-      <button className="os-tile" onClick={arrange} title="Arrange the current tool beside Tanner AI">{tile ? "Stack" : "Tile"}</button>
+      <button className="os-tile" onClick={arrange} title="Arrange the current tool beside TannerCyber">{tile ? "Stack" : "Tile"}</button>
       <div className="os-tasks">{tasks.map(app =>
         <button key={app} aria-label={"Switch to " + app} aria-pressed={front === app} title={programs[app][1]}
           onClick={() => front === app ? dismiss(app,false) : open(app)}>
           <Icon name={programs[app][0]}/><span>{programs[app][1]}</span>
         </button>)}</div>
       <button aria-label="Verify live" title="Verify live (F12)" onClick={() => select(12)}><Icon name="ok"/><span>Verify live</span></button>
-      <div className="os-tray" title={race ? "Private session · remaining time" : "Shared mainframe · UTC"}>
+      <div className="os-tray" title={race ? (c.incident?"Team defense · remaining time":"Private session · remaining time") : "Shared mainframe · UTC"}>
         <b>{address}</b><span>{clusterClock(c).slice(0,5)}</span>
         {race && <em title="Time remaining">{elapsed(blackout.endsAt-c.last,false)}</em>}
       </div>

@@ -1,8 +1,8 @@
-
-
 export const MAX_FILES = 64;
 export const DOT_COMMAND_LIMIT = 320;
 export const DOT_COMMANDS = [
+  "connect", "grep", "head", "tail", "wc", "sort", "uniq", "less", "tree", "top", "htop", "df", "free",
+  "systemctl", "journalctl", "echo", "hostname", "date", "incident", "role", "contain",
   "cloud", "queue", "scale", "trace", "probe", "releases", "deploy", "ledger", "journal", "monitor", "reconcile", "verify-live", "hint",
   "help", "status", "uptime", "whoami", "hardware", "diagnose", "network", "volumes", "partitions", "building",
   "ps", "memory", "services", "service", "jobs", "submit", "hold", "release", "cancel",
@@ -47,8 +47,13 @@ export interface DotOSView {
   events: DotLog[];
 }
 
-export interface DotCommand { line: string; cwd: string }
+export interface DotCommand { line: string; cwd: string; tab?: number; node?: "api-01" }
+export type Stream = "bookings" | "system" | "top";
+
 export interface DotReply {
+  tab?: number;
+  stream?: Stream;
+  match?: { value:string; insensitive:boolean };
   cwd: string;
   input: string;
   text: string;

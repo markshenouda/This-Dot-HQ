@@ -157,9 +157,7 @@ export function rcCleanPerformance(bumps: number): number {
   return Math.max(0, RC_BONUS_BUMP_LIMIT - bumps) / RC_BONUS_BUMP_LIMIT;
 }
 
-export type GroupRcAction =
-  | ({ action: "drive"; raceId: string; inputAt?: number } & RcInput)
-  | { action: "leave"; raceId: string };
+export type GroupRcAction = { action: "drive"; raceId: string; inputAt?: number } & RcInput;
 
 const TOP_SPEED = 3.6;
 const RADIUS = 0.15;

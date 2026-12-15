@@ -76,7 +76,6 @@
 }
 .long-table-clock small { color: var(--ink-faint); font-size: 8px; font-weight: 700; letter-spacing: .16em; }
 .long-table-clock strong { color: #f3d49a; font-size: 20px; line-height: 1.1; }
-.long-table-leave { min-height: 42px; }
 
 .long-table-layout {
   display: grid;

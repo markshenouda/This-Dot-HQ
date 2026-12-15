@@ -144,8 +144,8 @@ game tips or the coworker directory. Try a wave, heart or dance emote in front o
 the desk. DOT-01 reacts to nearby players and stays out of the player count.
 The phone at the right end of the counter still gives a separate hint.
 
-Walk up to activity stations for individual rounds: shuffleboard, Cup
-Catch, Coffee Corner Pour-Off, Swag Box Sprint, Sticker Flick, Find the Bug,
+Walk up to activity stations for individual rounds of Cup Catch,
+Coffee Corner Pour-Off, Swag Box Sprint, Sticker Flick,
 Office RC Grand Prix, basketball and Desk Golf. The Floor 3 card
 table offers **Dot Clash** and **Dot Bluff**. Walk up to the table or one of
 its eight chairs and select **Sit at the card table** to switch to a
@@ -153,8 +153,18 @@ first-person view. Choose the game and mode by
 clicking its tabletop pieces; cards, targets, moves, votes and reveals all
 live in the 3D scene. Multiplayer uses the office's shared game lobbies.
 Most other activities are individual simulations; their balls, cars and scores
-are local. Card games, QA inspection and server repair share their progress
+are local. Card games and server repair share their progress
 with the office.
+
+In **/admin → Group games**, **Prepare** opens the waiting room. **Start game**
+ends any mini-games in progress and brings every connected player into the
+hosted round. Players stay in the round until it ends or the host moves them.
+Canceling the waiting room restores access to the office.
+
+In **Desk Golf**, drag or use **← / →** to aim. Hold **Space** or the **Putt**
+button to build power, then release. In **Sticker Flick**, aim with a drag or
+the arrow keys. Hold **Space** or **Flick** to rotate the sticker, then release
+when the marks align. Use **Q / E** to adjust the angle before a quick flick.
 
 The first-floor copier hosts **Paper Jam**, a one-button game from inside the
 machine. The camera pushes in on the copier and the game runs on its control
@@ -176,6 +186,11 @@ round robin. With 20 players, 10 matches run at once for up to 19 rounds.
 With 19, nine matches run and a different player rests each round. The server
 caps rounds at the number possible without a repeat. If someone leaves, they
 forfeit their current match and their future opponents get a rest.
+
+While the host prepares **Dot Clash Duel**, players can try three moves
+in the waiting room and preview the four starters. Players can skip or
+repeat the tutorial. Starting the tournament ends practice immediately
+and clears those choices.
 
 Each match starts with an 8-second secret pick. Both creatures are revealed
 with 12 HP and 1 energy. Each turn both players secretly pick one of three
@@ -214,7 +229,8 @@ speaker, the public claim, the live standings and the coin race. It runs for
 up to 15 minutes and uses the Dot Bluff coin placements. The Long Table is an
 event surface, not the 8-chair 3D office table; use it alongside a video call.
 
-The host starts the game or a rematch. Anyone seated can watch. **Stand up**
+At the regular office table, the host starts the game or a rematch.
+Anyone seated can watch. **Stand up**
 or **Escape** returns to the office and leaves the game. One player can join
 one card game at a time. Seats survive short connection interruptions, host
 ownership transfers when needed, and matches stop if too few players remain.
@@ -235,12 +251,6 @@ use page buttons or Left/Right arrows. Escape lowers the book back to the
 table. Generated images remain unchanged. Tab and Enter provide keyboard
 access to the same tabletop actions.
 
-On Floor 2, **Inspect QA devices** opens Find the Bug at the QA bench. Compare
-each batch with the reference and flag the faulty unit by clicking it, using
-the on-screen buttons, or pressing **1–3**. Five batches produce a recorded
-inspection result; the bench shows who checked it and whether it is verified
-or needs review. One coworker uses the bench at a time.
-
 ### B1 machine hall
 
 Select B1 in the elevator and enter `admin1234` on every visit. At any of the six
@@ -252,16 +262,18 @@ Only controls on the nearby cabinet can change hardware. The rack map is read-on
 ### DOT/OS 95
 
 Walk left from the elevator and use **E** or the touch prompt at T01 through T06.
-Each CRT has the same apps. **Start** lists them with keyboard shortcuts. Drag
-a title bar to move a window, double-click to maximize, or use the taskbar to
-switch apps. **Tile** keeps Tanner AI beside the current tool. **Stack** returns
+Each CRT opens to a clear desktop after sign-in. Select an icon to launch an app.
+**Start** lists all apps with keyboard shortcuts. Drag a title bar to move a
+window, double-click to maximize, or use the taskbar to switch apps.
+**Tile** keeps TannerCyber beside the current tool. **Stack** returns
 to overlapping windows. On small screens, swipe the icon row or select Start.
 Use **Exit**, **Escape** or **F3** to return to the aisle.
 
-Each terminal remembers your window layout, shell history and working directory
-in this browser tab for the session. A new round starts fresh. Jobs continue
-when you leave a terminal. Free play uses one shared mainframe. In Operation
-Blackout, every player gets a private copy and the same tools at every desk.
+When you return to a terminal, its apps are minimized on the taskbar. Window
+positions, shell history and the working directory stay in this browser tab.
+A new round starts fresh. Jobs continue when you leave a terminal.
+Free play and team defense each have their own
+shared machine. The private recovery race gives each operator a separate copy.
 
 | Shortcut | Application | Use |
 |---|---|---|
@@ -277,14 +289,14 @@ Blackout, every player gets a private copy and the same tools at every desk.
 | F11 | Deployments | Compare release compatibility and deploy a build. |
 | F12 | Verify live | Run the end-to-end service check. |
 | Start | Files | Browse the simulated volumes. Use Terminal to edit your files in /work. |
-| Start | Tanner AI | Ask a question or get a progressive hint based on the current machine. |
+| Start | TannerCyber | Ask for a check, report your findings and get guidance in private, read-only chat. |
 
 If OPS halts, the desktop drops into the recovery terminal. Choose **Boot OPS**
 to restart it. This leaves the underlying service, disk and queue state intact.
 
-### Tanner AI setup
+### TannerCyber setup
 
-Tanner uses DeepSeek V4.1 Flash (`deepseek-v4.1-flash`) through
+TannerCyber uses DeepSeek V4.1 Flash (`deepseek-v4.1-flash`) through
 [OpenCode Go](https://opencode.ai/docs/console/go/). For local play, set
 `OPENCODE_KEY` in the ignored `.env` file beside `wrangler.jsonc` and restart
 the Worker. If you use `.dev.vars`, put all local secrets there because
@@ -292,11 +304,14 @@ the Worker. If you use `.dev.vars`, put all local secrets there because
 For a deployed event, run `npx wrangler secret put OPENCODE_KEY` and enter
 the OpenCode Go key at the prompt.
 Keep the secret out of Vite variables, version control, game chat and logs.
-Tanner uses the local field guide if the key is missing, the simulated link
+TannerCyber uses the local field guide if the key is missing, the simulated link
 goes down, or the provider fails to return a usable hint within 12 seconds.
+After each question, the chat footer shows **DeepSeek V4.1 Flash** for an
+accepted model response or **Field guide reply** for a scripted fallback.
+The opening greeting is scripted. Both paths are read-only.
 
 The Worker checks the player session, desk proximity, root login and round before
-answering. It rate-limits questions to 10 per player and 240 per event per
+answering. It rate-limits questions to 30 per player and 240 per event per
 minute, with one in flight per player. The Worker checks questions and replies
 locally. It sends OpenCode Go the question, selected simulated readings and
 booking events, a hint and up to three recent DeepSeek exchanges. Each
@@ -306,8 +321,9 @@ telemetry. Players should keep personal details and secrets out of questions.
 
 The last ten turns stay in event server memory for the player and round, across
 all six desks. Inactive conversations expire after 30 minutes and server
-restarts can clear them earlier. Tanner AI cannot issue commands or operate
-cabinets. The game selects every navigation button from a fixed list.
+restarts can clear them earlier. Chat replies are read-only. During team defense,
+the server runs predefined tasks and validates each proposed action against the
+current incident. No generated text can run a command or operate a cabinet.
 
 Walk up the center aisle and press **E** or tap **Inspect** at a cabinet.
 The camera frames its local display and controls. The complete map stays on
@@ -348,8 +364,14 @@ Ratings in `shared/mainframe.ts` are game parameters.
 Choose **Terminal** at any of the six B1 desks to enter the shared OPS partition.
 The operating system starts automatically. The terminal has a separate prompt,
 working directory and command history for each operator. Up and Down recall
-commands, Tab completes command names and Ctrl+L clears the display. The
-shortcuts work with touch. System events use UTC.
+commands, Tab completes commands, paths and service names, and Ctrl+L clears
+the display. The shortcuts work with touch. System events use UTC.
+
+The two shell tabs keep separate prompts and histories. Use `connect api-01`
+to inspect the simulated booking node and `connect dot-9` to return to OPS.
+The two hosts share booking logs and each has its own `/work` directory.
+To watch warnings while working in another tab, run
+`tail -f /var/log/booking-api.log | grep WARN`. Press Ctrl+C to stop following.
 
 Try this first session in the virtual shell.
 
@@ -386,7 +408,7 @@ jobs and three per operator. The latest 48 system events are available in
 OPS uses mainframe memory and up to a quarter of available transaction
 capacity. Boot, shutdown, jobs and I/O run on the hardware clock. Paused
 jobs keep their progress across a restart. Stopping OPS leaves the office
-available. Each competition uses private copies of the machine. The normal shared environment survives the round.
+available. The normal shared environment survives every Blackout round.
 
 ### Building services
 
@@ -412,7 +434,67 @@ a full minute from delivery. Checkpoints preserve drafts and the frozen snapshot
 
 ### Operation Blackout
 
-1. In the dashboard, choose practice or scored play and press **Trigger blackout**.
+**Trigger blackout** takes priority over every game, even a waiting room or
+scored tournament. Players leave unfinished rounds immediately. Hosted players
+return to their previous floors. Completed scores stay on the leaderboard and
+interrupted games award no coins. Games stay unavailable during the verbal
+briefing and the timed round. Once power returns, players can start fresh
+games. The elevator and B1 equipment stay powered throughout.
+
+#### Team defense
+
+1. In **Admin → Blackout**, choose an incident or **Random incident**. Start with
+   **The Poisoned Release** for an introduction. Press **Trigger blackout**,
+   which switches the building to emergency power, freezes DotNet and queues
+   board posts. The reception robot and office monitors malfunction. The
+   server room lights flicker briefly while its computers stay on backup power.
+2. Brief the team verbally and share the B1 password. The game sends no
+   announcement. Players can take the elevator to B1 while you speak.
+   Press **Start clock** to open sign-in at all DOT-9 terminals and begin
+   the full 25 minutes. Every desk shares the same OPS machine, files, equipment,
+   incident and action history. Each operator retains a private chat and shell history.
+3. Ask TannerCyber what to check first. Type `systemctl status zeus` in Terminal
+   and tell TannerCyber whether the B06 booking worker is online or offline. Follow
+   up with the results of your checks. TannerCyber has read-only access. Players
+   run commands, visit cabinets and make every change. Use `role NAME` to
+   identify your responsibility and `incident` to see the team and audit log.
+4. Compare the cached monitor with **Live origin**. Press **F2** for Terminal.
+   Use the second shell tab for live logs. **Ctrl+C** ends a stream and **q**
+   exits the pager. Try the following investigation.
+
+```sh
+ls -la /var/log
+systemctl status booking-api
+grep -i warn /var/log/audit.log
+journalctl -u booking-api -f
+```
+
+5. Find the unapproved source in the audit log. Run `contain ID` with its
+   exact ID. Until contained, changes can recur every 30 seconds. Early
+   containment can prevent equipment failures. Pausing intake protects
+   equipment during later surges at the cost of availability.
+6. Restore affected resources and choose **Verify live**. A successful booking,
+   retry and read-back automatically restore HQ and open the shared report.
+   Use **Replay** or drag the timeline to review decisions. The score combines
+   containment (25), integrity (25), availability (20), recovery (15), investigation
+   (10) and coordination (5). Team rounds leave race coins and attempts untouched.
+   **End round** closes an unfinished response. **Cancel blackout** discards it.
+
+| Scenario | Additional investigation |
+|---|---|
+| The Poisoned Release | Match publisher approval with build compatibility. |
+| Ghost Accounts | Inspect the session log and reconcile conflicting receipts. |
+| Silent Outage | Compare the cached health feed with B06. |
+| Locked Office | Release the archive lock, check the archive service and repair B05. |
+| The Insider | Trace a configuration change and check the spooler. |
+| Total Blackout | Coordinate release, controller, journal and receipt recovery. |
+
+The shell uses xterm.js and a bounded virtual filesystem. Commands, service names
+and flags are a simulated subset. Neither the shell nor TannerCyber has host access.
+
+#### Private recovery race
+
+1. In the dashboard, select **Private recovery race**, choose practice or scored play and press **Trigger blackout**.
    The office dims, DotNet goes offline and whiteboards queue new posts. B1 switches
    to amber emergency lighting. Equipment displays and the elevator cabin stay lit.
    There is no public alert, lobby or teleport. Brief players verbally and share the B1 password.
@@ -658,9 +740,9 @@ open 'http://localhost:5173/lab.html?game=firewall-floor&seed=7'
 
 Firewall Floor is available only in the Game Lab.
 
-Supported games are `cup-catch`, `coffee-pour`, `pizza-shuffle`, `sticker-flick`,
-`firewall-floor`, `swag-sprint` and `find-bug`; the last two need a live server
-for full state. `seed` makes shuffles and routes deterministic. `window.__lab`
+Supported games are `cup-catch`, `coffee-pour`, `sticker-flick`,
+`firewall-floor`, and `swag-sprint`. Swag Box Sprint needs a live server for
+full state. `seed` makes shuffles and routes deterministic. `window.__lab`
 exposes `state()`, `pause()`, `resume()`, `run(seconds)`, `tick(ms)`,
 `press(key)`, `primary()`, `pointer()`, `render()`, `camera` and `activity` for
 Playwright. `npm run test:lab` runs the lab specs. `lab.html` is not part of the

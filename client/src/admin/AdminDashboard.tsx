@@ -12,6 +12,7 @@ import { CARD_EVENT_DURATION_MS, LONG_TABLE_DURATION_MS } from "@shared/cardGame
 import { DUEL, DUEL_SECONDS, DUEL_TITLE, maxDuelRounds, type DuelSeconds } from "@shared/duel";
 import { GOLF_ID, GOLF_ROUND_MS, GOLF_TITLE } from "@shared/deskGolf";
 import { DESK_GOLF } from "@shared/soloGames";
+import { cases, type Scenario } from "@shared/defense";
 import { blackoutActive, elapsed } from "@shared/blackout";
 import { EventLeaderboard, EventScoringTable } from "../ui/EventLeaderboard";
 import "./admin.css";
@@ -81,6 +82,7 @@ export default function AdminDashboard() {
   const [from, setFrom] = useState<FloorId | "">("");
   const [to, setTo] = useState<FloorId | "">("");
   const [feedback, setFeedback] = useState<{ view: AdminView; text: string; failed?: boolean } | null>(null);
+  const [scenario,setScenario]=useState<Scenario | "random" | "race">("release");
   const [blackoutPractice, setBlackoutPractice] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [showOfficeActions, setShowOfficeActions] = useState(false);
@@ -307,13 +309,14 @@ export default function AdminDashboard() {
         <div className="admin-panel-head">
           <div><span className="admin-eyebrow">B1 / DOT-9 · {round.phase.toUpperCase()}</span>
             <h2>Operation Blackout</h2>
-            <p>{!outage ? "Dim the office silently, freeze DotNet and queue board posts. Players take the lift to private B1 rooms. All stops stay open."
-              : round.phase === "briefing" ? "Brief the team now. Share the B1 password verbally. Root access unlocks together when you start the clock."
-              : "Recovery race in progress. Ending publishes the results. Cancelling discards the round."}</p>
+            <p>{!outage && scenario!=="race" ? "Triggering ends unfinished games without scoring and closes game lobbies. Brief everyone, then start the 25-minute team clock."
+              : !outage ? "Triggering ends unfinished games without scoring and closes game lobbies. Players take the lift to private B1 rooms."
+              : round.phase === "briefing" ? "Emergency power is on. Brief the team and share the B1 password verbally. Start the clock when you’re ready to unlock the consoles."
+              : round.scenario ? cases[round.scenario].title+" · Team defense active." : "Recovery race in progress. Ending publishes the results. Cancelling discards the round."}</p>
           </div>
           <div className="bo-controls">
             {outage ? <>
-              <strong>{round.scored ? "Scored" : "Practice"} · {ready}/{stats.online} in B1</strong>
+              <strong>{round.scenario ? "Team defense" : round.scored ? "Scored" : "Practice"} · {ready}/{stats.online} in B1</strong>
               {round.phase === "briefing" ?
                 <button disabled={busy} onClick={() => void runAction({ action:"start-blackout",runId:round.runId })}>Start clock · 25 min</button>
                 : <>
@@ -326,9 +329,14 @@ export default function AdminDashboard() {
                   void runAction({action:"cancel-blackout",runId:round.runId});
               }}>Cancel blackout</button>
             </> : <>
-              <label className="admin-practice-toggle"><input type="checkbox" disabled={used || busy}
-                checked={blackoutPractice || used} onChange={e => setBlackoutPractice(e.target.checked)} />Practice {used && "· scored round used"}</label>
-              <button disabled={busy || !stats.canPrepare} onClick={() => void runAction({action:"trigger-blackout",scored:!used && !blackoutPractice})}>Trigger blackout</button>
+              <select aria-label="Blackout mode" disabled={busy} value={scenario} onChange={e=>setScenario(e.target.value as typeof scenario)}>
+                <optgroup label="Team defense">{Object.entries(cases).map(([id,def])=><option key={id} value={id}>{def.title} · {def.level}</option>)}
+                <option value="random">Random incident</option></optgroup>
+                <option value="race">Private recovery race</option>
+              </select>
+              {scenario==="race" && <label className="admin-practice-toggle"><input type="checkbox" disabled={used || busy}
+                checked={blackoutPractice || used} onChange={e => setBlackoutPractice(e.target.checked)} />Practice {used && "· scored round used"}</label>}
+              <button disabled={busy || !stats.canPrepare} onClick={() => void runAction({action:"trigger-blackout",scenario:scenario==="race"?undefined:scenario,scored:scenario==="race" && !used && !blackoutPractice})}>Trigger blackout</button>
             </>}
           </div>
         </div>
@@ -336,7 +344,8 @@ export default function AdminDashboard() {
           <div key={i}><strong>{o.name}</strong><span>{!o.online ? "Away" : o.ready ? "In B1" : "Upstairs"}</span>
             <progress max={6} value={o.progress} aria-label={o.name + " recovery"} />
             <span>{o.time !== null ? elapsed(o.time) : o.progress + "/6"}</span></div>)}</div>}
-        {round.phase === "results" && <div className="bo-tracker">{round.results.map((r,i) =>
+        {round.report && <p>Team score <strong>{round.report.total}/100</strong> · {round.report.summary}</p>}
+        {round.phase === "results" && !round.report && <div className="bo-tracker">{round.results.map((r,i) =>
           <div key={i}><strong>{r.place ?? "—"} · {r.name}</strong><span>{r.time ? elapsed(r.time) : "Unfinished"}</span>
             <span>{r.progress}/6</span><span>+{r.coins} coins</span></div>)}</div>}
         {message}
@@ -377,7 +386,7 @@ export default function AdminDashboard() {
       return (
         <div className="admin-race-controls">
           <span className="admin-player-status" role="status">
-            {lobby.title ?? EVENT_GAMES[game]} · {stats.online} online{!enoughPlayers && ` · ${minimum} required`} · {lobby.scored ? "Scored" : "Practice"}
+            {lobby.title ?? EVENT_GAMES[game]} · {stats.online} online{enoughPlayers ? " · Start moves everyone into the game" : ` · ${minimum} required`} · {lobby.scored ? "Scored" : "Practice"}
           </span>
           <button type="button" disabled={busy || !enoughPlayers}
             onClick={() => void runAction({ action: "start-game", lobbyId: lobby.id })}>Start game</button>
@@ -502,6 +511,7 @@ export default function AdminDashboard() {
             </> : <>
               <p>Random 1v1 matches with no repeats. A different player rests each round for odd groups. Shares the Dot Clash prize slot.</p>
               <p>{rounds} rounds · {duelSeconds}s battles + 8s picks · up to {Math.floor(duration/60)}m {duration%60}s</p>
+              {lobby?.duel && <p>Players can try three practice moves while they wait. Starting the game ends the tutorial.</p>}
               {duelResults && <details><summary>Last tournament · {duelResults.duelRounds} rounds</summary>
                 <ol>{duelResults.tables[0]?.standings.map(p => <li key={p.id}>{p.place ? `#${p.place}` : "—"} {p.name} · {p.score} pts · {p.coins} coins</li>)}</ol>
               </details>}

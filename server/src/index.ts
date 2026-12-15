@@ -1,4 +1,5 @@
 import { Tanner } from "./Tanner";
+import { shellGuest } from "./Blackout";
 import { filesystem } from "./DotFiles";
 import { redactConsoleText } from "../../shared/mainframe";
 import { EventEngine } from "./EventEngine";
@@ -372,7 +373,7 @@ export class EventServer implements DurableObject {
     }
     const snapshot = this.engine.view();
     const { delta, compact, motionByFloor } = this.officeUpdates.collect(snapshot);
-    const active = this.engine.blackout.active;
+    const active = this.engine.blackout.active && !this.engine.blackout.view.scenario;
     const transition = active !== this.privateMode;
     this.privateMode = active;
     const common = new Map<string, string>();
@@ -473,7 +474,7 @@ export class EventServer implements DurableObject {
           if (typeof path !== "string" || path.length > 110 || !path.startsWith("/"))
             return json({error: "Invalid path."}, 400);
           if (!ctx.mainframe.channels) return json({error: "No active storage channels."}, 409);
-          const tree = filesystem(ctx.os, ctx.mainframe, ctx.cluster);
+          const tree = filesystem(shellGuest(ctx.os,body.node), ctx.mainframe, ctx.cluster);
           const content = tree.get(path);
           if (content === undefined) return json({error: "Path unavailable. Refresh the parent folder."}, 404);
           if (content !== null) return json({path, text: redactConsoleText(content)});
@@ -716,8 +717,8 @@ export class EventServer implements DurableObject {
         if (!this.engine.controlBlackout(body))
           return json({error:"Operation unavailable. Check the current round and remaining scored games."},409);
         message = ({
-          "trigger-blackout":"Office on emergency lighting. Brief the team before starting.",
-          "start-blackout":"Clock started. Private machines released.",
+          "trigger-blackout":"Emergency lighting is on. The clock is stopped.",
+          "start-blackout":this.engine.blackout.view.scenario ? "Team defense started. All desks share the same incident." : "Clock started. Private machines released.",
           "extend-blackout":"Added five minutes.",
           "end-blackout":"Services restored. Results published.",
           "cancel-blackout":"Services restored. No results recorded.",

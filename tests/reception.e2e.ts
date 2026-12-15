@@ -94,7 +94,7 @@ test("a visitor can wave to DOT-01, get game tips and use the phone separately",
   await directory.getByRole("button", { name: "Close directory" }).click();
   await walkAcrossDesk(page, "d", 2.7);
   await page.getByRole("button", { name: /Answer the reception phone/ }).click();
-  await expect(page.locator(".toast").filter({ hasText: /Shuffleboard|Desk Golf|Find the Bug/ })).toBeVisible();
+  await expect(page.locator(".toast").filter({ hasText: /Cup Catch|Desk Golf|Sticker Flick/ })).toBeVisible();
   await expect(greeting).toHaveCount(0);
   expect(errors).toEqual([]);
 });

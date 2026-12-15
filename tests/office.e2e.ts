@@ -264,7 +264,10 @@ test("Swag Store fulfills ten first-person orders and scores accuracy and time",
 
   await game.getByRole("button", { name: "Play again" }).click();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator(".scene-layer canvas")).toHaveCSS("width", "390px");
+  // CSS resizes before the renderer. Wait for its drawing buffer and the
+  // next station frame to apply the portrait camera zoom before picking.
+  await expect(page.locator(".scene-layer canvas")).toHaveJSProperty("width", 390);
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await clickProp(-0.50, 0.08, -0.17);
   await expect(desk(1)).toBeVisible();
   await page.screenshot({ path: "test-results/swag-packing-mobile.png" });
@@ -314,7 +317,10 @@ test("an event player can aim, finish a basketball round, and return to the offi
     await shoot.click();
     await expect(court.getByRole("img", { name: `${attempt} of 5 shots taken` })).toBeVisible();
   }
-  await court.getByRole("button", { name: "Play again" }).click();
+  await expect(court.getByRole("button", { name: "Play again" })).toBeFocused();
+  await expect(court.getByRole("button", { name: "Back to office" })).toBeVisible();
+  await expect(court.getByRole("button", { name: "Exit" })).toHaveCount(0);
+  await page.keyboard.press("Space");
   await expect(score).toHaveText("0 / 5");
   await expect(shoot).toBeEnabled();
   await page.keyboard.press("Escape");
@@ -441,9 +447,7 @@ test("Desk Golf opens from the lounge and returns to the office after a putt", a
   await page.getByRole("button", { name: /Floor 3/ }).click();
   await expect(page.getByRole("dialog", { name: "Elevator" })).toHaveCount(0);
   await expect(page.locator(".floor-status")).toHaveText("3F Conference & Lounge");
-  // Let the camera and floor snapshot settle before the long walk; a key
-  // pressed during the transition can otherwise be consumed by the arrival.
-  await page.waitForTimeout(800);
+  await expect(elevator).toBeVisible();
   await walkToCoordinate(page, 3, "a", "x", 5.05, false);
 
   const play = page.getByRole("button", { name: /Play Desk Golf/ });
@@ -453,12 +457,27 @@ test("Desk Golf opens from the lounge and returns to the office after a putt", a
   await expect(golf).toBeFocused();
   await expect(page.locator(".scene-name.is-local")).toBeHidden();
   for (let step = 0; step < 3; step++) await page.keyboard.press("ArrowRight");
-  await page.keyboard.press("Space");
-  await expect(golf.getByText("Sunk!", { exact: true })).toBeVisible();
-  await golf.getByRole("button", { name: "Next hole" }).click();
-  await expect(golf.getByLabel("Current hole")).toHaveText("2 / 5");
+  await expect(golf.getByRole("slider")).toHaveCount(0);
+  const meter = golf.getByRole("meter", { name: "Power" });
+  const putt = golf.getByRole("button", { name: "Putt" });
+  await putt.hover();
+  await page.mouse.down();
+  await expect(meter).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await page.mouse.up();
+  await expect(meter).toHaveCount(0);
+  await expect(golf.getByText("0 strokes")).toBeVisible();
 
-  await golf.getByRole("slider", { name: "Power" }).focus();
+  await page.keyboard.down("Space");
+  await page.waitForFunction(() => Number(document.querySelector('[role="meter"][aria-label="Power"]')?.getAttribute("aria-valuenow")) >= 52);
+  await page.keyboard.up("Space");
+  await expect(golf.getByText("Sunk!", { exact: true })).toBeVisible();
+  await expect(golf.getByRole("button", { name: "Next hole" })).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(golf.getByLabel("Current hole")).toHaveText("2 / 5");
+  await putt.click();
+  await expect(golf.getByText("1 stroke")).toBeVisible();
+
   await page.keyboard.press("Escape");
   await expect(golf).toHaveCount(0);
   await expect(page.locator(".scene-name.is-local")).toBeVisible();

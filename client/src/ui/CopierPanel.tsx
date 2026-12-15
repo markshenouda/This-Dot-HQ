@@ -603,7 +603,7 @@ export function CopierPanel({ close, aligned = false, ready = true }: {
           {phase === "over" && <>
             <span className="copier-stamp" aria-hidden="true">PAPER JAM</span>
             <p role="status">The machine ate {score} {score === 1 ? "page" : "pages"}.{isNewBest ? " New personal best!" : ""}</p>
-            <button type="button" className="copier-launch" onClick={feed}>Feed another sheet</button>
+            <button type="button" className="copier-launch" onClick={feed}>Play again</button>
             <small>{saved ? "HIGH SCORE SAVED IN THIS BROWSER" : "BROWSER STORAGE IS UNAVAILABLE · SCORE NOT SAVED"}</small>
           </>}
         </div>

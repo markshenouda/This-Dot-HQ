@@ -339,7 +339,7 @@
 
 /* Walk-up games retain clear contrast against the world. */
 .app-root .basketball-hud { color: var(--ink); }
-.app-root :is(.basketball-score, .golf-controls label, .basketball-actions small, .basketball-feedback:not(:empty), .swag-ticket, .swag-results) {
+.app-root :is(.basketball-score, .basketball-actions small, .basketball-feedback:not(:empty), .swag-ticket, .swag-results) {
   border: 2px outset var(--retro-light);
   border-radius: 0;
   background: var(--retro-face);
@@ -355,7 +355,7 @@
 .app-root .basketball-shots .is-missed { background: #a65342; }
 .app-root .basketball-feedback[data-made="true"] { color: #356355; }
 .app-root .activity-hud .basketball-feedback { color: var(--ink); }
-.app-root :is(.golf-controls input, input[type="range"]) { accent-color: var(--retro-title); }
+.app-root input[type="range"] { accent-color: var(--retro-title); }
 .app-root .activity-hearts { color: #a14037; }
 .app-root .activity-hearts .is-empty { color: #7e8a73; }
 .app-root :is(.swag-eyebrow, .swag-ticket small, .swag-results p) { color: var(--ink-dim); }

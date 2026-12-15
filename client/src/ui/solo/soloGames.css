@@ -1,26 +1,55 @@
-.golf-controls {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 8px;
+.app-root .game-hold {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+  min-height: 48px;
+  min-width: 150px;
+}
+.game-hold[data-holding="true"] { filter: brightness(1.15); }
+.golf-hud .putt-actions {
+  --putt-width: 150px;
+  left: auto;
+  right: max(18px, env(safe-area-inset-right));
+  justify-items: end;
+}
+.putt-power {
+  position: relative;
+  width: var(--putt-width);
+  overflow: hidden;
+  background: #0c1714ec;
+  border: 2px solid #fff4d655;
+  border-radius: 7px;
+  text-align: center;
+  font-size: .85rem;
+  line-height: 1.8;
+  font-variant-numeric: tabular-nums;
+}
+.putt-power span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(to right, #579e7e, #d5ac55 70%, #e8734d) left / var(--putt-width) 100%;
+}
+.putt-power strong { position: relative; color: white; text-shadow: 0 1px 3px black; }
+@media (max-width: 550px) {
+  .golf-hud .putt-actions {
+    /* The ball projects to a radius of about 8% of the viewport height. */
+    --putt-width: clamp(88px, 50vw - 8dvh - 20px, 140px);
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .golf-hud .game-hold { min-width: 0; width: var(--putt-width); }
+  .golf-hud .game-hold kbd { display: none; }
+  .golf-hud .putt-actions small {
+    display: grid;
+    place-items: center;
+    min-height: 42px;
+    padding-inline: 3px;
+    width: var(--putt-width);
+    text-align: center;
+    text-wrap: balance;
+  }
 }
 
-.golf-controls label {
-  background: #171d1aef;
-  border: 1px solid #e0b98e55;
-  border-radius: 8px;
-  min-height: 43px;
-  padding: 0 9px;
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  font-size: 0.77rem;
-  pointer-events: auto;
-}
-
-.golf-controls:empty { display: none; }
-.golf-controls input { width: clamp(71px, 18vw, 125px); accent-color: #f3a978; cursor: pointer; }
 .golf-strokes { font-size: 0.73rem; color: #c5baa2; }
 .activity-hud .basketball-actions small { max-width: min(90vw, 410px); text-align: center; }
 .activity-hud .basketball-score { max-width: min(66vw, 280px); }
@@ -111,14 +140,6 @@
 }
 .rc-race-clock[data-low="true"] { color: #ffcb83; }
 
-@media (max-height: 590px) and (orientation: landscape) {
-  .activity-hud[data-activity="pizza-shuffle"] .basketball-actions {
-    left: auto;
-    right: max(14px, env(safe-area-inset-right));
-    justify-items: end;
-  }
-}
-
 .swag-ticket,
 .swag-results {
   color: #352b20;
@@ -165,6 +186,15 @@
   pointer-events: auto;
   user-select: text;
 }
+.game-result-details .swag-results {
+  position: static;
+  width: 100%;
+  max-height: none;
+  transform: none;
+  text-align: left;
+  padding: 14px;
+}
+.game-result-details .activity-hearts { justify-content: center; }
 .swag-results h3 { margin: 8px 0 17px; font-size: 1.18rem; }
 .swag-result-headline { display: flex; justify-content: space-between; align-items: center; gap: 15px; padding-bottom: 14px; }
 .swag-result-headline span { font-size: 0.8rem; font-variant-numeric: tabular-nums; }

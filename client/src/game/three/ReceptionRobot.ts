@@ -33,7 +33,7 @@ function display(width: number, height: number) {
   return texture;
 }
 
-type Expression = "smile" | "sleep" | "blink" | "heart" | "blackout";
+type Expression = "smile" | "sleep" | "blink" | "heart" | "blackout" | "split" | "dropout";
 
 // Paint only on a change of expression. The glass itself is a curved shell.
 function drawVisor(texture: THREE.CanvasTexture, expression: Expression) {
@@ -50,12 +50,19 @@ function drawVisor(texture: THREE.CanvasTexture, expression: Expression) {
   ctx.fill();
   ctx.lineWidth = 15;
   ctx.lineCap = "round";
-  ctx.fillStyle = ctx.strokeStyle = ctx.shadowColor = expression === "blackout" ? "#ffb35c" :
+  ctx.fillStyle = ctx.strokeStyle = ctx.shadowColor = expression === "blackout" || expression === "split" ? "#ffb35c" :
     expression === "heart" ? "#ff697c" : "#61f5ff";
   ctx.shadowBlur = 18;
   for (const x of [119, 265]) {
     ctx.beginPath();
-    if (expression === "heart") {
+    if (expression === "dropout") continue;
+    if (expression === "split") {
+      // One frozen eye and a second row of offset pixels on the robot's visor.
+      ctx.fillRect(x - 38, x === 119 ? 173 : 196, 68, 12);
+      ctx.fillRect(x - 10, x === 119 ? 196 : 153, 55, 7);
+      ctx.fillStyle = "#62f8f2";
+      ctx.fillRect(x - 56, 219, 86, 5);
+    } else if (expression === "heart") {
       ctx.moveTo(x, 216);
       ctx.bezierCurveTo(x - 80, 162, x - 22, 131, x, 161);
       ctx.bezierCurveTo(x + 22, 131, x + 80, 162, x, 216);
@@ -174,7 +181,7 @@ export class ReceptionRobot {
     this.waveUntil = performance.now() + 3250;
   }
 
-  update(dt: number, now: number, x: number, z: number, closeUp: boolean, blackout: boolean) {
+  update(dt: number, now: number, x: number, z: number, closeUp: boolean, outageMs: number | null) {
     const dx = x - this.root.position.x, dz = z - this.root.position.z;
     const near = dz > 0.4 && Math.hypot(dx, dz) < (this.awake ? 4.7 : 4.2);
     if (near && !this.awake) this.waveUntil = now + 2350;
@@ -184,7 +191,11 @@ export class ReceptionRobot {
     this.dance = damp(this.dance, dance, 10, dt);
     this.wave = damp(this.wave, smoothstep(this.waveUntil - now, 0, 430), 9, dt);
     const smiling = near || closeUp || now < Math.max(this.waveUntil, this.danceUntil, this.heartUntil);
-    const expression = blackout ? "blackout" : now < this.heartUntil ? "heart" : !smiling ? "sleep" :
+    const blackout = outageMs !== null;
+    const cycle = blackout && !this.reducedMotion.matches ? outageMs % 4750 : Infinity;
+    const stall = cycle < 330 || (cycle >= 660 && cycle < 1080) || (cycle >= 2840 && cycle < 3100);
+    const expression = stall ? "split" : cycle < 540 ? "dropout" : blackout ? "blackout" :
+      now < this.heartUntil ? "heart" : !smiling ? "sleep" :
       now % 4200 < 120 ? "blink" : "smile";
     if (this.expression !== expression) {
       drawVisor(this.face, expression);
@@ -192,10 +203,11 @@ export class ReceptionRobot {
     }
     const yaw = closeUp ? 0.22 : near ? clamp(Math.atan2(dx, dz) * 0.72, -0.8, 0.8) : 0;
     const tilt = 0.045 * Math.sin(t * 2.1) + (closeUp ? 0.14 : 0) + this.wave * 0.23;
-    const nod = this.dance * Math.sin(t * 12) * 0.12 + (blackout ? 0.045 * Math.sin(t * 22) : 0);
+    const jerk = stall ? (cycle < 330 ? 0.34 : -0.29) : 0;
+    const nod = this.dance * Math.sin(t * 12) * 0.12 + (stall ? 0.17 : 0);
     this.head.rotation.set(
       damp(this.head.rotation.x, (closeUp ? -0.065 : smiling ? -0.22 : 0.34) + nod, 6, dt),
-      damp(this.head.rotation.y, yaw, 7, dt), damp(this.head.rotation.z, tilt, 6, dt), "YXZ");
+      damp(this.head.rotation.y, yaw + jerk, stall ? 23 : 7, dt), damp(this.head.rotation.z, tilt + jerk, stall ? 19 : 6, dt), "YXZ");
     this.head.position.x = -0.165 * Math.sin(this.head.rotation.z);
     this.body.position.y = 0.004 * Math.sin(t * 2.5) + this.dance * 0.033 * (1 + Math.cos(t * 12));
     this.body.rotation.z = this.dance * 0.065 * Math.sin(t * 6);

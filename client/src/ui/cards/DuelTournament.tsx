@@ -112,8 +112,6 @@ export function DuelTournament() {
   const selfId = useGame(s => s.selfId);
   const event = useGame(s => s.view?.cardEvent);
   const lock = useGame(s => s.cards?.duelLock);
-  const leave = useGame(s => s.setWorldPanel);
-  const [confirmLeave, setConfirmLeave] = useState(false);
   const [pending, setPending] = useState<DuelLock | null>(null);
   const duel = event?.duel;
   useEffect(() => setPending(null), [event?.id, duel?.round, event?.turn, duel?.phase, duel?.pausedAt]);
@@ -148,10 +146,6 @@ export function DuelTournament() {
         </div>
         <div className="duel-actions">
           <DuelClock duel={duel} />
-          {confirmLeave ? <>
-            <button className="secondary-button" type="button" onClick={() => setConfirmLeave(false)}>Stay</button>
-            <button type="button" className="secondary-button" onClick={() => leave(null)}>Forfeit tournament</button>
-          </> : <button className="secondary-button" type="button" onClick={() => setConfirmLeave(true)}>Leave</button>}
         </div>
       </header>
       <div className="duel-layout">
@@ -167,7 +161,8 @@ export function DuelTournament() {
           <div className="duel-report" aria-live="polite">
             <h2>{title}</h2>
             {match && me && <TurnResult match={match} index={index} rival={rival} />}
-            {match && !me && !match.outcome && <span>At 3 energy, evolve until you use your special. Both creatures start with 12 HP.</span>}
+            {match && !me && !match.outcome && <span>{locked ? "Both creatures start with 12 health (HP)." :
+              "Pick once to lock in. Fill 3 energy to evolve and unlock your special."}</span>}
             {!match && <span>Follow the matches below. Your point is added when this round ends.</span>}
           </div>
           {match && !match.outcome && !me && <Starters locked={locked} disabled={disabled} onPick={pick} />}

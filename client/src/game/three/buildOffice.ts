@@ -13,7 +13,6 @@ import { COPIER_SCREEN_HEIGHT, COPIER_SCREEN_WIDTH } from "../copierView";
 import { makeBasementFloor, makeLinoFloor, makeRugTexture, type OfficeMaterials } from "./officeAssets";
 import { KitchenScene } from "./KitchenScene";
 import { ReceptionRobot } from "./ReceptionRobot";
-import { MaintenanceScene } from "./MaintenanceScene";
 import { DiscoScene, discoMaterials } from "./DiscoScene";
 import { FRONT, HALL_HEIGHT, OPERATIONS } from "@shared/serverLayout";
 import { ServerRoomScene } from "./ServerRoomScene";
@@ -48,20 +47,19 @@ export interface OfficeBuild {
   shadowLight: THREE.DirectionalLight;
   occluders: THREE.Mesh[];
   computerScreens: ReadonlyMap<string, ComputerScreen>;
+  officeMonitors: THREE.Mesh[];
   copierScreen: CopierScreen | null;
   elevatorDoor: THREE.Mesh | null;
   photoBooth: THREE.Group | null;
   kitchen: KitchenScene | null;
   receptionist: ReceptionRobot | null;
   /** Kept whole so the fridge close-up can hide the label, frame and posts together. */
-  shuffleboardSign: THREE.Group | null;
   golfSign: THREE.Group | null;
   /** Idle deck and felt, replaced by the interactive board while seated. */
   cardTableDisplay: THREE.Group | null;
   rcPitMount: THREE.Group | null;
   /** Hinged doors for the journal rack, keyed by rack id. */
   serverRoom: ServerRoomScene | null;
-  maintenance: MaintenanceScene;
   disco: DiscoScene | null;
   /** Placard label faces, faded when they cover the local player. */
   placards: ReadonlyArray<THREE.Mesh | THREE.Sprite>;
@@ -1792,22 +1790,6 @@ function buildActivityBench(group: THREE.Group, prop: PropDef, mats: OfficeMater
     ] as const) {
       box(group, sw, 0.012, sd, material, x + sx, 0.231, z + sz, false, 0, 0.2);
     }
-  } else if (id === "find-bug") {
-    // QA lab bench: grey metal top, dark frame and a drawer pedestal.
-    rounded(group, w, 0.07, d, 0.02, mats.metal, x, h - 0.035, z);
-    box(group, w - 0.07, 0.07, d - 0.08, mats.frame, x, h - 0.085, z);
-    legs(mats.darkMetal, 0.05, 0.08);
-    shelf(mats.frame, 0.22, 0.035);
-    const pedestalW = w * 0.36;
-    box(group, pedestalW, h - 0.1, d - 0.13, mats.fabricGray, x + w * 0.27, (h - 0.1) / 2, z);
-    for (let i = 0; i < 3; i += 1) {
-      const y = 0.2 + i * 0.18;
-      box(group, pedestalW - 0.06, 0.15, 0.012, mats.white,
-        x + w * 0.27, y, z + (d - 0.13) / 2 + 0.007, false);
-      box(group, 0.085, 0.016, 0.018, mats.metal,
-        x + w * 0.27, y, z + (d - 0.13) / 2 + 0.017, false);
-    }
-    cyl(group, 0.09, 0.075, 0.21, mats.darkMetal, x - w * 0.28, 0.335, z + 0.05, false, 14);
   } else if (id === "patch-panel") {
     // Network bench: dark metal frame, rack rails, cable spool and LED strip.
     rounded(group, w, 0.065, d, 0.018, mats.frame, x, h - 0.0325, z);
@@ -2215,7 +2197,6 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
   let elevatorDoor: THREE.Mesh | null = null;
   let photoBooth: THREE.Group | null = null;
   let receptionist: ReceptionRobot | null = null;
-  let shuffleboardSign: THREE.Group | null = null;
   let golfSign: THREE.Group | null = null;
   let rcPitMount: THREE.Group | null = null;
   const rugTextures = new Map<string, THREE.Texture>();
@@ -2243,13 +2224,12 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
     const label = EVENT_LABELS[entry.id];
     const prop = label ? { ...entry, label } : entry;
     if (kitchen && (prop.id === "break-fridge" || prop.id === "break-vending")) continue;
-    if ((kitchen && prop.id === "pizza-shuffle-sign") || prop.id === "desk-golf-sign") {
+    if (prop.id === "desk-golf-sign") {
       const sign = new THREE.Group();
       sign.name = prop.id;
       buildPlacard(sign, prop, mats);
       group.add(sign);
-      if (prop.id === "desk-golf-sign") golfSign = sign;
-      else shuffleboardSign = sign;
+      golfSign = sign;
     } else if (prop.kind === "elevator") {
       elevatorDoor = buildElevator(group, prop, mats, floor);
       occluders.push(elevatorDoor);
@@ -2268,7 +2248,9 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
       buildProp(furniture, prop, mats);
     }
   }
+  const officeMonitors: THREE.Mesh[] = [];
   furniture.traverse((child) => {
+    if (!basement && child instanceof THREE.Mesh && child.material === mats.desktop) officeMonitors.push(child);
     if (child instanceof THREE.Mesh && child.userData.copierScreen === true) copierScreenMesh = child;
   });
   let copierScreen: CopierScreen | null = null;
@@ -2283,6 +2265,7 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
     };
   }
   const keepWhole = new Set([...computerScreens.values()].map(({ mesh }) => mesh));
+  for (const monitor of officeMonitors) keepWhole.add(monitor);
   if (copierScreen) keepWhole.add(copierScreen.mesh);
   batchFurniture(furniture, keepWhole);
   group.add(furniture);
@@ -2293,17 +2276,15 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
     }
   });
   if (kitchen) group.add(kitchen.group);
-  const maintenance = new MaintenanceScene(group, floor);
   const disco = floor === DISCO_FLOOR ? new DiscoScene(group, level.props) : null;
   const shadowLight = disco?.shadowLight ?? addLights(group, basement);
 
   return {
-    group, shadowLight, occluders, computerScreens, copierScreen, elevatorDoor, photoBooth, placards,
-    kitchen, receptionist, shuffleboardSign, golfSign, cardTableDisplay, rcPitMount, serverRoom, maintenance, disco,
+    group, shadowLight, occluders, computerScreens, officeMonitors, copierScreen, elevatorDoor, photoBooth, placards,
+    kitchen, receptionist, golfSign, cardTableDisplay, rcPitMount, serverRoom, disco,
     dispose() {
       group.removeFromParent();
       kitchen?.dispose();
-      maintenance.dispose();
       disco?.dispose();
       disposeFloorMeshes(group, shared, palette);
     },

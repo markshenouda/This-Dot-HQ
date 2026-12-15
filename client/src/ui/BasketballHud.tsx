@@ -3,6 +3,7 @@ import { BASKETBALL, SHOOTOUT_ROUND_MS } from "@shared/basketball";
 import { bus } from "../game/bus";
 import { useGame } from "../store";
 import { EventCoinBadge } from "./EventLeaderboard";
+import { GameResult } from "./GameResult";
 import "./basketballShootout.css";
 
 function ShootoutStandings() {
@@ -30,12 +31,27 @@ export function BasketballHud({ touch, group = false }: { touch: boolean; group?
   const round = useGame((state) => state.basketballRound);
   const setWorldPanel = useGame((state) => state.setWorldPanel);
   const hud = useRef<HTMLElement>(null);
-  useEffect(() => hud.current?.focus({ preventScroll: true }), []);
 
   const results = round?.results ?? [];
   const attempts = BASKETBALL.shots.length;
   const made = results.filter(Boolean).length;
   const finished = results.length === attempts;
+  useEffect(() => hud.current?.focus({ preventScroll: true }), [finished]);
+  const shots = (
+    <div className="basketball-shots" role="img" aria-label={`${results.length} of ${attempts} shots taken`}>
+      {BASKETBALL.shots.map((offset, index) =>
+        <i key={offset} className={results[index] === true ? "is-made" : results[index] === false ? "is-missed" : ""} />,
+      )}
+    </div>
+  );
+  if (finished && !group) {
+    return (
+      <GameResult title="Basketball" score={made + " / " + attempts} scoreLabel="Baskets"
+        detail="Baskets made" touch={touch} onPlay={() => bus.emit("basketball", "replay")}>
+        {shots}
+      </GameResult>
+    );
+  }
   const lastShot = results.at(-1);
   const feedback = round?.inFlight || lastShot === undefined ? "" : lastShot ? "Basket!" : "Miss";
   const secondsLeft = round?.secondsLeft ?? SHOOTOUT_ROUND_MS / 1000;
@@ -47,18 +63,14 @@ export function BasketballHud({ touch, group = false }: { touch: boolean; group?
         <div className="basketball-score">
           <h2 id="basketball-title">{group ? "Basketball Shootout" : "Basketball"}</h2>
           <output aria-label="Baskets">{made}<span> / {attempts}</span></output>
-          <div className="basketball-shots" role="img" aria-label={`${results.length} of ${attempts} shots taken`}>
-            {BASKETBALL.shots.map((offset, index) =>
-              <i key={offset} className={results[index] === true ? "is-made" : results[index] === false ? "is-missed" : ""} />,
-            )}
-          </div>
+          {shots}
           {group && <span className="shootout-clock" data-low={secondsLeft <= 10}>{clock} left</span>}
         </div>
         <div className="event-coin-actions">
           <EventCoinBadge />
-          <button type="button" className="basketball-exit" onClick={() => setWorldPanel(null)}>
+          {!group && <button type="button" className="basketball-exit" onClick={() => setWorldPanel(null)}>
             Exit {!touch && <kbd className="basketball-key" aria-hidden="true">Esc</kbd>}
-          </button>
+          </button>}
         </div>
       </div>
       {group && <ShootoutStandings />}
@@ -68,11 +80,7 @@ export function BasketballHud({ touch, group = false }: { touch: boolean; group?
         <span className="basketball-feedback" role="status" data-made={lastShot === true}>
           {feedback}
         </span>
-        {finished && group ? <small role="status">Waiting for final standings</small> : finished ? (
-          <button type="button" className="basketball-shoot" onClick={() => bus.emit("basketball", "replay")}>
-            Play again
-          </button>
-        ) : (
+        {finished ? <small role="status">Waiting for final standings</small> : (
           <>
             <button type="button" className="basketball-shoot" disabled={!round?.ready}
               onClick={() => bus.emit("basketball", "shoot")}>
