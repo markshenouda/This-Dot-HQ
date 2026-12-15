@@ -16,9 +16,16 @@ import {
   type FloorId,
 } from "../../shared/constants";
 import {
-  CARD_TABLE,
+  BLUFF_TABLE,
+  CARD_FLOOR,
+  CARD_TABLES,
+  CLASH_TABLE,
+  OFFICE_LEVELS,
+  cardTableForSeat,
+  type CardTableDef,
   ELEVATOR,
   SEAT_RADIUS,
+  seatDistance,
   SPAWNS,
   distance,
   isWalkable,
@@ -129,6 +136,7 @@ interface Presence {
   activity: string;
   beforeGame?: Pick<PlayerState, "floor" | "x" | "y" | "dir">;
   atConsole?: boolean;
+  lastTap?: number;
   root?: boolean;
   b1Reply?: string;
 }
@@ -589,7 +597,7 @@ export class EventEngine {
     this.releasePersonalMount(id);
     this.maintenance.release(id);
     // Keep card seats and private games during the existing reconnect grace period.
-    if (leave || player.floor !== CARD_TABLE.floor || !isCardTableSeat(player.seatId)) {
+    if (leave || player.floor !== CARD_FLOOR || !isCardTableSeat(player.seatId)) {
       this.standUp(id, player);
     }
     presence.awayAt = Date.now();
@@ -656,7 +664,8 @@ export class EventEngine {
       return;
     }
     if (type === "activity") {
-      const activity = payload?.activity;
+      const activity = payload?.activity === "card-table"
+        ? cardTableForSeat(player.seatId)?.stationId : payload?.activity;
       if (this.blackout.active && isGameStation(activity)) return;
       presence.atConsole = activity === "server-console" && player.floor === BASEMENT_FLOOR;
       // Input updates repeat the active station. Only a new visit clears the display.
@@ -739,9 +748,12 @@ export class EventEngine {
       case "maintenance":
         this.maintenance.handle(id, payload);
         break;
-      case "cards":
-        this.cards.handle(id, payload);
+      case "cards": {
+        // Hosted games were routed above. Office and practice games belong to the physical seat.
+        const table = cardTableForSeat(player.seatId);
+        if (player.floor === CARD_FLOOR && table && payload?.game === table.game) this.cards.handle(id, payload);
         break;
+      }
       case "computer":
         this.handleComputer(client, payload);
         break;
@@ -909,7 +921,7 @@ export class EventEngine {
         id,
         name: p.name,
         floor: p.floor,
-        activity: this.hostedActivity(id) ?? presence.activity,
+        activity: this.hostedActivity(id) ?? (seatById(p.seatId, p.floor)?.kind === "capsule" ? "Sleeping" : presence.activity),
         status,
         joinedAt: presence.joinedAt,
         lastActiveAt: presence.lastActiveAt,
@@ -1067,7 +1079,14 @@ export class EventEngine {
         const presence = saved.presence.get(id);
         if (presence) presence.atConsole = false;
       }
-      // A saved standing position may be covered by the new booth footprint.
+      // A saved nap can predate the move from the elevator lobby to the northwest corner.
+      const seat = seatById(player.seatId, player.floor);
+      if (seat?.kind === "capsule" && (player.x !== seat.x || player.y !== seat.z)) {
+        player.x = seat.x;
+        player.y = seat.z;
+        saved.chairApproaches.set(id, { x: seat.x, y: seat.z + 1.9 });
+      }
+      // Floor 2 furniture can cover a saved standing position.
       if (player.floor === PHOTO_BOOTH.floor && !player.seatId &&
         !isWalkable(player.x, player.y, PLAYER_RADIUS, player.floor)) {
         player.x = PHOTO_BOOTH.queueX;
@@ -1104,13 +1123,28 @@ export class EventEngine {
     this.chairApproaches = saved.chairApproaches;
     // Chairs can move with the office layout. Resume at their current geometry.
     for (const [id, player] of this.state.players) {
-      if (player.floor !== CARD_TABLE.floor || !isCardTableSeat(player.seatId)) continue;
-      const seat = seatById(player.seatId, CARD_TABLE.floor);
-      if (!seat) continue;
+      if (player.floor !== CARD_FLOOR) continue;
+      // Before the room split, Bluff players also occupied Room 1's chairs.
+      const oldIndex = CLASH_TABLE.seatIds.indexOf(player.seatId);
+      if (oldIndex >= 0 && (saved.cards?.bluff.players.some(p => p.id === id) ||
+        saved.cards?.solo?.some(match => match.ownerId === id && match.game === "dot-bluff"))) {
+        player.seatId = BLUFF_TABLE.seatIds[oldIndex];
+        this.chairApproaches.delete(id);
+      }
+      const seat = seatById(player.seatId, CARD_FLOOR);
+      // Move visitors off the removed sofa or out of newly placed furniture.
+      if (!seat && (player.seatId || !isWalkable(player.x, player.y, PLAYER_RADIUS, CARD_FLOOR))) {
+        player.seatId = "";
+        player.x = BLUFF_TABLE.entranceX;
+        player.y = -1.5;
+        player.moving = false;
+        this.chairApproaches.delete(id);
+      }
+      if (!seat || !isCardTableSeat(seat.id)) continue;
       player.x = seat.x;
       player.y = seat.z;
       const approach = this.chairApproaches.get(id);
-      if (!approach || !isWalkable(approach.x, approach.y, PLAYER_RADIUS, CARD_TABLE.floor)) {
+      if (!approach || !isWalkable(approach.x, approach.y, PLAYER_RADIUS, CARD_FLOOR)) {
         const fallback = this.cardSeatApproach(seat);
         if (fallback) this.chairApproaches.set(id, fallback);
       }
@@ -1644,28 +1678,42 @@ export class EventEngine {
         this.rejectInteract(client, player, payload.stationId, "unavailable");
       return;
     }
+    if (payload.stationId.startsWith("tap:")) {
+      const pod = seatById(payload.stationId.slice(4), player.floor);
+      if (pod?.kind !== "capsule" || seatDistance(player.x, player.y, pod) > SEAT_RADIUS + 0.24) return;
+      const sleeper = [...this.state.players].find(([, p]) => p.connected && p.seatId === pod.id);
+      if (!sleeper) return;
+      const [id, coworker] = sleeper;
+      const presence = this.presence.get(id)!;
+      const now = Date.now();
+      if (now - (presence.lastTap ?? 0) < 5_000) return;
+      presence.lastTap = now;
+      this.toast(client, `${coworker.name} snores louder.`);
+      this.toast(this.client(id), `${player.name} tapped on the glass. You dream of a doorbell.`);
+      this.broadcast("emote", { id, emote: "shrug" });
+      return;
+    }
     const seat = seatById(payload.stationId, player.floor);
     if (seat) {
       this.sitDown(client, player, seat);
       return;
     }
     const station = stationById(payload.stationId, player.floor);
-    if (payload.stationId === "card-table") {
+    const table = CARD_TABLES.find(t => t.stationId === payload.stationId);
+    if (table) {
       if (!station || !this.nearStation(player, station))
         return this.rejectInteract(client, player, payload.stationId, "too-far");
-      return this.sitAtCardTable(client, player);
+      return this.sitAtCardTable(client, player, table);
     }
     if (!station?.network) return;
 
     if (station.id === "water") {
       this.drinkWater(client, player, station);
-    } else if (station.id === "demo-desk" && this.nearStation(player, station)) {
-      this.toast(client, "The demo setup is ready to use.");
     }
   }
 
   private sitDown(client: Client, player: PlayerState, seat: SeatDef) {
-    if (distance(player.x, player.y, seat.x, seat.z) > SEAT_RADIUS + 0.24) {
+    if (seatDistance(player.x, player.y, seat) > SEAT_RADIUS + 0.24) {
       // The client may have predicted the sit from a slightly newer position.
       this.toast(client, "Step closer to that seat.", "warn");
       this.rejectInteract(client, player, seat.id, "too-far");
@@ -1673,7 +1721,7 @@ export class EventEngine {
     }
     for (const coworker of this.state.players.values()) {
       if (coworker.floor === player.floor && coworker.seatId === seat.id) {
-        this.toast(client, "Someone is already sitting there.");
+        this.toast(client, seat.kind === "capsule" ? "Someone is already asleep here." : "Someone is already sitting there.");
         this.rejectInteract(client, player, seat.id, "occupied");
         return;
       }
@@ -1702,30 +1750,31 @@ export class EventEngine {
   }
 
   private cardSeatApproach(seat: SeatDef): { x: number; y: number } | undefined {
+    const table = cardTableForSeat(seat.id)!;
     const backX = -Math.sin(seat.angle);
     const backZ = -Math.cos(seat.angle);
     const candidates = [
       { x: seat.x + backX * 0.68, y: seat.z + backZ * 0.68 },
       { x: seat.x + backX * 0.68 + backZ * 0.5, y: seat.z + backZ * 0.68 - backX * 0.5 },
       { x: seat.x + backX * 0.68 - backZ * 0.5, y: seat.z + backZ * 0.68 + backX * 0.5 },
-      { x: CARD_TABLE.x, y: -3.28 },
+      { x: table.entranceX, y: table.entranceZ },
     ];
-    return candidates.find(({ x, y }) => isWalkable(x, y, PLAYER_RADIUS, CARD_TABLE.floor));
+    return candidates.find(({ x, y }) => isWalkable(x, y, PLAYER_RADIUS, CARD_FLOOR));
   }
 
-  private sitAtCardTable(client: Client, player: PlayerState) {
-    const order = ["conf-chair-2", ...CARD_TABLE.seatIds.filter((id) => id !== "conf-chair-2")];
-    const seat = order.map((id) => seatById(id, CARD_TABLE.floor)).find((candidate) =>
+  private sitAtCardTable(client: Client, player: PlayerState, table: CardTableDef) {
+    const order = [table.seatIds[1], ...table.seatIds.filter((_, i) => i !== 1)];
+    const seat = order.map((id) => seatById(id, CARD_FLOOR)).find((candidate) =>
       candidate && ![...this.state.players.values()].some((coworker) =>
-        coworker.floor === CARD_TABLE.floor && coworker.seatId === candidate.id));
+        coworker.floor === CARD_FLOOR && coworker.seatId === candidate.id));
     if (!seat) {
       this.toast(client, "All eight card-table seats are occupied. Try again when a seat is free.", "warn");
-      this.rejectInteract(client, player, "card-table", "occupied");
+      this.rejectInteract(client, player, table.stationId, "occupied");
       return;
     }
     const approach = this.cardSeatApproach(seat);
     if (!approach) {
-      this.rejectInteract(client, player, "card-table", "unavailable");
+      this.rejectInteract(client, player, table.stationId, "unavailable");
       return;
     }
     this.chairApproaches.set(client.sessionId, approach);
@@ -1741,10 +1790,10 @@ export class EventEngine {
   }
 
   private standUp(sessionId: string, player: PlayerState): boolean {
-    const cardSeat = player.floor === CARD_TABLE.floor && isCardTableSeat(player.seatId)
-      ? seatById(player.seatId, CARD_TABLE.floor) : undefined;
+    const cardSeat = player.floor === CARD_FLOOR && isCardTableSeat(player.seatId)
+      ? seatById(player.seatId, CARD_FLOOR) : undefined;
     let approach = this.chairApproaches.get(sessionId);
-    if (cardSeat && (!approach || !isWalkable(approach.x, approach.y, PLAYER_RADIUS, CARD_TABLE.floor))) {
+    if (cardSeat && (!approach || !isWalkable(approach.x, approach.y, PLAYER_RADIUS, CARD_FLOOR))) {
       approach = this.cardSeatApproach(cardSeat);
     }
     if (!approach) return false;
@@ -1877,7 +1926,7 @@ export class EventEngine {
   private relocate(id: string, floor: FloorId): void {
     const player = this.state.players.get(id);
     if (!player) return;
-    const cardSeat = player.floor === CARD_TABLE.floor && isCardTableSeat(player.seatId);
+    const cardSeat = player.floor === CARD_FLOOR && isCardTableSeat(player.seatId);
     this.standUp(id, player);
     if (cardSeat && player.seatId) this.cards.remove(id);
     this.chairApproaches.delete(id);
@@ -1932,15 +1981,10 @@ export class EventEngine {
       !isFloorId(player.floor)
     )
       return;
-    const station = stationById("whiteboard", player.floor);
     const text = cleanBoardNote(payload?.text);
     const now = Date.now();
-    if (
-      !text ||
-      !station ||
-      !this.nearStation(player, station)
-    )
-      return;
+    if (!text || !OFFICE_LEVELS[player.floor].stations.some(station =>
+      station.id === "whiteboard" && this.nearStation(player, station))) return;
     if (now - (this.lastBoardAt.get(client.sessionId) ?? 0) < 900)
       return client.send("board:reply", { error: "Give the board a moment, then try again." });
     const note = { id: crypto.randomUUID(), author: player.name, text };

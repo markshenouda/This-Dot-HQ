@@ -143,7 +143,7 @@ At the center of reception, press **E** or choose **Meet DOT-01** for a greeting
 and game tips. Try a wave, heart or dance emote in front of the desk. DOT-01
 reacts to nearby players and stays out of the player count.
 
-On Floor 3, look for **The Dots** outside the demo room. Press **E** or tap
+On Floor 3, look for **The Dots** outside Conference Room 2. Press **E** or tap
 **Browse the Dots pinboard** to explore 62 illustrated recognition badges.
 Search by name or description, filter by category, or use the arrow keys to
 browse. **Pin to my name** puts a favorite on your name tag for everyone to
@@ -153,12 +153,26 @@ recognition archive through Q2 2026. The game keeps awards and scores separate.
 
 Walk up to activity stations for individual rounds of Cup Catch,
 Coffee Corner Pour-Off, Swag Box Sprint, Sticker Flick,
-Office RC Grand Prix, basketball and Desk Golf. The Floor 3 card
-table offers **Dot Clash** and **Dot Bluff**. Walk up to the table or one of
-its eight chairs and select **Sit at the card table** to switch to a
-first-person view. Choose the game and mode by
-clicking its tabletop pieces; cards, targets, moves, votes and reveals all
-live in the 3D scene. Multiplayer uses the office's shared game lobbies.
+Office RC Grand Prix, basketball and Desk Golf.
+
+On Floor 2, look for **Sleep Capsules** in the northwest corner, to the
+left of the Team Room. Press **E** beside either pod to nap. Choose
+**Wake up** or press **E** to return to the spot where you climbed in.
+Each capsule holds one player. Tap the glass to sneak a doorbell into a
+coworker’s dream.
+
+On Floor 3, **Conference Room 1** hosts **Dot Clash** at the green table.
+**Conference Room 2**, to its left by The Dots, hosts **Dot Bluff** at the
+blue table. Both games can run at once. Approach the entrance or any of the
+eight chairs in either room and select **Sit at the card table**. The game
+opens in first person. Select **Join Office Game** to play with coworkers or
+**Play Computer** for private practice.
+
+Press **E** by either conference room whiteboard or the west wall board on
+Floor 1. The camera zooms in so you can read and post notes on the board.
+All three boards share the same notes with DotNet. Press **Esc** or tap
+the circled **×** to step back.
+
 Most other activities are individual simulations; their balls, cars and scores
 are local. Card games and server repair share their progress
 with the office.
@@ -233,10 +247,10 @@ from the admin dashboard with **Prepare The Long Table**. Everyone online is
 seated in one shared room and speaks once; the other players vote Believe or
 Bluff on each claim. The 2D event table shows the private card only to the
 speaker, the public claim, the live standings and the coin race. It runs for
-up to 15 minutes and uses the Dot Bluff coin placements. The Long Table is an
-event surface, not the 8-chair 3D office table; use it alongside a video call.
+up to 15 minutes and uses the Dot Bluff coin placements. The Long Table uses its own
+2D event view and works alongside a video call.
 
-At the regular office table, the host starts the game or a rematch.
+At either conference table, the host starts the game or a rematch.
 Anyone seated can watch. **Stand up**
 or **Escape** returns to the office and leaves the game. One player can join
 one card game at a time. Seats survive short connection interruptions, host
@@ -596,7 +610,7 @@ personal reindeer. Leaving the floor or disconnecting forfeits the round.
 
 ### Getting around
 
-Four floors offer project desks, reception, QA, the Swag Store, conference
+Four floors offer project desks, reception, sleep capsules, the Swag Store, conference
 space, a lounge and a basement server room. Use the elevator to travel.
 At reception, choose **Meet DOT-01** and **Game tip** for ideas on what to play.
 Press **Q** to open the radial emote wheel. Click or tap a

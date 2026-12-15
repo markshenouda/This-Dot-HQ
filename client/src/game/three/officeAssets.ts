@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { BoardNote } from "@shared/protocol";
+import { paintWhiteboard } from "./whiteboard";
 
 /**
  * Loads the generated material swatches and builds the small procedural
@@ -76,98 +76,6 @@ function makeClockTexture(): THREE.CanvasTexture {
     ctx.arc(128, 128, 9, 0, Math.PI * 2);
     ctx.fill();
   });
-}
-
-function drawBlankWhiteboard(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-  ctx.fillStyle = "#f2f0e9";
-  ctx.fillRect(0, 0, w, h);
-  ctx.strokeStyle = "#c8c4b8";
-  ctx.lineWidth = 12;
-  ctx.strokeRect(8, 8, w - 16, h - 16);
-  ctx.strokeStyle = "#3f6e8c";
-  ctx.lineWidth = 7;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(100, 140);
-  ctx.lineTo(280, 90);
-  ctx.lineTo(420, 155);
-  ctx.stroke();
-  ctx.strokeStyle = "#a44336";
-  ctx.beginPath();
-  ctx.moveTo(100, 190);
-  ctx.lineTo(340, 190);
-  ctx.lineTo(340, 300);
-  ctx.lineTo(160, 300);
-  ctx.closePath();
-  ctx.stroke();
-  ctx.strokeStyle = "#4f6e4a";
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.moveTo(590, 120);
-  ctx.lineTo(860, 120);
-  ctx.moveTo(590, 180);
-  ctx.lineTo(800, 180);
-  ctx.moveTo(590, 240);
-  ctx.lineTo(900, 240);
-  ctx.stroke();
-  ctx.fillStyle = "#3f6e8c";
-  ctx.font = "700 52px Arial, sans-serif";
-  ctx.fillText("BUILD HEALTH", 560, 90);
-  ctx.fillStyle = "#a44336";
-  ctx.font = "700 40px Arial, sans-serif";
-  ctx.fillText("SHIP IT!", 170, 380);
-  ctx.strokeStyle = "#b08a3e";
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(560, 320);
-  ctx.lineTo(700, 280);
-  ctx.lineTo(840, 340);
-  ctx.lineTo(930, 300);
-  ctx.stroke();
-}
-
-function makeWhiteboardTexture(): THREE.CanvasTexture {
-  return canvasTexture(1024, 512, drawBlankWhiteboard);
-}
-
-export function drawBoardNotes(texture: THREE.Texture, notes: BoardNote[]): void {
-  const canvas = texture.image as HTMLCanvasElement;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  if (!notes.length) {
-    drawBlankWhiteboard(ctx, canvas.width, canvas.height);
-  } else {
-    ctx.fillStyle = "#f2f0e9";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = "#303d3a";
-    ctx.font = "bold 44px Arial, sans-serif";
-    ctx.fillText("OFFICE NOTES", 36, 63);
-    notes.forEach((note, i) => {
-      const x = 36 + (i % 2) * 483;
-      const y = 95 + Math.floor(i / 2) * 126;
-      ctx.fillStyle = ["#e4d7a4", "#c9dfd5", "#e3c7b0"][i % 3];
-      ctx.fillRect(x, y, 445, 106);
-      ctx.fillStyle = "#334540";
-      ctx.font = "bold 23px Arial, sans-serif";
-      ctx.fillText(note.author, x + 14, y + 29, 417);
-      ctx.font = "26px Arial, sans-serif";
-      const words = note.text.split(" ");
-      let line = "";
-      let row = 0;
-      for (const word of words) {
-        const next = line ? `${line} ${word}` : word;
-        if (line && ctx.measureText(next).width > 410 && row === 0) {
-          ctx.fillText(line, x + 14, y + 59, 417);
-          line = word;
-          row += 1;
-        } else {
-          line = next;
-        }
-      }
-      ctx.fillText(line, x + 14, y + 59 + row * 29, 417);
-    });
-  }
-  texture.needsUpdate = true;
 }
 
 export function makeRugTexture(variant: string): THREE.CanvasTexture {
@@ -487,7 +395,7 @@ export async function loadOfficeMaterials(onTextureLoaded?: () => void): Promise
   const [carpet, wood, wall, sky] = textures.map((texture) => (texture as PromiseFulfilledResult<THREE.Texture>).value);
 
   const clockTexture = makeClockTexture();
-  const whiteboardTexture = makeWhiteboardTexture();
+  const whiteboardTexture = canvasTexture(2048, 1024, (ctx) => paintWhiteboard(ctx, [], null));
   const posterTexture = makePosterTexture();
   const screenTexture = makeScreenTexture();
   const desktop = makeDesktopTexture();

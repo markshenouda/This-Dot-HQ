@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { CardTableDef } from "@shared/world";
 import { loadCardArtwork } from "./cardArtwork";
 import {
   CARD_BACK_URL, CARD_BY_ID, CARD_CATALOG, CARD_FAMILIES, FAMILY_LABELS, getFamilyCard,
@@ -22,7 +23,6 @@ type Folio = { kind: "card"; cardId: CardId } | { kind: "deck" } | { kind: "rule
 type Ink = { title: string; subtitle?: string; color?: string; accent?: string; size?: number; dark?: boolean };
 type ReadingSection = { heading: string; text: string };
 
-const CENTER = new THREE.Vector3(0, 0.83, -5.6);
 const C = { felt: "#173d34", deep: "#102a25", gold: "#d8b776", cream: "#f4e7c8", muted: "#afc4b5", ink: "#24372e" };
 const FAMILY_COLORS: Record<CardFamily, string> = { plant: "#a6cf85", fire: "#f19a73", water: "#8acfe3", electric: "#ead277" };
 const SPECIAL: Record<CardFamily, string> = { plant: "Root Renewal", fire: "Inferno Burst", water: "Tidal Guard", electric: "Static Pulse" };
@@ -58,7 +58,6 @@ export class CardTable3D {
   private readonly cream = new THREE.MeshStandardMaterial({ color: C.cream, roughness: 0.86 });
   private view: CardGamesView | null = null;
   private selfId = "";
-  private selected: CardGameId | null = null;
   private folio: Folio = null;
   private folioPage = 0;
   private folioRig: THREE.Group | null = null;
@@ -70,10 +69,9 @@ export class CardTable3D {
   private claimId: CardId | null = null;
   private signature = "";
   private roundKey = "";
-  private initialized = false;
   private disposed = false;
   private hovered = "";
-  private status = "Choose a game on the table. Click a card to read its properties.";
+  private status = "Taking your seat…";
   private reported = "";
   private timer: { context: CanvasRenderingContext2D; texture: THREE.CanvasTexture; deadline: number; label: string; second: number } | null = null;
   private seconds = 0;
@@ -81,9 +79,9 @@ export class CardTable3D {
   private yaw = 0;
   private narrow = false;
 
-  constructor(parent: THREE.Group, private readonly options: TableOptions) {
+  constructor(parent: THREE.Group, private readonly layout: CardTableDef, private readonly options: TableOptions) {
     this.group.name = "live-3d-card-table";
-    this.group.position.copy(CENTER);
+    this.group.position.set(layout.x, layout.topY + 0.024, layout.z);
     this.group.add(this.surface, this.content);
     parent.add(this.group);
     this.buildSurface();
@@ -107,18 +105,13 @@ export class CardTable3D {
     this.seconds += dt;
     this.view = view;
     this.selfId = selfId;
-    if (!this.initialized && view) {
-      this.initialized = true;
-      this.selected = view.mode === "event" ? "dot-bluff" : this.occupiedGame();
-      if (view.mode === "event") this.folioPage = 1;
-    }
-    const table = this.selected && view ? this.selected === "dot-clash" ? view.clash : view.bluff : null;
+    const table = view && (this.layout.game === "dot-clash" ? view.clash : view.bluff);
     if (table && table.roundKey !== this.roundKey) {
       this.roundKey = table.roundKey;
       this.move = "attack";
-      this.claimId = this.selected === "dot-bluff" ? view!.bluff.privateCardId : null;
+      this.claimId = this.layout.game === "dot-bluff" ? view!.bluff.privateCardId : null;
     }
-    const signature = JSON.stringify([view?.mode, view?.clash, view?.bluff, selfId]);
+    const signature = JSON.stringify([view?.mode, table, selfId]);
     if (signature !== this.signature) { this.signature = signature; this.rebuild(); }
     for (const lift of this.lifts) {
       const active = lift.action === this.hovered;
@@ -136,8 +129,7 @@ export class CardTable3D {
     this.report();
   }
 
-  frameCamera(camera: THREE.PerspectiveCamera, width: number, height: number, seatAngle?: number): void {
-    if (seatAngle !== undefined && seatAngle !== this.seat.angle) this.setSeat({ ...this.seat, angle: seatAngle });
+  frameCamera(camera: THREE.PerspectiveCamera, width: number, height: number): void {
     const aspect = Math.max(0.4, width / Math.max(1, height));
     const side = this.narrow;
     // Keep the eye in front of the chair back and inside the conference room.
@@ -146,11 +138,11 @@ export class CardTable3D {
     const compactX = THREE.MathUtils.lerp(0.6, 1, compact);
     const compactZ = THREE.MathUtils.lerp(0.65, 1, compact);
     this.content.scale.set((side ? 0.48 : 1) * compactX, 1, (side ? 1.25 : 1) * compactZ);
-    const offset = new THREE.Vector3(side ? 0 : this.seat.x * 0.2, 1.35, side ? 2.35 : 1.47);
+    const offset = new THREE.Vector3(side ? 0 : (this.seat.x - this.layout.x) * 0.2, 1.35, side ? 2.35 : 1.47);
     offset.applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.yaw);
-    const eye = CENTER.clone().add(offset);
+    const eye = this.group.position.clone().add(offset);
     this.content.updateWorldMatrix(true, true);
-    const look = CENTER.clone().add(new THREE.Vector3(0, 0.015, 0.12).applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.yaw));
+    const look = this.group.position.clone().add(new THREE.Vector3(0, 0.015, 0.12).applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.yaw));
     camera.position.copy(eye);
     camera.lookAt(look);
     camera.updateMatrixWorld(true);
@@ -219,12 +211,12 @@ export class CardTable3D {
       if (!this.folio) return false;
       this.folio = null; this.rebuild(); return true;
     }
-    if (value === "h") { this.folio = this.folio?.kind === "rules" ? null : { kind: "rules" }; this.readingPage = 0; this.rebuild(); return true; }
+    if (value === "h") { this.openRules(this.folio?.kind === "rules"); return true; }
     if (this.folio && (value === "arrowleft" || value === "arrowright")) {
       this.readingPage = THREE.MathUtils.clamp(this.readingPage + (value === "arrowleft" ? -1 : 1), 0, this.readingPages - 1); this.rebuild(); return true;
     }
     if (this.folio) return false;
-    if (this.selected === "dot-clash" && /^[1-4]$/.test(value)) { this.activate(`move-${MOVES[Number(value) - 1]}`); return true; }
+    if (this.layout.game === "dot-clash" && /^[1-4]$/.test(value)) { this.activate(`move-${MOVES[Number(value) - 1]}`); return true; }
     if (value === "enter") { this.activate("commit"); return true; }
     return false;
   }
@@ -252,9 +244,11 @@ export class CardTable3D {
       : action ? action.label : this.status;
     if (message !== this.reported) { this.reported = message; this.options.report?.(message); }
   }
-  private occupiedGame(): CardGameId | null {
-    return this.view?.clash.players.some((p) => p.id === this.selfId) ? "dot-clash"
-      : this.view?.bluff.players.some((p) => p.id === this.selfId) ? "dot-bluff" : null;
+  private openRules(close = false): void {
+    this.folio = close ? null : { kind: "rules" };
+    this.folioPage = this.layout.game === "dot-bluff" ? 1 : 0;
+    this.readingPage = 0;
+    this.rebuild();
   }
   private send(action: CardGameAction): void { this.options.send(action); }
   private openCard(cardId: CardId): void { this.folio = { kind: "card", cardId }; this.folioPage = 0; this.readingPage = 0; this.rebuild(); }
@@ -276,7 +270,7 @@ export class CardTable3D {
     mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh;
   }
   private buildSurface(): void {
-    this.box(this.surface, 4.4, 0.014, 2.18, C.felt, 0, -0.014, 0);
+    this.box(this.surface, 4.4, 0.014, 2.18, this.layout.game === "dot-clash" ? C.felt : "#1d354d", 0, -0.014, 0);
     for (const side of [-1, 1]) {
       this.box(this.surface, 4.32, 0.003, 0.009, C.gold, 0, -0.004, side * 1.055);
       this.box(this.surface, 0.009, 0.003, 2.11, C.gold, side * 2.16, -0.004, 0);
@@ -429,49 +423,28 @@ export class CardTable3D {
     this.header();
     if (!this.view) {
       this.label({ title: "Taking your seat…", subtitle: "Waiting for the office table", size: 56 }, 0, 0, 2.9, 0.65); this.status = "Connecting to the card table.";
-    } else if (!this.selected) this.home();
-    else if (this.selected === "dot-clash") this.clash(this.view.clash);
+    } else if (this.layout.game === "dot-clash") this.clash(this.view.clash);
     else this.bluff(this.view.bluff);
     this.content.updateMatrixWorld(true);
     this.report();
   }
   private header(): void {
-    if (this.view?.mode === "event") {
-      this.label({ title: "THIS.CARDS · DOT BLUFF" }, -0.78, -0.98, 2.55, 0.19);
-    } else if (this.view) {
-      this.button("home", { title: "GAMES" }, -1.83, -0.98, 0.55, 0.19, () => { this.selected = null; this.rebuild(); });
-      this.button("game-clash", { title: "DOT CLASH" }, -0.91, -0.98, 1.12, 0.19, () => { this.selected = "dot-clash"; this.rebuild(); }, false, this.selected === "dot-clash");
-      this.button("game-bluff", { title: "DOT BLUFF" }, 0.3, -0.98, 1.12, 0.19, () => { this.selected = "dot-bluff"; this.rebuild(); }, false, this.selected === "dot-bluff");
-    }
+    const title = this.view?.mode === "event" ? "THIS.CARDS · DOT BLUFF"
+      : `ROOM ${this.layout.room} · ${this.layout.title.toUpperCase()}`;
+    this.label({ title }, -0.78, -0.98, 2.55, 0.19);
     this.button("deck", { title: "CARDS" }, 1.25, -0.98, 0.56, 0.19, () => { this.folio = { kind: "deck" }; this.readingPage = 0; this.rebuild(); });
-    this.button("rules", { title: "RULES" }, 1.88, -0.98, 0.56, 0.19, () => { this.folio = { kind: "rules" }; this.readingPage = 0; this.rebuild(); });
-  }
-  private home(): void {
-    this.status = "Click a game box. Play with coworkers, or choose computer opponents.";
-    this.label({ title: "A seat at the table.", subtitle: "Two games. Twelve creatures. Your next move.", size: 63 }, 0, -0.62, 3.7, 0.35);
-    for (const [index, game] of (["dot-clash", "dot-bluff"] as const).entries()) {
-      const x = index ? 1.06 : -1.06;
-      this.box(this.content, 1.86, 0.032, 1.19, index ? "#293e43" : "#3f4535", x, 0.005, 0.15);
-      this.card(index ? "back" : "dotsprout", x - 0.26, 0.02, 0.31, `box-${game}`, () => { this.selected = game; this.rebuild(); }, -0.12);
-      this.card(index ? "dotterault" : "dotember", x + 0.19, 0.01, 0.31, `box-top-${game}`, () => { this.selected = game; this.rebuild(); }, 0.15, 0.065);
-      this.button(`choose-${game}`, { title: CARD_GAMES[game].title, subtitle: index ? "Bluff. Believe. Read the room." : "Charge. Evolve. Clash." }, x, 0.56, 1.64, 0.27, () => { this.selected = game; this.rebuild(); });
-    }
-    this.label({ title: "Click cards to inspect • H for rules", subtitle: "A computer game stays private; office tables are shared." }, -0.39, 0.99, 3.2, 0.16);
-    this.button("stand", { title: "STAND UP" }, 1.72, 0.99, 0.78, 0.17, this.options.exit);
+    this.button("rules", { title: "RULES" }, 1.88, -0.98, 0.56, 0.19, () => this.openRules());
   }
   private lobbyFooter(game: CardGameId, table: ClashView | BluffView): void {
     if (this.view?.mode === "event") return;
     const self = table.players.find((player) => player.id === this.selfId);
-    const occupied = this.occupiedGame();
     const solo = this.view?.mode === "solo";
     const active = table.phase !== "lobby" && table.phase !== "finished";
     if (!self) {
-      const elsewhere = !solo && occupied && occupied !== game;
-      this.button("join-office", { title: solo ? "OFFICE MODE" : "JOIN OFFICE GAME", subtitle: solo ? "Return to shared games" : `${table.players.length}/${CARD_GAMES[game].maxPlayers} seated` }, -0.98, 0.91, 1.55, 0.25,
-        () => { if (solo) this.send({ game, action: "office" }); else this.send({ game, action: "join" }); }, Boolean(elsewhere || active || table.players.length >= CARD_GAMES[game].maxPlayers));
+      this.button("join-office", { title: "JOIN OFFICE GAME", subtitle: `${table.players.length}/${CARD_GAMES[game].maxPlayers} seated` }, -0.98, 0.91, 1.55, 0.25,
+        () => this.send({ game, action: "join" }), active || table.players.length >= CARD_GAMES[game].maxPlayers);
       this.button("play-solo", { title: "PLAY COMPUTER", subtitle: game === "dot-clash" ? "You + one computer" : "You + two computers" }, 0.72, 0.91, 1.55, 0.25,
-        () => this.send({ game, action: "solo" }), Boolean(!solo && occupied));
-      if (elsewhere) this.label({ title: "Leave your other match before joining this one." }, 0, 0.67, 3.2, 0.15);
+        () => this.send({ game, action: "solo" }));
     } else if (!active) {
       const ready = table.players.length >= CARD_GAMES[game].minPlayers && table.players.every((player) => player.connected);
       const host = table.hostId === this.selfId;
@@ -479,8 +452,8 @@ export class CardTable3D {
       this.button("commit", { title: host ? action : "WAITING FOR HOST", subtitle: host ? ready ? "Everyone is ready" : "Waiting for more players" : `Host: ${nameOf(table.players, table.hostId)}` }, 0.1, 0.91, 2.0, 0.25,
         () => this.send({ game, action: table.phase === "finished" ? "rematch" : "start" }), !ready || !host, true);
     }
-    if (self || occupied) this.button("leave-match", { title: solo ? "OFFICE MODE" : "LEAVE MATCH" }, -1.79, 1.09, 0.7, 0.15,
-      () => this.send({ game: occupied ?? game, action: solo ? "office" : "leave" }));
+    if (self) this.button("leave-match", { title: solo ? "OFFICE MODE" : "LEAVE MATCH" }, -1.79, 1.09, 0.7, 0.15,
+      () => this.send({ game, action: solo ? "office" : "leave" }));
     this.button("stand", { title: "STAND UP" }, 1.83, 1.09, 0.65, 0.15, this.options.exit);
   }
   private lobbyRoster(players: CardPlayerView[]): string {
@@ -491,7 +464,7 @@ export class CardTable3D {
     const solo = this.view?.mode === "solo";
     if (solo) this.robots(table.players);
     if (table.phase === "lobby") {
-      this.label({ title: "Choose your creature family", subtitle: solo ? "PRIVATE TABLE · COMPUTER OPPONENT" : "OFFICE TABLE · 2–4 PLAYERS" }, -0.12, -0.63, 3.7, 0.28);
+      this.label({ title: "Choose your creature family", subtitle: solo ? "PRIVATE TABLE · COMPUTER OPPONENT" : "OFFICE TABLE · 2–4 PLAYERS" }, 0, -0.73, 3.7, 0.24);
       CARD_FAMILIES.forEach((family, index) => {
         const x = (index - 1.5) * 1.02;
         const owner = table.players.find((player) => player.family === family);
@@ -700,7 +673,7 @@ export class CardTable3D {
     const navZ = -h / 2 + 0.17;
     this.readerButton("close-folio", "Back to table", -navWidth - 0.035, navZ, navWidth, () => { this.folio = null; this.rebuild(); });
     this.readerButton("folio-deck", "All cards", 0, navZ, navWidth, () => { this.folio = { kind: "deck" }; this.readingPage = 0; this.rebuild(); }, false, this.folio.kind === "deck");
-    this.readerButton("folio-rules", "Rule book", navWidth + 0.035, navZ, navWidth, () => { this.folio = { kind: "rules" }; this.readingPage = 0; this.rebuild(); }, false, this.folio.kind === "rules");
+    this.readerButton("folio-rules", "Rule book", navWidth + 0.035, navZ, navWidth, () => this.openRules(), false, this.folio.kind === "rules");
     if (this.folio.kind === "deck") {
       const columns = portrait ? 2 : 4, perPage = columns * 3;
       this.readingPages = Math.ceil(CARD_CATALOG.length / perPage);

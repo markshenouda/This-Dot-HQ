@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useSyncExternalStore } from "react";
 import { BASEMENT_FLOOR, GROUND_FLOOR, floorCode, floorLabel } from "@shared/constants";
-import { OFFICE_LEVELS } from "@shared/world";
+import { OFFICE_LEVELS, seatById } from "@shared/world";
 import { isSoloGame } from "@shared/soloGames";
 import { PHOTO_BOOTH } from "@shared/photoBooth";
 import { GROUP_RC_PANEL } from "@shared/rcRace";
@@ -66,7 +66,7 @@ export function Hud() {
     emoteWheel || elevatorOpen || worldPanel || scoreboard,
   );
   const promptVisible = prompt && !modalOpen && !touch && !paperPlaneMode && !dancePlaying;
-  const showHud = worldPanel !== "reception" && worldPanel !== "computer" && worldPanel !== "server-console" && worldPanel !== "rack-inspection" && !elevatorOpen;
+  const showHud = worldPanel !== "reception" && worldPanel !== "whiteboard" && worldPanel !== "computer" && worldPanel !== "server-console" && worldPanel !== "rack-inspection" && !elevatorOpen;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -219,8 +219,8 @@ export function Hud() {
       <BlackoutHud />
       <DanceOffHud blocked={modalOpen || view?.building.mode === "blackout"} />
       {showHud && !modalOpen && !dancePlaying && <PaperPlaneHud />}
-      {showHud && !modalOpen && !paperPlaneMode && !dancePlaying && <CarriedFood />}
-      {!dancePlaying && worldPanel !== "reception" && <Joystick />}
+      {showHud && !modalOpen && !paperPlaneMode && !dancePlaying && self && seatById(self.seatId, floor)?.kind !== "capsule" && <CarriedFood />}
+      {!dancePlaying && worldPanel !== "reception" && worldPanel !== "whiteboard" && <Joystick />}
       {!dancePlaying && <TouchControls />}
       <Elevator currentFloor={floor} />
       <WorldPanel />

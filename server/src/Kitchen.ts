@@ -1,5 +1,5 @@
 import { canEat, createKitchen, EAT_MS, FOOD, FOOD_RESERVATION_MS, HEAT_MS, isFoodId, VEND_MS, type FoodPayload, type KitchenStation } from "../../shared/food";
-import { distance, stationById } from "../../shared/world";
+import { distance, seatById, stationById } from "../../shared/world";
 import { GROUND_FLOOR } from "../../shared/constants";
 import type { OfficeState, PlayerState } from "./state";
 
@@ -12,6 +12,10 @@ export class Kitchen {
     if (!player?.connected || !payload || player.drinking || player.eatingUntil || player.usingComputer) return;
     if (payload.action === "eat") {
       if (!player.food) return;
+      if (seatById(player.seatId, player.floor)?.kind === "capsule") {
+        this.tell(id, "Wake up before eating.");
+        return;
+      }
       if (!canEat(player.food)) { this.tell(id, "Heat your lunch in the microwave first."); return; }
       player.eatingUntil = Date.now() + EAT_MS;
       player.moving = false;

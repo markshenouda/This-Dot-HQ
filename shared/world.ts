@@ -1,4 +1,5 @@
 import { BASEMENT_FLOOR, DISCO_FLOOR, GROUND_FLOOR, PLAYER_RADIUS, type FloorId } from "./constants";
+import { CARD_GAMES, type CardGameId } from "./cardGames";
 import { BASKETBALL } from "./basketball";
 import { ACTIVITY_MOUNTS, COFFEE_CORNER, DESK_GOLF, SOLO_GAME_IDS, SOLO_GAMES } from "./soloGames";
 import { CUP_CATCH } from "./cupCatch";
@@ -6,22 +7,29 @@ import { EQUIPMENT } from "./serverRoom";
 import { FRONT, HALL_HEIGHT, OPERATIONS } from "./serverLayout";
 import { PHOTO_BOOTH } from "./photoBooth";
 
-/** Shared geometry and seats for the first-person card games. */
-export const CARD_TABLE = {
-  floor: 3,
-  x: 0,
-  z: -5.6,
-  width: 4.6,
-  depth: 2.4,
-  topY: 0.806,
-  seatIds: [
-    "conf-chair-1", "conf-chair-2", "conf-chair-3", "conf-chair-4",
-    "conf-chair-5", "conf-chair-6", "conf-chair-7", "conf-chair-8",
-  ],
-} as const;
+/** The chair order also determines the first-person camera in hosted games. */
+export const CARD_FLOOR = 3;
+function cardTable(game: CardGameId, room: number, x: number, chairPrefix: string) {
+  const { title, stationId } = CARD_GAMES[game];
+  return {
+    game, room, title, stationId, x, z: -5.6, width: 4.6, depth: 2.4, topY: 0.806,
+    entranceX: x + 0.5, entranceZ: -3.28,
+    prompt: `Sit at the card table · ${title}`,
+    seatIds: Array.from({ length: 8 }, (_, i) => `${chairPrefix}-chair-${i + 1}`),
+  } as const;
+}
+
+export const CLASH_TABLE = cardTable("dot-clash", 1, 0, "conf");
+export const BLUFF_TABLE = cardTable("dot-bluff", 2, -7.38, "bluff");
+export const CARD_TABLES = [CLASH_TABLE, BLUFF_TABLE] as const;
+export type CardTableDef = ReturnType<typeof cardTable>;
+
+export function cardTableForSeat(id: string): CardTableDef | undefined {
+  return CARD_TABLES.find(table => table.seatIds.includes(id));
+}
 
 export function isCardTableSeat(id: string): boolean {
-  return (CARD_TABLE.seatIds as readonly string[]).includes(id);
+  return !!cardTableForSeat(id);
 }
 
 /**
@@ -111,8 +119,7 @@ export type PropKind =
   | "rug"
   | "lamp"
   | "elevator"
-  | "tech-bench"
-  | "hardware-shelf"
+  | "sleep-capsule"
   | "swag-shelf"
   | "swag-display"
   | "dot-board"
@@ -172,7 +179,7 @@ export const ELEVATOR = { x: EAST_WALL_X + 0.1, z: 6, w: 2.24, d: 0.64, landingX
 const MAIN_SURFACE: FloorDef = { id: "main", x: -11.1, z: -9.1, w: 22.2, d: 17.6, material: "carpet" };
 const BREAK_SURFACE: FloorDef = { id: "break", x: 6.2, z: -8.7, w: 4.6, d: 4.9, material: "lino" };
 const EXECUTIVE_SURFACES: FloorDef[] = [
-  { id: "michael", x: -10.7, z: -8.7, w: 5.5, d: 5.8, material: "wood" },
+  { id: "conference-2", x: -10.9, z: -8.7, w: 7.1, d: 5.8, material: "wood" },
   { id: "conference", x: -3.7, z: -8.7, w: 7.4, d: 5.8, material: "carpet" },
   { id: "lounge", x: 5.15, z: -8.7, w: 5.65, d: 5.2, material: "wood" },
 ];
@@ -219,29 +226,12 @@ const SHELL: WallRun[] = [
 ];
 
 const EXECUTIVE_WALLS: WallRun[] = [
-  {
-    id: "michael-south",
-    axis: "x",
-    at: -2.9,
-    from: -10.8,
-    to: -5.2,
-    height: 2.45,
-    thickness: 0.12,
-    style: "glass",
-    doors: [[-6.8, -5.6]],
-  },
-  { id: "michael-east", axis: "z", at: -5.2, from: -8.8, to: -2.9, height: 2.45, thickness: 0.12, style: "glass" },
-  {
-    id: "conference-south",
-    axis: "x",
-    at: -2.9,
-    from: -3.8,
-    to: 3.8,
-    height: 2.45,
-    thickness: 0.12,
-    style: "glass",
-    doors: [[1.2, 2.4]],
-  },
+  ...CARD_TABLES.map(({ room, entranceX }): WallRun => ({
+    id: `conference-${room}-south`, axis: "x", at: -2.9,
+    from: room === 1 ? -3.8 : -10.9, to: room === 1 ? 3.8 : -3.8,
+    height: 2.45, thickness: 0.12, style: "glass",
+    doors: [[entranceX - 1, entranceX + 1]],
+  })),
   { id: "conference-west", axis: "z", at: -3.8, from: -8.8, to: -2.9, height: 2.45, thickness: 0.12, style: "glass" },
   { id: "conference-east", axis: "z", at: 3.8, from: -8.8, to: -2.9, height: 2.45, thickness: 0.12, style: "glass" },
 ];
@@ -351,26 +341,6 @@ const BASE_STATIONS: StationDef[] = [
     network: false,
     icon: "reception",
   },
-  {
-    id: "michael-office",
-    label: "Visit the demo room",
-    shortLabel: "Demo room",
-    x: -6.1,
-    z: -1.9,
-    radius: 1.9,
-    network: false,
-    icon: "talk",
-  },
-  {
-    id: "conference",
-    label: "Peek into the conference room",
-    shortLabel: "Conference room",
-    x: 2.45,
-    z: -4.28,
-    radius: 1.35,
-    network: false,
-    icon: "talk",
-  },
 ];
 
 const ELEVATOR_PROPS: PropDef[] = [
@@ -434,8 +404,6 @@ function deskRow(ids: readonly string[], xs: readonly number[], z: number): Prop
 }
 
 const OPERATIONS_WALLS: WallRun[] = [
-  { id: "archive-south", axis: "x", at: -2.65, from: -10.85, to: -5.05, height: 2.45, thickness: 0.14, style: "glass", doors: [[-8.15, -6.55]] },
-  { id: "archive-east", axis: "z", at: -5.05, from: -8.85, to: -2.65, height: 2.42, thickness: 0.14, style: "wall" },
   { id: "training-south", axis: "x", at: -3.45, from: -3.75, to: 3.3, height: 2.45, thickness: 0.12, style: "glass", doors: [[-0.4, 1.2]] },
   { id: "training-west", axis: "z", at: -3.75, from: -8.85, to: -3.45, height: 2.45, thickness: 0.12, style: "glass" },
   { id: "training-east", axis: "z", at: 3.3, from: -8.85, to: -3.45, height: 2.45, thickness: 0.12, style: "glass" },
@@ -448,15 +416,14 @@ const OPERATIONS_PROPS: PropDef[] = [
   ...deskRow(["qa", "dwight"], [-7.7, -3.85], 3.7),
   { id: "operations-notices", kind: "noticeboard", x: -10.885, z: 0.4, y: 1.7, w: 1.6, h: 0.9, rotation: Math.PI / 2, solid: false },
   { id: "operations-water", kind: "water-cooler", x: 3.92, z: -3.15, solid: { w: 0.5, d: 0.5 } },
-  { id: "qa-label", kind: "placard", label: "QA LAB", x: -9.4, z: -2.57, y: 2.38, w: 1.9, solid: false },
-  ...[-7.68, -6.18, -4.68].map((z, i): PropDef => ({
-    id: `qa-device-shelf-${i}`, kind: "hardware-shelf", x: -10.42, z, w: 1.24, d: 0.5, rotation: Math.PI / 2, solid: { w: 0.5, d: 1.24 },
+  { id: "capsules-rug", kind: "rug", x: -7.95, z: -6.24, w: 4.96, d: 4.16, variant: "conference", solid: false },
+  { id: "capsules-lamp", kind: "lamp", x: -7.95, z: -8.15, solid: { w: 0.35, d: 0.35 } },
+  ...[-9.15, -6.75].map((x, i): PropDef => ({
+    id: `capsule-${i + 1}`, kind: "sleep-capsule", x, z: -6.64, label: `0${i + 1}`, solid: { w: 1.48, d: 2.56 },
   })),
-  { id: "qa-case", kind: "hardware-case", x: -5.78, z: -6.8, solid: { w: 0.55, d: 0.5 } },
-  { id: "qa-dock", kind: "device-dock", x: -5.78, z: -5.85, solid: { w: 0.55, d: 0.5 } },
-  { id: "qa-bench", kind: "tech-bench", x: -8.03, z: -6.78, w: 1.75, d: 0.86, solid: { w: 1.75, d: 0.86 } },
+  { id: "capsules-plant-west", kind: "plant", x: -10.4, z: -8.28, solid: false },
+  { id: "capsules-plant-east", kind: "plant", x: -5.57, z: -8.28, solid: false },
   { id: "training-label", kind: "placard", label: "TEAM ROOM", x: 0.4, z: -3.37, y: 2.38, w: 1.8, solid: false },
-  { id: "training-board", kind: "whiteboard", x: -2.75, z: -8.875, y: 1.78, w: 1.48, h: 0.92, solid: false },
   { id: "training-tv", kind: "tv", x: 2.25, z: -8.15, w: 1.15, d: 0.4, solid: { w: 1.15, d: 0.4 } },
   ...[-6.65, -4.9].flatMap((z, i): PropDef[] => [
     { id: `training-table-${i}`, kind: "break-table", x: -0.75, z, w: 2.65, d: 0.77, solid: { w: 2.65, d: 0.77 } },
@@ -468,9 +435,6 @@ const OPERATIONS_PROPS: PropDef[] = [
   { id: "swag-shelf-west", kind: "swag-shelf", x: 6.45, z: -6.96, w: 1.56, d: 0.53, solid: { w: 1.56, d: 0.53 } },
   { id: "swag-shelf-north", kind: "swag-shelf", x: 8.65, z: -7.93, w: 2.68, d: 0.57, solid: { w: 2.68, d: 0.57 } },
   { id: "swag-display", kind: "swag-display", x: 8.45, z: -6.02, w: 2.2, d: 0.81, solid: { w: 2.2, d: 0.81 } },
-  { id: "demo-bench", kind: "tech-bench", x: 8.5, z: 1.48, w: 2.8, d: 0.93, solid: { w: 2.8, d: 0.93 } },
-  { id: "demo-label", kind: "placard", label: "DEMO DESK", x: 8.57, z: 1.61, y: 1.96, w: 1.6, variant: "post", solid: false },
-  { id: "demo-devices", kind: "hardware-shelf", x: 10.47, z: 3.79, w: 1.66, d: 0.55, h: 1.05, rotation: -Math.PI / 2, solid: { w: 0.55, d: 1.66 } },
   { id: "ops-elevator-plant", kind: "plant", x: 10.27, z: 7.52, solid: false },
   { id: PHOTO_BOOTH.id, kind: "photo-booth", x: PHOTO_BOOTH.x, z: PHOTO_BOOTH.z,
     rotation: Math.PI / 2, solid: { w: PHOTO_BOOTH.depth, d: PHOTO_BOOTH.width } },
@@ -479,44 +443,48 @@ const OPERATIONS_PROPS: PropDef[] = [
 ];
 
 const OPERATIONS_STATIONS: StationDef[] = [
-  { id: "whiteboard", label: "Write on the whiteboard", shortLabel: "Team whiteboard", x: -2.75, z: -7.95, radius: 1.2, network: false, icon: "whiteboard" },
   { id: "water", label: "Drink water", shortLabel: "Water cooler", x: 3.92, z: -2.12, radius: 1.45, network: true, icon: "water" },
-  { id: "demo-desk", label: "Inspect the demo setup", shortLabel: "Demo desk", x: 8.5, z: 2.55, radius: 1.45, network: true, icon: "computer" },
   { id: PHOTO_BOOTH.id, label: "Open Photo Booth", shortLabel: "Photo Booth", x: PHOTO_BOOTH.queueX, z: PHOTO_BOOTH.queueZ,
     radius: PHOTO_BOOTH.queueRadius, network: false, icon: "camera" },
 ];
 
+function conferenceProps(table: CardTableDef): PropDef[] {
+  const { room, x, z, width, depth, seatIds } = table;
+  const prefix = `conference-${room}`;
+  const bluff = table === BLUFF_TABLE;
+  // The west room is narrower. Tuck its end chairs in to leave a walkable aisle.
+  const end = bluff ? 2.5 : 2.7;
+  const chairs = [
+    ...[-1.45, 0, 1.45].map(dx => [dx, 1.6, Math.PI]),
+    ...[-1.45, 0, 1.45].map(dx => [dx, -1.6, 0]),
+    [-end, 0, Math.PI / 2], [end, 0, -Math.PI / 2],
+  ];
+  return [
+    { id: prefix + "-rug", kind: "rug", x, z, y: 0.013, w: 6.2, d: 4.1, variant: bluff ? "office" : "conference", solid: false },
+    { id: prefix + "-table", kind: "conference-table", x, z, w: width, d: depth, solid: { w: width, d: depth } },
+    ...chairs.map(([dx, dz, rotation], i): PropDef => ({
+      id: seatIds[i], kind: "chair", x: x + dx, z: z + dz, rotation,
+      variant: bluff ? "teal" : "green", solid: { w: 0.58, d: 0.58 },
+    })),
+    { id: prefix + "-tv", kind: "tv", x: x + (bluff ? 2.75 : 3), z: -7.85, w: 1.15, d: 0.4, solid: { w: 1.15, d: 0.4 } },
+    { id: prefix + "-plant", kind: "plant", x: x - (bluff ? 3.05 : 3.35), z: -7.85, solid: false },
+    { id: prefix + "-whiteboard", kind: "whiteboard", x: bluff ? -3.875 : 3.725, z: -5.1, y: 1.68, rotation: -Math.PI / 2, w: 2.1, h: 1.0, solid: false },
+    { id: prefix + "-label", kind: "placard", label: `CONFERENCE ROOM ${room}`, variant: table.game,
+      x: table.entranceX, z: -2.82, y: 2.39, w: 2.6, solid: false },
+  ];
+}
+
+function conferenceStations(table: CardTableDef): StationDef[] {
+  return [
+    { id: table.stationId, label: table.prompt, shortLabel: table.title, x: table.entranceX, z: table.entranceZ,
+      radius: 1.5, network: true, icon: "game" },
+    { id: "whiteboard", label: "Write on the whiteboard", shortLabel: `Room ${table.room} whiteboard`,
+      x: table === BLUFF_TABLE ? -4.48 : 3.08, z: -4.78, radius: 1.06, network: false, icon: "whiteboard" },
+  ];
+}
+
 const EXECUTIVE_PROPS: PropDef[] = [
-  // ---- Demo room ----------------------------------------------
-  { id: "michael-rug", kind: "rug", x: -7.8, z: -6.2, y: 0.013, w: 4.4, d: 3.4, variant: "office", solid: false },
-  { id: "michael-desk", kind: "desk", x: -7.8, z: -6.4, w: 2.4, d: 1.0, variant: "boss", solid: { w: 2.4, d: 1.0 } },
-  { id: "michael-sofa", kind: "sofa", x: -8.0, z: -8.2, w: 2.2, d: 0.9, solid: { w: 2.2, d: 0.9 } },
-  { id: "michael-coffee-table", kind: "coffee-table", x: -8.0, z: -7.25, w: 1.2, d: 0.55, solid: { w: 1.2, d: 0.55 } },
-  { id: "michael-bookshelf", kind: "bookshelf", x: -10.35, z: -7.0, solid: { w: 0.5, d: 1.2 } },
-  { id: "michael-filing", kind: "filing", x: -10.35, z: -4.5, solid: { w: 0.55, d: 0.5 } },
-  { id: "michael-plant", kind: "plant", x: -5.7, z: -8.15, solid: false },
-  { id: "michael-lamp", kind: "lamp", x: -10.35, z: -3.35, solid: { w: 0.3, d: 0.3 } },
-  { id: "michael-dot", kind: "dot", x: -8.54, z: -6.05, y: 0.79, solid: false },
-  { id: "michael-mug", kind: "mug", x: -7.2, z: -6.1, y: 0.79, variant: "boss", solid: false },
-  { id: "michael-poster", kind: "poster", x: -10.885, z: -5.4, y: 1.78, rotation: Math.PI / 2, w: 1.2, h: 0.82, solid: false },
-
-  // ---- conference -----------------------------------------------------
-  { id: "conference-rug", kind: "rug", x: CARD_TABLE.x, z: CARD_TABLE.z, y: 0.013, w: 6.2, d: 4.1, variant: "conference", solid: false },
-  { id: "conference-table", kind: "conference-table", x: CARD_TABLE.x, z: CARD_TABLE.z, w: CARD_TABLE.width, d: CARD_TABLE.depth, solid: { w: CARD_TABLE.width, d: CARD_TABLE.depth } },
-  { id: "conf-chair-1", kind: "chair", x: -1.45, z: -4.0, rotation: Math.PI, variant: "green", solid: { w: 0.58, d: 0.58 } },
-  { id: "conf-chair-2", kind: "chair", x: 0, z: -4.0, rotation: Math.PI, variant: "green", solid: { w: 0.58, d: 0.58 } },
-  { id: "conf-chair-3", kind: "chair", x: 1.45, z: -4.0, rotation: Math.PI, variant: "green", solid: { w: 0.58, d: 0.58 } },
-  { id: "conf-chair-4", kind: "chair", x: -1.45, z: -7.2, variant: "green", solid: { w: 0.58, d: 0.58 } },
-  { id: "conf-chair-5", kind: "chair", x: 0, z: -7.2, variant: "green", solid: { w: 0.58, d: 0.58 } },
-  { id: "conf-chair-6", kind: "chair", x: 1.45, z: -7.2, variant: "green", solid: { w: 0.58, d: 0.58 } },
-  { id: "conf-chair-7", kind: "chair", x: -2.7, z: -5.6, rotation: Math.PI / 2, variant: "green", solid: { w: 0.58, d: 0.58 } },
-  { id: "conf-chair-8", kind: "chair", x: 2.7, z: -5.6, rotation: -Math.PI / 2, variant: "green", solid: { w: 0.58, d: 0.58 } },
-  { id: "conf-tv", kind: "tv", x: 3.0, z: -7.85, w: 1.15, d: 0.4, solid: { w: 1.15, d: 0.4 } },
-  { id: "conf-plant", kind: "plant", x: -3.35, z: -7.85, solid: false },
-  { id: "conf-whiteboard", kind: "whiteboard", x: 3.725, z: -5.9, y: 1.68, rotation: -Math.PI / 2, w: 2.1, h: 1.0, solid: false },
-
-  { id: "manager-label", kind: "placard", label: "DEMO ROOM", x: -6.2, z: -2.82, y: 2.39, w: 1.7, solid: false },
-  { id: "conference-label", kind: "placard", label: "CONFERENCE ROOM", x: 1.8, z: -2.82, y: 2.39, w: 1.9, solid: false },
+  ...CARD_TABLES.flatMap(conferenceProps),
   { id: "lounge-label", kind: "placard", label: "STAFF LOUNGE", x: 8.02, z: -3.55, y: 1.95, w: 1.75, variant: "post", solid: false },
   { id: "lounge-rug", kind: "rug", x: 7.89, z: -6.22, w: 4.75, d: 3.4, variant: "reception", solid: false },
   { id: "lounge-sofa", kind: "sofa", x: 7.92, z: -8.06, w: 2.9, d: 0.9, variant: "teal", solid: { w: 2.9, d: 0.9 } },
@@ -585,8 +553,6 @@ export interface OfficeLevel {
   props: readonly PropDef[];
   stations: readonly StationDef[];
 }
-
-const MANAGEMENT_STATIONS = new Set(["michael-office", "conference"]);
 
 function soloStations(floor: FloorId): StationDef[] {
   return SOLO_GAME_IDS.filter((id) => SOLO_GAMES[id].floor === floor).map((id) => {
@@ -658,11 +624,11 @@ export const OFFICE_LEVELS: Record<FloorId, OfficeLevel> = {
     surfaces: [MAIN_SURFACE, BREAK_SURFACE],
     walls: [...SHELL, ...SALES_WALLS],
     props: [...SALES_PROPS, ...deskRow(["north-sales", "north-support", "north-accounts"], [-7.8, -3.8, 0.2], -6.4), ...deskRow(["inside-sales", "inside-support"], [-7.8, -3.8], -3.35), ...ELEVATOR_PROPS, ...soloProps(1)],
-    stations: [...BASE_STATIONS.filter((station) => !MANAGEMENT_STATIONS.has(station.id)), ELEVATOR_STATION, ...soloStations(1)],
+    stations: [...BASE_STATIONS, ELEVATOR_STATION, ...soloStations(1)],
   },
   [PHOTO_BOOTH.floor]: {
     name: "Team Rooms",
-    description: "QA lab, demo desk, Swag Store and Photo Booth",
+    description: "Sleep capsules, team room, Swag Store and Photo Booth",
     surfaces: [
       { ...MAIN_SURFACE, material: "operations" },
       { id: "stock", x: 5.76, z: -8.72, w: 5.06, d: 5.87, material: "lino" },
@@ -671,19 +637,17 @@ export const OFFICE_LEVELS: Record<FloorId, OfficeLevel> = {
     props: [...OPERATIONS_PROPS, ...ELEVATOR_PROPS, ...soloProps(2)],
     stations: [...OPERATIONS_STATIONS, ELEVATOR_STATION, ...soloStations(2)],
   },
-  3: {
+  [CARD_FLOOR]: {
     name: "Conference & Lounge",
-    description: "Conference room, Dot Clash, Dot Bluff, basketball and Desk Golf",
+    description: "Room 1 · Dot Clash, Room 2 · Dot Bluff, basketball and Desk Golf",
     surfaces: [MAIN_SURFACE, ...EXECUTIVE_SURFACES],
     walls: [...SHELL, ...EXECUTIVE_WALLS],
     props: [...EXECUTIVE_PROPS, ...ELEVATOR_PROPS, ...soloProps(3),
       { id: "desk-golf-green", kind: "desk-golf", x: DESK_GOLF.x, z: DESK_GOLF.nearZ, solid: false }],
     stations: [
-      ...BASE_STATIONS.filter((station) => MANAGEMENT_STATIONS.has(station.id)),
-      { id: "card-table", label: "Sit at the card table", shortLabel: "Card table", x: CARD_TABLE.x, z: -3.28, radius: 1.2, network: true, icon: "game" },
+      ...CARD_TABLES.flatMap(conferenceStations),
       { id: "lounge", label: "Listen for lounge gossip", shortLabel: "Staff lounge", x: 7.95, z: -5.47, radius: 1.5, network: false, icon: "talk" },
       { id: BASKETBALL.id, label: "Play basketball", shortLabel: "Basketball", x: BASKETBALL.x, z: BASKETBALL.z, radius: 1.55, network: false, icon: "basketball" },
-      { id: "whiteboard", label: "Write on the whiteboard", shortLabel: "Conference whiteboard", x: 2.78, z: -5.94, radius: 1.06, network: false, icon: "whiteboard" },
       { id: "dots", label: "Browse the Dots pinboard", shortLabel: "The Dots", x: -7.88, z: 1.36, radius: 1.4, network: false, icon: "dot" },
       ELEVATOR_STATION, ...soloStations(3),
     ],
@@ -722,7 +686,7 @@ export const SEAT_RADIUS = 1.1;
 
 export interface SeatDef {
   id: string;
-  kind: "chair" | "couch";
+  kind: "chair" | "couch" | "capsule";
   x: number;
   z: number;
   angle: number;
@@ -736,6 +700,9 @@ function buildSeats(level: OfficeLevel): SeatDef[] {
     if (prop.kind === "chair") {
       return [{ id: prop.id, kind: "chair", x: prop.x, z: prop.z, angle: prop.rotation ?? 0, drop: 0.26,
         computer: prop.computer, computerDeskId: prop.computerDeskId }];
+    }
+    if (prop.kind === "sleep-capsule") {
+      return [{ id: prop.id, kind: "capsule", x: prop.x, z: prop.z, angle: 0, drop: 0.6 }];
     }
     if (prop.kind !== "sofa") return [];
     return [-1, 1].map((side) => ({
@@ -896,10 +863,16 @@ export function nearestStation(
   return best;
 }
 
+/** Capsules can be reached along the bed, including from the foot. */
+export function seatDistance(x: number, z: number, seat: SeatDef): number {
+  if (seat.kind !== "capsule") return distance(x, z, seat.x, seat.z);
+  return Math.hypot(Math.max(0, Math.abs(x - seat.x) - 0.35), Math.max(0, Math.abs(z - seat.z) - 1.02));
+}
+
 export function nearestSeat(x: number, z: number, floor: FloorId): { seat: SeatDef; distance: number } | null {
   let best: { seat: SeatDef; distance: number } | null = null;
   for (const seat of SEATS[floor]) {
-    const d = distance(x, z, seat.x, seat.z);
+    const d = seatDistance(x, z, seat);
     if (d <= SEAT_RADIUS && (!best || d < best.distance)) best = { seat, distance: d };
   }
   return best;

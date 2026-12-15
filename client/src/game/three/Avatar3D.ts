@@ -171,6 +171,7 @@ export class Avatar3D {
   private rideRoll = 0;
   private seatAngle: number | null = null;
   private drinking = false;
+  private sleeping = false;
   private seatAmount = 0;
   private seatDrop = 0.26;
   private drinkAmount = 0;
@@ -399,7 +400,9 @@ export class Avatar3D {
     this.rideRoll = roll;
   }
 
-  setSeated(angle: number | null, drop = 0.26): void {
+  setSeated(angle: number | null, drop = 0.26, sleeping = false): void {
+    this.sleeping = sleeping;
+    this.nameEl.classList.toggle("is-sleeping", sleeping);
     this.seatAngle = angle;
     if (angle !== null) this.seatDrop = drop;
   }
@@ -566,12 +569,12 @@ export class Avatar3D {
     const emoteTime = this.emote ? Math.max(0, (time - this.emote.startedAt) / 1000) : 0;
     const eating = Boolean(this.eatingUntil);
     this.spoon.visible = eating && Boolean(this.food && FOOD[this.food.food.id].kind === "lunch") && !this.drinking && !this.usingComputer;
-    const expressionWeight = this.reducedMotion.matches || this.away || this.drinking || this.usingComputer || eating ? 0 :
+    const expressionWeight = this.reducedMotion.matches || this.sleeping || this.away || this.drinking || this.usingComputer || eating ? 0 :
       THREE.MathUtils.smoothstep(emoteTime, 0, 0.18) * (1 - THREE.MathUtils.smoothstep(emoteTime, 2.05, 2.5));
     const walking = this.moving && !sitting && !this.drinking && !this.riding;
     if (walking) this.walkPhase += dt * 8.6;
     const stride = walking ? Math.sin(this.walkPhase) : 0;
-    this.seatAmount = THREE.MathUtils.damp(this.seatAmount, sitting ? 1 : 0, 15, dt);
+    this.seatAmount = this.sleeping ? 0 : THREE.MathUtils.damp(this.seatAmount, sitting ? 1 : 0, 15, dt);
     this.rideAmount = THREE.MathUtils.damp(this.rideAmount, this.riding ? 1 : 0, 15, dt);
     this.drinkAmount = THREE.MathUtils.damp(this.drinkAmount, this.drinking ? 1 : 0, 12, dt);
     this.computerAmount = THREE.MathUtils.damp(this.computerAmount, sitting && this.usingComputer ? 1 : 0, 14, dt);
@@ -648,7 +651,7 @@ export class Avatar3D {
       this.applyExpression(this.emote.id, emoteTime, expression, sitting || this.riding, walking);
     }
     if (this.food) {
-      const holding = drink < 0.06 && computer < 0.06;
+      const holding = !this.sleeping && drink < 0.06 && computer < 0.06;
       this.food.root.visible = holding;
       if (holding) {
         const lunch = FOOD[this.food.food.id].kind === "lunch";
@@ -678,7 +681,15 @@ export class Avatar3D {
       this.discoCrown.position.y = 1.99 - seat * this.seatDrop + rideLift + bob + hatLift;
       this.discoCrown.rotation.y = this.reducedMotion.matches ? 0 : (crownTime % 8) * Math.PI / 4;
     }
-    const labelLift = (this.crowned ? 0.56 : 0) + hatLift;
+    if (this.sleeping) {
+      const breath = this.reducedMotion.matches ? 0 : Math.sin(time * 0.0019 + this.phaseOffset);
+      this.body.rotation.set(-Math.PI / 2, 0, 0);
+      this.body.position.set(0, 0.79 + breath * 0.006, 0.94);
+      this.head.rotation.y = 0.15;
+      for (const eye of this.eyes) eye.scale.y = 0.08;
+      armL.pivot.rotation.x = armR.pivot.rotation.x = -0.06;
+    }
+    const labelLift = this.sleeping ? -0.21 : (this.crowned ? 0.56 : 0) + hatLift;
     this.nameObject.position.y = 1.98 - seat * this.seatDrop + rideLift + labelLift;
     this.bubbleObject.position.y = 2.15 - seat * this.seatDrop + rideLift + labelLift;
     if (this.emoteObject) this.emoteObject.position.y = 2.32 - seat * this.seatDrop + rideLift + labelLift;

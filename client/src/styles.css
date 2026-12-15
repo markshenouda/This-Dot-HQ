@@ -730,6 +730,10 @@ kbd {
   opacity: 0.36;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .scene-vignette { transition: opacity 240ms; }
+}
+
 .scene-fallback {
   position: absolute;
   inset: 0;
@@ -1859,29 +1863,6 @@ kbd {
   overflow: auto;
 }
 
-.world-panel-list {
-  display: grid;
-  gap: 6px;
-  margin: 0 0 10px;
-  padding: 0;
-  list-style: none;
-}
-
-.world-panel-list li {
-  display: grid;
-  gap: 4px;
-  padding: 8px;
-  border: 1px solid rgba(216, 180, 106, 0.16);
-  border-radius: 7px;
-  overflow-wrap: anywhere;
-  font-size: 12px;
-}
-
-.world-panel-list strong {
-  color: var(--gold);
-  font-size: 11px;
-}
-
 .swag-list li {
   grid-template-columns: 42px minmax(0, 1fr);
   align-items: center;
@@ -1906,13 +1887,6 @@ kbd {
 
 .swag-list strong {
   font-size: 13px;
-}
-
-.world-panel-form {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: end;
-  gap: 8px;
 }
 
 .computer-monitor[open] {
@@ -1951,4 +1925,23 @@ kbd {
 
 .computer-monitor[aria-busy="true"] {
   visibility: hidden;
+}
+
+.scene-name.is-sleeping::after {
+  content: "z Z";
+  position: absolute;
+  left: 100%;
+  bottom: 60%;
+  margin-left: 5px;
+  color: #a3f6f0;
+  font: italic 800 17px monospace;
+  text-shadow: 0 1px 3px #19203c, 1px 1px 2px #19203c;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scene-name.is-sleeping::after { animation: capsule-dream 2.8s ease-out infinite; }
+}
+@keyframes capsule-dream {
+  0% { opacity: 0; transform: translate(-6px, 9px) scale(.7); }
+  28%, 68% { opacity: 1; }
+  100% { opacity: 0; transform: translate(9px, -18px) rotate(-12deg); }
 }

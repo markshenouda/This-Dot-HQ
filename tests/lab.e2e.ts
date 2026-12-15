@@ -15,7 +15,7 @@ type LabWindow = Window & {
 };
 
 test("retired stations cannot be launched from a Game Lab link", async ({ page }) => {
-  for (const game of ["pizza-shuffle", "find-bug"]) {
+  for (const game of ["pizza-shuffle", "find-bug", "production-is-haunted"]) {
     await page.goto("/lab.html?game=" + game);
     await expect(page.locator(".lab-error")).toContainText("Unknown lab game");
     expect(await page.evaluate(() => "__lab" in window)).toBe(false);

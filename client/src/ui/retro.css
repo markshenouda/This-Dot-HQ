@@ -73,8 +73,7 @@
   font: 12px var(--font-sans);
 }
 
-.app-root :is(.avatar-field input, .avatar-field select, .field input,
-  .world-panel-form input) {
+.app-root :is(.avatar-field input, .avatar-field select, .field input) {
   min-height: 36px;
   border: 2px inset var(--retro-light);
   border-radius: 0;
@@ -285,11 +284,6 @@
 .app-root .emote-button { padding: 15px; background: #e9e5d2; font-size: 13px; }
 .app-root .emote-button:hover { transform: none; }
 .app-root .emote-foot { margin: 16px 18px; padding: 8px; border: 1px inset var(--retro-light); color: var(--ink-dim); font-size: 12px; }
-.app-root .world-panel-list { margin: 0 16px 15px; gap: 0; border: 2px inset var(--retro-light); background: var(--retro-field); }
-.app-root .world-panel-list li { padding: 14px; border: 0; border-bottom: 1px solid #d2d1b9; border-radius: 0; color: #344635; }
-.app-root .world-panel-list strong { color: var(--retro-title); }
-.app-root .world-panel-form { padding: 0 16px; flex-wrap: wrap; }
-.app-root .world-panel-form .field { min-width: 0; }
 .app-root .confirm-card { padding-bottom: 24px; }
 .app-root .confirm-header { text-align: left; }
 .app-root .confirm-icon { margin-top: 20px; border: 0; border-radius: 0; background: none; color: var(--retro-title); }

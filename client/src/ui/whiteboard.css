@@ -1,0 +1,102 @@
+/* The modal only provides focus handling and native text entry on the 3D surface. */
+dialog.whiteboard {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  outline: none;
+  overflow: hidden;
+  background: transparent;
+  box-shadow: none;
+  color-scheme: light;
+  color: #23485c;
+  pointer-events: auto;
+  container-type: size;
+  --marker: "Chalkboard SE", "Comic Sans MS", "Trebuchet MS", sans-serif;
+}
+dialog.whiteboard::backdrop { background: transparent; }
+.whiteboard button {
+  display: grid;
+  place-items: center;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.whiteboard button:focus-visible { outline-color: #246d67; }
+.whiteboard button:disabled { cursor: default; opacity: .45; }
+.whiteboard-tools {
+  position: absolute;
+  right: 3%;
+  display: flex;
+  align-items: center;
+  font: 600 13px var(--font-sans);
+}
+.whiteboard-tools button { width: clamp(38px, 8cqh, 54px); aspect-ratio: 1; border-radius: 50%; }
+.whiteboard-tools button:hover:enabled { background: #23485c12; }
+.whiteboard-tools .arrow-right { transform: rotate(180deg); }
+.whiteboard-tools .whiteboard-close { margin-left: 1cqw; color: #ac4937; border: 2px solid currentColor; transform: rotate(-6deg); }
+.whiteboard-tools .whiteboard-close:hover { background: #f1d7c9; }
+.whiteboard form {
+  position: absolute;
+  inset: auto 4% 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  align-content: center;
+  gap: clamp(4px, 1.25cqh, 12px) 2cqw;
+  font: 600 clamp(16px, 3.7cqh, 28px)/1.2 var(--marker);
+}
+.whiteboard label {
+  display: flex;
+  align-items: center;
+  gap: 1cqw;
+  padding-inline: 0.4em;
+  min-height: max(40px, 2.1em);
+  border-bottom: 2px solid #688783;
+  color: #306f68;
+  cursor: text;
+}
+.whiteboard label:focus-within { border-color: #204b67; }
+.whiteboard label svg { flex: none; }
+.whiteboard input {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #204b67;
+}
+.app-root .whiteboard input::placeholder { color: #506d70; font-weight: 400; }
+.whiteboard small, .whiteboard .board-service {
+  color: #496469;
+  font: 500 clamp(12px, 2.25cqh, 17px)/1.25 var(--font-sans);
+}
+.whiteboard form button {
+  min-height: max(40px, 2.1em);
+  padding-inline: 1em;
+  border-radius: 6% 3% 8% 5% / 13% 19% 12% 15%;
+  background: #25675f;
+  color: #fffef3;
+  transform: rotate(-1deg);
+}
+.whiteboard form button:hover:enabled { background: #164e4a; }
+.whiteboard form button:disabled { opacity: 1; background: #d4e0d8; color: #506b67; }
+.whiteboard .board-service { grid-column: 1 / -1; padding-left: .5em; }
+.whiteboard .board-service.is-cached { color: #904127; }
+@container (width < 540px) {
+  .whiteboard-tools button { width: clamp(36px, 11cqw, 44px); }
+  .whiteboard form { font-size: 16px; }
+  .whiteboard form button { padding-inline: .65em; }
+  .whiteboard label { padding: 0; }
+  .whiteboard label svg { width: 17px; }
+  .whiteboard .board-service { font-size: 12px; padding: 0; }
+  .whiteboard .board-service strong { display: block; }
+}

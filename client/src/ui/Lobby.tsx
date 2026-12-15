@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { ACCESSORIES, BODY_SHAPES, BOTTOM_COLORS, BOTTOM_STYLES, CHRISTMAS_SWEATERS, colorHex, FACIAL_HAIR_STYLES, HAIR_COLORS, HAIR_STYLES,
   HALLOWEEN_HATS, HALLOWEEN_TOPS, isHolidayTop, OUTFIT_COLORS, OUTFIT_STYLES, randomAppearance, readAppearance,
-  SHOE_COLORS, SHOE_STYLES, SKIN_TONES, type AvatarAppearance, type BodyShape, type HolidayTop } from "@shared/avatar";
+  SHOE_COLORS, SHOE_STYLES, SKIN_TONES, type AvatarAppearance, type HolidayTop } from "@shared/avatar";
 import type { EmployeeActivationProfile } from "@shared/protocol";
 import { net } from "../game/net";
 import { useGame } from "../store";
@@ -37,12 +37,6 @@ const AVATAR_TABS = [
   { id: "bottoms", label: "Bottoms" },
   { id: "accessories", label: "Accessories" },
 ] as const;
-
-const SHAPE_ICONS: Record<BodyShape, string> = {
-  a: "M9 2Q12 5 15 2L21 4Q22 5 21 8L18 18V22H6V18L3 8Q2 5 3 4Z",
-  b: "M9 2Q12 5 15 2L18 3Q20 4 20 6V20Q20 22 18 22H6Q4 22 4 20V6Q4 4 6 3Z",
-  c: "M9 2Q12 5 15 2L21 3Q24 4 23 8L21 16V21Q21 22 20 22H4Q3 22 3 21V16L1 8Q0 4 3 3Z",
-};
 
 const firstNameOnly = (value: string) => value.trim().split(/\s+/)[0].slice(0, 18);
 
@@ -294,30 +288,14 @@ export function Lobby({ restoringSession }: { restoringSession: boolean }) {
             <fieldset className="avatar-customization" disabled={connecting}>
               <legend className="visually-hidden">Appearance</legend>
               <div className="avatar-options" id="avatar-panel-look" role="tabpanel" aria-labelledby="avatar-tab-look" hidden={category !== "look"}>
-                <div className="avatar-basics avatar-field-wide">
-                  <label className="avatar-field">
-                    <span>Your first name</span>
-                    <input ref={nameInput} value={name} onChange={(event) => { setName(event.target.value); setLocalError(null); }}
-                      onBlur={() => setName((value) => firstNameOnly(value))} aria-invalid={localError ? true : undefined}
-                      aria-describedby={localError ? "avatar-error" : undefined}
-                      placeholder="First name" maxLength={18} autoComplete="given-name" />
-                  </label>
-                  <fieldset className="avatar-shapes">
-                    <legend>Body shape</legend>
-                    <div>
-                      {(Object.keys(BODY_SHAPES) as BodyShape[]).map((shape) => (
-                        <label key={shape}>
-                          <input type="radio" name="bodyShape" value={shape} checked={appearance.bodyShape === shape}
-                            onChange={() => choose("bodyShape", shape)} />
-                          <svg viewBox="0 0 24 24" width="23" height="23" fill="currentColor" aria-hidden="true">
-                            <path d={SHAPE_ICONS[shape]} />
-                          </svg>
-                          {BODY_SHAPES[shape]}
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                </div>
+                <label className="avatar-field">
+                  <span>Your first name</span>
+                  <input ref={nameInput} value={name} onChange={(event) => { setName(event.target.value); setLocalError(null); }}
+                    onBlur={() => setName((value) => firstNameOnly(value))} aria-invalid={localError ? true : undefined}
+                    aria-describedby={localError ? "avatar-error" : undefined}
+                    placeholder="First name" maxLength={18} autoComplete="given-name" />
+                </label>
+                <StyleChoice label="Body shape" options={BODY_SHAPES} value={appearance.bodyShape} onChange={(value) => choose("bodyShape", value)} />
                 <StyleChoice label="Hair style" options={HAIR_STYLES} value={appearance.hairStyle} onChange={(value) => choose("hairStyle", value)} />
                 <StyleChoice label="Facial hair" options={FACIAL_HAIR_STYLES} value={appearance.facialHair ?? (appearance.mustache ? "mustache" : "none")} onChange={(value) => setAppearance((avatar) => avatar ? { ...avatar, facialHair: value, mustache: value === "mustache" } : avatar)} />
                 <ColorChoices label="Skin tone" options={SKIN_TONES} value={appearance.skin} onChange={(value) => choose("skin", value)} />

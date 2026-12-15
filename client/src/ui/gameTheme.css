@@ -24,8 +24,7 @@
 
 .app-root :is(.primary-button, .secondary-button, .icon-button, .hud-chip,
   .prompt-pill, .text-button, .emote-button, .touch-prompt, .basketball-exit,
-  .basketball-shoot, .avatar-swatch, .avatar-field input, .avatar-field select,
-  .world-panel-form input):focus-visible {
+  .basketball-shoot, .avatar-swatch, .avatar-field input, .avatar-field select):focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 4px;
 }
@@ -80,7 +79,7 @@
   opacity: 1;
 }
 
-.app-root :is(.avatar-field input, .avatar-field select, .field input, .world-panel-form input) {
+.app-root :is(.avatar-field input, .avatar-field select, .field input) {
   min-height: 44px;
   border: 1px solid var(--line);
   border-radius: 9px;
@@ -138,39 +137,11 @@
 .app-root .avatar-stage { min-height: 380px; margin: 0; border-right: 1px solid var(--line); background: #ffffff05; }
 .app-root .avatar-editor { display: flex; flex-direction: column; min-height: 0; padding: 18px 20px; gap: 12px; }
 .app-root .avatar-editor h1 { flex-shrink: 0; color: var(--ink); font-size: 25px; line-height: 1.2; letter-spacing: -.035em; }
-.app-root :is(.avatar-field > span, .avatar-colors legend, .avatar-shapes legend, .avatar-glasses) { color: var(--ink-dim); font-size: 12px; font-weight: 400; }
+.app-root :is(.avatar-field > span, .avatar-colors legend, .avatar-glasses) { color: var(--ink-dim); font-size: 12px; font-weight: 400; }
 .app-root .avatar-tabs { flex-shrink: 0; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .app-root .avatar-tabs button { flex: 1 1 auto; min-width: 0; min-height: 36px; padding: 6px; border-color: transparent; background: transparent; color: var(--ink-dim); font-size: 12px; }
 .app-root .avatar-tabs button[aria-selected="true"] { background: var(--ui-soft); color: var(--gold); }
 .app-root .avatar-options { gap: 12px 14px; }
-.avatar-basics { display: grid; gap: 12px; }
-.avatar-shapes { min-width: 0; margin: 0; border: 0; padding: 0; }
-.avatar-shapes legend { padding: 0; margin-bottom: 6px; }
-.avatar-shapes > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.avatar-shapes label {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 44px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  color: var(--ink-dim);
-  background: var(--ui-field);
-  font-size: 12px;
-  font-weight: 500;
-}
-.avatar-shapes input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.avatar-shapes label:hover { background: var(--ui-soft); }
-.avatar-shapes label:has(:checked) { color: var(--gold); border-color: currentColor; background: var(--gold-soft); }
-.avatar-shapes label:has(:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
-@media (max-width: 600px), (max-height: 520px) {
-  .avatar-basics { grid-template-columns: minmax(0, 2fr) minmax(150px, 3fr); gap: 10px; }
-  .avatar-shapes > div { gap: 4px; }
-  .avatar-shapes label { flex-direction: column; gap: 1px; font-size: 11px; }
-  .avatar-shapes svg { width: 20px; height: 20px; }
-}
 .app-root .avatar-swatch { width: 30px; height: 30px; border: 3px solid var(--panel-solid); border-radius: 50%; outline: 1px solid var(--line); }
 .app-root .avatar-swatch[aria-pressed="true"] { outline: 2px solid var(--gold); outline-offset: 2px; }
 .app-root .avatar-glasses input { accent-color: var(--gold); }
@@ -251,27 +222,6 @@
 .app-root .emote-button { min-height: 88px; gap: 8px; padding: 12px 5px; background: #ffffff05; font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: none; }
 .app-root .emote-button:hover { transform: none; }
 .app-root .emote-foot { margin: 0; padding: 16px 28px; border-top: 1px solid var(--line); color: var(--ink-dim); font-size: 11px; }
-.board-service {
-  display: grid;
-  gap: 3px;
-  margin: 18px 28px 0;
-  padding: 10px 14px;
-  border-left: 2px solid var(--teal);
-  background: var(--ui-soft);
-  color: var(--ink-dim);
-  font-size: 12px;
-  line-height: 1.5;
-}
-.board-service strong { color: var(--teal); }
-.board-service.is-cached { border-color: var(--gold); background: var(--gold-soft); }
-.board-service.is-cached strong { color: var(--gold); }
-.app-root .world-panel-list { gap: 0; margin: 0; padding: 8px 28px 20px; }
-.app-root .world-panel-list li { padding: 16px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--ink); overflow-wrap: anywhere; }
-.app-root .world-panel-list li:last-child { border-bottom: 0; }
-.app-root .world-panel-list strong { color: var(--ink-dim); font-size: 12px; }
-.app-root .world-panel-form { display: flex; align-items: flex-end; gap: 10px; padding: 0 28px 26px; }
-.app-root .world-panel-form .field { flex: 1; min-width: 0; }
-.app-root .world-panel-form .field-label { color: var(--ink-dim); font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; }
 .app-root .confirm-card { padding: 0 0 26px; overflow: hidden; }
 .app-root .confirm-header h2 { margin: 0; font-size: 25px; }
 .app-root .confirm-icon { margin-top: 24px; border-color: var(--line); border-radius: 16px; background: var(--ui-soft); color: var(--gold); }
@@ -344,10 +294,6 @@
   .app-root :is(.elevator-header, .emote-head, .confirm-header) h2 { font-size: 25px; }
   .app-root .emote-grid { padding: 22px 20px; gap: 8px; }
   .app-root .emote-foot { padding-inline: 20px; }
-  .app-root .world-panel-list { padding-inline: 20px; }
-  .board-service { margin-inline: 20px; }
-  .app-root .world-panel-form { flex-direction: column; align-items: stretch; padding-inline: 20px; }
-  .app-root .world-panel-form .primary-button { width: 100%; }
 }
 @media (max-width: 500px) {
   .app-root .hud.is-touch .hud-status {

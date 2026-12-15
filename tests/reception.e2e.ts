@@ -86,7 +86,7 @@ test("a visitor can wave to DOT-01 and get game tips", async ({ page }, info) =>
   await greeting.getByRole("button", { name: "Next tip" }).click();
   await expect(greeting).toContainText("Desk Golf");
   await greeting.getByRole("button", { name: "Next tip" }).click();
-  await expect(greeting).toContainText("The Dots outside the demo room on Floor 3");
+  await expect(greeting).toContainText("The Dots outside Conference Room 2 on Floor 3");
   await page.keyboard.press("Escape");
   await expect(greeting).toHaveCount(0);
   await expect(page.locator(".scene-name.is-local")).toBeVisible();

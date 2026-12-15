@@ -3,8 +3,8 @@ import type { DuelAction, DuelLock, DuelStats, DuelView } from "./duel";
 
 export type CardGameId = "dot-clash" | "dot-bluff";
 export const CARD_GAMES = {
-  "dot-clash": { title: "Dot Clash", minPlayers: 2, maxPlayers: 4 },
-  "dot-bluff": { title: "Dot Bluff", minPlayers: 3, maxPlayers: 8 },
+  "dot-clash": { title: "Dot Clash", stationId: "card-table", minPlayers: 2, maxPlayers: 4 },
+  "dot-bluff": { title: "Dot Bluff", stationId: "bluff-table", minPlayers: 3, maxPlayers: 8 },
 } as const;
 
 export const CLASH_RULES = {

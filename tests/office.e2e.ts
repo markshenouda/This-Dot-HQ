@@ -5,6 +5,8 @@ import { BASEMENT_FLOOR } from "../shared/constants";
 import { ACTIVITY_MOUNTS } from "../shared/soloGames";
 import { SWAG_CATALOG, SWAG_SPRINT } from "../shared/swagSprint";
 
+type OfficeWindow = typeof window & { __officeNet: typeof import("../client/src/game/net").net };
+
 test.afterEach(async ({ page }) => {
   await page.request.post("/api/leave");
 });
@@ -101,54 +103,338 @@ test("the shared event has no workday, paid jobs, or payday", async ({ page }) =
   await expect(page.getByRole("region", { name: "Build recovery minigame" })).toHaveCount(0);
 });
 
-test("the card table requires walking up to it on Floor 3", async ({ page }) => {
+async function enterOffice(page: Page, name: string) {
   await page.goto("/");
-  await openAvatarEditor(page, "CardVisitor");
+  await openAvatarEditor(page, name);
   await page.getByRole("button", { name: "Enter the office" }).click();
-  await expect(page.locator(".scene-name.is-local")).toHaveText("CardVisitor");
+  await expect(page.locator(".scene-name.is-local")).toHaveText(name);
+}
 
-  const tryRemoteSeat = () => page.evaluate(async () => {
-    const { net } = await import("/src/game/net.ts");
-    const { bus } = await import("/src/game/bus.ts");
-    return new Promise((resolve) => {
-      const off = bus.on("interact:rejected", (reply: { stationId: string }) => {
-        if (reply.stationId !== "card-table") return;
-        off();
-        resolve(reply);
-      });
-      net.interact("card-table");
-    });
-  });
-  expect(await tryRemoteSeat()).toMatchObject({ floor: 1, seatId: "", reason: "too-far" });
+async function visitConferenceFloor(page: Page) {
   const elevator = page.getByRole("button", { name: /Use the elevator/ });
   await holdUntil(page, "d", () => expect(elevator).toBeVisible());
   await elevator.click();
   await page.getByRole("button", { name: /Floor 3/ }).click();
+  await expect(page.getByRole("dialog", { name: "Elevator" })).toHaveCount(0);
   await expect(page.locator(".floor-status")).toContainText("3F");
-  expect(await tryRemoteSeat()).toMatchObject({ floor: 3, seatId: "", reason: "too-far" });
+}
 
-  await walkToCoordinate(page, 3, "a", "x", 5, false);
-  await walkToCoordinate(page, 3, "w", "y", 0, false);
-  await walkToCoordinate(page, 3, "a", "x", 0.3, false);
-  const sit = page.getByRole("button", { name: /Sit at the card table/ });
-  await holdUntil(page, "w", () => expect(sit).toBeVisible());
+async function approachTable(tab: Page, clash: boolean) {
+  await walkToCoordinate(tab, 3, "a", "x", 5, false);
+  await walkToCoordinate(tab, 3, "w", "y", -0.8, false);
+  await walkToCoordinate(tab, 3, "a", "x", clash ? 0.9 : -6.5, false);
+  const sit = tab.getByRole("button", { name: clash ? /Sit at the card table.*Dot Clash/ : /Sit at the card table.*Dot Bluff/ });
+  await holdUntil(tab, "w", () => expect(sit).toBeVisible());
+  return sit;
+}
+
+function officePlayer(tab: Page) {
+  return tab.evaluate(() => {
+    const net = (window as OfficeWindow).__officeNet;
+    return net.latest!.players.find(p => p.id === net.selfId)!;
+  });
+}
+
+// Observe the camera actually used by WebGL, including after a floor change.
+async function observeOffice(page: Page) {
+  await page.addInitScript(() => {
+    const inspector = new EventTarget();
+    inspector.addEventListener("observe", event => {
+      const scene = (event as CustomEvent).detail as THREE.Scene;
+      if (!scene.isScene) return;
+      scene.onAfterRender = (_renderer, _scene, camera) => {
+        if (scene.getObjectByName("office-floor-1") || scene.getObjectByName("office-floor-3"))
+          Object.assign(window, { office: scene, camera });
+      };
+    });
+    Object.assign(window, { __THREE_DEVTOOLS__: inspector });
+  });
+}
+
+function boardFrame(page: Page, id: string) {
+  return page.evaluate(id => {
+    const { office, camera } = window as typeof window & { office: THREE.Scene; camera: THREE.Camera };
+    const board = office.getObjectByName(id) as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+    const { width, height } = board.geometry.parameters;
+    const corner = (sign: number) => board.localToWorld(board.position.clone().set(sign * width / 2, sign * height / 2, 0)).project(camera);
+    const a = corner(-1), b = corner(1);
+    const controls = document.querySelector("dialog.whiteboard")?.getBoundingClientRect();
+    const aligned = !!controls && Math.abs(a.x + b.x) < 0.001 && Math.abs(a.y + b.y) < 0.001 &&
+      b.y > 0.6 && Math.abs(controls.height - b.y * innerHeight) < 1 &&
+      Math.abs(controls.width - Math.min(1, b.x) * innerWidth) < 1;
+    return { aligned, version: board.material.map!.version, distance: camera.position.distanceTo(board.getWorldPosition(board.position.clone())) };
+  }, id);
+}
+
+test("the whiteboard zooms onto the west wall, paints new notes and releases the camera on Escape", async ({ page }, info) => {
+  await observeOffice(page);
+  await enterOffice(page, "Writer");
+  await walkToCoordinate(page, 1, "a", "x", -0.9, false);
+  await walkToCoordinate(page, 1, "w", "y", 5.5, false);
+  await walkToCoordinate(page, 1, "a", "x", -9.2, false);
+  await walkToCoordinate(page, 1, "w", "y", -0.15, false);
+  const prompt = page.getByRole("button", { name: /Write on the whiteboard/ });
+  await expect(prompt).toBeVisible();
+  await page.keyboard.press("e");
+  const frame = () => boardFrame(page, "whiteboard-west");
+  const draft = page.getByRole("textbox", { name: "Leave a note" });
+  await expect(draft).toBeFocused();
+  await expect.poll(async () => (await frame()).aligned).toBe(true);
+  const controls = page.getByRole("dialog", { name: "Office whiteboard" });
+  await expect(controls).toHaveCSS("outline-style", "none");
+  await expect(controls).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(page.locator(".scene-name.is-local")).toBeHidden();
+  await expect(page.locator(".world-panel")).toHaveCount(0);
+  if (process.env.BOARD_PREVIEW) await page.screenshot({ path: info.outputPath("west.png") });
+  const before = await frame();
+  const note = "Coffee at three? " + (await officePlayer(page)).id.slice(0, 8);
+  await draft.fill(note);
+  await draft.press("Enter");
+  await expect.poll(() => page.evaluate(() => (window as OfficeWindow).__officeNet.latest?.board.at(-1)?.text)).toBe(note);
+  await expect.poll(async () => (await frame()).version).toBeGreaterThan(before.version);
+  await expect(draft).toHaveValue("");
+  await draft.fill("Unfinished note");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => (await frame()).aligned).toBe(true);
+  await expect(draft).toHaveValue("Unfinished note");
+  if (process.env.BOARD_PREVIEW) await page.screenshot({ path: info.outputPath("portrait.png") });
+  await draft.press("Escape");
+  await expect(draft).toHaveCount(0);
+  await expect.poll(async () => (await frame()).distance).toBeGreaterThan(5);
+  await expect(page.locator(".scene-name.is-local")).toBeVisible();
+  await expect(prompt).toBeVisible();
+});
+
+test("the card table requires walking up to it on Floor 3 and practice stays in the selected room", async ({ page }, info) => {
+  await observeOffice(page);
+  await enterOffice(page, "CardVisitor");
+  const tryRemoteSeat = (stationId: string) => page.evaluate(async stationId => {
+    const net = (window as OfficeWindow).__officeNet;
+    const url = performance.getEntriesByType("resource").find(r => new URL(r.name).pathname === "/src/game/bus.ts")!.name;
+    const { bus } = await import(url);
+    return new Promise((resolve) => {
+      const off = bus.on("interact:rejected", (reply: { stationId: string }) => {
+        if (reply.stationId !== stationId) return;
+        off();
+        resolve(reply);
+      });
+      net.interact(stationId);
+    });
+  }, stationId);
+  expect(await tryRemoteSeat("card-table")).toMatchObject({ floor: 1, seatId: "", reason: "too-far" });
+  await visitConferenceFloor(page);
+  for (const table of ["card-table", "bluff-table"])
+    expect(await tryRemoteSeat(table)).toMatchObject({ floor: 3, seatId: "", reason: "too-far" });
+
+  const sit = await approachTable(page, true);
+  expect(await tryRemoteSeat("bluff-table")).toMatchObject({ reason: "too-far" });
   await sit.click();
   await expect(page.getByText("Shared office table")).toBeVisible();
   await page.getByRole("button", { name: /Stand up/ }).click();
   await expect(page.getByRole("button", { name: "Exit", exact: true })).toBeVisible();
+  await expect.poll(async () => (await officePlayer(page)).seatId).toBe("");
+  await walkToCoordinate(page, 3, "s", "y", -1.4, true);
+  if (process.env.CONFERENCE_PREVIEW) {
+    await walkToCoordinate(page, 3, "a", "x", -3.2, false);
+    await expect.poll(() => officePlayer(page)).toMatchObject({ moving: false });
+    await page.screenshot({ path: info.outputPath("conference-rooms.png") });
+  }
+  await walkToCoordinate(page, 3, "a", "x", -6.6, false);
+  const bluff = page.getByRole("button", { name: /Sit at the card table.*Dot Bluff/ });
+  await holdUntil(page, "w", () => expect(bluff).toBeVisible());
+  await bluff.click();
+  await expect(page.getByText("CONFERENCE ROOM 2")).toBeVisible();
+  await page.getByRole("button", { name: /PLAY COMPUTER.*two computers/ }).press("Enter");
+  await expect(page.getByText(/Private game/)).toBeVisible();
+  const seatId = (await officePlayer(page)).seatId;
+  expect(seatId).toMatch(/^bluff-chair-/);
+  await page.reload();
+  await expect(page.getByText(/Private game/)).toBeVisible();
+  await expect(page.getByText("CONFERENCE ROOM 2")).toBeVisible();
+  expect((await officePlayer(page)).seatId).toBe(seatId);
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await officePlayer(page)).seatId).toBe("");
+
+  // The second whiteboard is reachable from the table and posts to the office feed.
+  await walkToCoordinate(page, 3, "d", "x", -4.7, true);
+  const board = page.getByRole("button", { name: /Write on the whiteboard/ });
+  await holdUntil(page, "w", () => expect(board).toBeVisible());
+  await board.click();
+  await expect.poll(async () => (await boardFrame(page, "conference-2-whiteboard")).aligned).toBe(true);
+  const note = "Bluff in Room 2 " + (await officePlayer(page)).id.slice(0, 8);
+  await page.getByRole("textbox", { name: "Leave a note" }).fill(note);
+  await page.getByRole("button", { name: "Post note" }).click();
+  await expect.poll(() => page.evaluate(() => (window as OfficeWindow).__officeNet.latest?.board.at(-1)?.text)).toBe(note);
+  if (process.env.BOARD_PREVIEW) await page.screenshot({ path: info.outputPath("conference-board.png") });
+  await page.getByRole("button", { name: "Close panel" }).click();
+  await expect(board).toBeVisible();
 });
 
-test("Swag Store fulfills ten first-person orders and scores accuracy and time", async ({ page }) => {
-  await page.goto("/");
-  await openAvatarEditor(page, "SwagVisitor");
-  await page.getByRole("button", { name: "Enter the office" }).click();
-  await expect(page.locator(".scene-name.is-local")).toHaveText("SwagVisitor");
+test("Floor 3 conference rooms run Dot Clash and Dot Bluff at the same time", async ({ page, browser }, info) => {
+  test.setTimeout(120_000);
+  const peers: Page[] = [];
+  const cards = (tab: Page) => tab.evaluate(async () => {
+    const url = performance.getEntriesByType("resource").find(r => new URL(r.name).pathname === "/src/store.ts")!.name;
+    return (await import(url)).useGame.getState().cards;
+  });
+  const control = (tab: Page, name: RegExp) =>
+    tab.getByRole("navigation", { name: "Tabletop keyboard controls" }).getByRole("button", { name });
+  const seated: string[] = [];
+  try {
+    for (const [i, name] of ["Ada", "Ben", "Cara", "Dan", "Eva"].entries()) {
+      const tab = i === 0 ? page : await browser.newPage({ viewport: { width: 960, height: 600 } });
+      if (tab !== page) peers.push(tab);
+      const clash = i < 2;
+      await enterOffice(tab, name);
+      await visitConferenceFloor(tab);
+      await approachTable(tab, clash);
+      await tab.keyboard.press("e");
+      await expect(tab.getByText(clash ? "CONFERENCE ROOM 1" : "CONFERENCE ROOM 2")).toBeVisible();
+      await expect(control(tab, /JOIN OFFICE GAME/)).toBeEnabled();
+      const self = await officePlayer(tab);
+      expect(self.seatId).toMatch(clash ? /^conf-chair-/ : /^bluff-chair-/);
+      seated.push(self.seatId);
+      if (process.env.CONFERENCE_PREVIEW && (i === 0 || i === 2)) await tab.screenshot({ path: info.outputPath(`table-${i}.png`) });
+      if (i === 2) {
+        await control(tab, /^RULES$/).press("Enter");
+        await expect(tab.getByText(/Dot Bluff rules · Page/)).toBeVisible();
+        await tab.keyboard.press("Escape");
+        // A stale command for the other room must not take a Clash slot.
+        await tab.evaluate(() => (window as OfficeWindow).__officeNet.cards({ game: "dot-clash", action: "join" }));
+      }
+      await control(tab, /JOIN OFFICE GAME/).press("Enter");
+      await expect.poll(async () => (await cards(tab))[clash ? "clash" : "bluff"].players.map((p: { name: string }) => p.name)).toContain(name);
+    }
+    expect(new Set(seated).size).toBe(5);
+    const bluffHost = peers[1]; // Cara was the first to join Room 2.
+    await control(page, /START MATCH/).press("Enter");
+    await control(bluffHost, /START MATCH/).press("Enter");
+    await expect.poll(() => cards(page)).toMatchObject({
+      clash: { phase: "choosing", players: [{ name: "Ada" }, { name: "Ben" }] },
+      bluff: { phase: "claiming", players: [{ name: "Cara" }, { name: "Dan" }, { name: "Eva" }], privateCardId: null },
+    });
+    await control(page, /LOCK IN ATTACK/).press("Enter");
+    await expect.poll(async () => (await cards(page)).clash.myChoice).toMatchObject({ move: "attack" });
+    await page.keyboard.press("Escape");
+    await expect.poll(async () => (await officePlayer(page)).seatId).toBe("");
+    await expect.poll(() => cards(bluffHost)).toMatchObject({ clash: { phase: "lobby" }, bluff: { phase: "claiming" } });
+    await bluffHost.keyboard.press("Escape");
+    await expect.poll(async () => (await officePlayer(bluffHost)).seatId).toBe("");
+    expect((await officePlayer(bluffHost)).x).toBeLessThan(-4);
+    await expect.poll(async () => (await cards(page)).bluff.phase).toBe("lobby");
+  } finally {
+    await Promise.all(peers.map(async tab => {
+      await tab.request.post("/api/leave");
+      await tab.close();
+    }));
+  }
+});
+
+async function visitTeamRooms(page: Page) {
   const elevator = page.getByRole("button", { name: /Use the elevator/ });
   await holdUntil(page, "d", () => expect(elevator).toBeVisible());
   await elevator.click();
   await page.getByRole("button", { name: /Floor 2/ }).click();
   await expect(page.getByRole("dialog", { name: "Elevator" })).toHaveCount(0);
   await expect(page.locator(".floor-status")).toHaveText("2F Team Rooms");
+}
+
+test("the Floor 2 Team Room has no Office Notes board or writing prompt", async ({ page }, info) => {
+  await enterOffice(page, "TeamVisitor");
+  await visitTeamRooms(page);
+  await walkToCoordinate(page, 2, "w", "y", -1.4, false);
+  await walkToCoordinate(page, 2, "a", "x", 0.62, false);
+  if (process.env.TEAM_PREVIEW) await page.screenshot({ path: info.outputPath("team-room.png") });
+  // Follow the right doorjamb past the chairs, then cross behind the tables.
+  await walkToCoordinate(page, 2, "w", "y", -3.5, false);
+  await walkToCoordinate(page, 2, "d", "x", 0.7, true);
+  await walkToCoordinate(page, 2, "w", "y", -3.93, false);
+  await walkToCoordinate(page, 2, "d", "x", 1.05, true);
+  await walkToCoordinate(page, 2, "w", "y", -7.42, false);
+  await walkToCoordinate(page, 2, "a", "x", -2.55, false);
+  const player = await officePlayer(page);
+  expect(Math.hypot(player.x + 2.75, player.y + 7.95)).toBeLessThan(1);
+  await page.keyboard.press("e");
+  await expect(page.getByRole("button", { name: /Write on the whiteboard/ })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Office whiteboard" })).toHaveCount(0);
+});
+
+// Project real workstation props so pointer checks work in portrait and landscape.
+function swagPicker(page: Page) {
+  return async (x: number, y: number, z: number) => {
+    // The ticket can update before the renderer has positioned a newly picked item.
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const bounds = await page.locator(".scene-layer canvas").boundingBox();
+    if (!bounds) throw new Error("Missing 3D canvas");
+    const mount = ACTIVITY_MOUNTS["swag-sprint"];
+    const camera = new THREE.PerspectiveCamera(42, bounds.width / bounds.height, 0.1, 90);
+    camera.position.set(...mount.eye!);
+    camera.lookAt(new THREE.Vector3(...mount.focus!));
+    camera.zoom = Math.min(1, camera.aspect / (mount.framingAspect ?? 1.12));
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    const point = new THREE.Vector3(x, y, z).project(camera);
+    await page.mouse.click(bounds.x + (point.x + 1) * bounds.width / 2,
+      bounds.y + (1 - point.y) * bounds.height / 2);
+  };
+}
+
+test("sleep capsules are open from the front and side in the northwest corner of Floor 2", async ({ page, browser }, info) => {
+  test.setTimeout(90_000);
+  const sleeper = await browser.newPage({ viewport: { width: 1200, height: 760 } });
+  const nap = (tab: Page) => tab.getByRole("button", { name: /Take a nap/ });
+  const wake = (tab: Page) => tab.getByRole("button", { name: /Wake up/ });
+  async function walkToPods(tab: Page, name: string, approach: "side" | "front") {
+    await enterOffice(tab, name);
+    await visitTeamRooms(tab);
+    // Walk through the old capsule footprint, then cross the former partitions.
+    await walkToCoordinate(tab, 2, "w", "y", 1.65, false);
+    await expect(nap(tab)).toHaveCount(0);
+    await walkToCoordinate(tab, 2, "w", "y", -1.38, false);
+    await walkToCoordinate(tab, 2, "a", "x", approach === "side" ? -4.31 : -6.45, false);
+    if (approach === "side") {
+      await walkToCoordinate(tab, 2, "w", "y", -3.8, false);
+      await walkToCoordinate(tab, 2, "a", "x", -6.43, false);
+    }
+    await walkToCoordinate(tab, 2, "w", "y", -4.73, false);
+  }
+  try {
+    await walkToPods(sleeper, "Luna", "side");
+    await nap(sleeper).click();
+    await expect.poll(async () => (await officePlayer(sleeper)).seatId).toBe("capsule-2");
+    await walkToPods(page, "Ari", "front");
+    const occupied = page.getByRole("button", { name: /Tap on the glass/ });
+    await occupied.click();
+    await expect(sleeper.getByText(/Ari tapped on the glass/)).toBeVisible();
+    await page.evaluate(() => (window as OfficeWindow).__officeNet.interact("capsule-2"));
+    await expect(page.getByText("Someone is already asleep here.")).toBeVisible();
+    expect((await officePlayer(page)).seatId).toBe("");
+    await expect(page.locator(".scene-name.is-sleeping")).toHaveText("Luna");
+    await walkToCoordinate(page, 2, "a", "x", -8.91, false);
+    const approach = await officePlayer(page);
+    await nap(page).click();
+    await expect.poll(async () => (await officePlayer(page)).seatId).toBe("capsule-1");
+    await expect(sleeper.locator(".scene-name.is-sleeping")).toHaveCount(2);
+    if (process.env.SLEEP_PREVIEW) await sleeper.screenshot({ path: info.outputPath("capsules.png") });
+    await wake(page).click();
+    await expect.poll(async () => (await officePlayer(page)).seatId).toBe("");
+    const awake = await officePlayer(page);
+    expect(Math.hypot(awake.x - approach.x, awake.y - approach.y)).toBeLessThan(0.45);
+    await wake(sleeper).click();
+    await expect.poll(async () => (await officePlayer(sleeper)).seatId).toBe("");
+    await expect(nap(sleeper)).toBeVisible();
+    await walkToCoordinate(page, 2, "s", "y", -2, true);
+    await expect(nap(page)).toHaveCount(0);
+    if (process.env.SLEEP_PREVIEW) await page.screenshot({ path: info.outputPath("open-corner.png") });
+  } finally {
+    await sleeper.request.post("/api/leave");
+    await sleeper.close();
+  }
+});
+
+test("Swag Store fulfills ten first-person orders and scores accuracy and time", async ({ page }, info) => {
+  await enterOffice(page, "SwagVisitor");
+  await visitTeamRooms(page);
   await walkToCoordinate(page, 2, "a", "x", 6.35, false);
   await walkToCoordinate(page, 2, "w", "y", -1.2, false);
   await walkToCoordinate(page, 2, "d", "x", 7.9, true);
@@ -165,24 +451,10 @@ test("Swag Store fulfills ten first-person orders and scores accuracy and time",
   await expect(page.locator(".scene-name.is-local")).toBeHidden();
   await expect(game.getByLabel("Score")).toHaveText("0 pts");
 
-  // Project points on the real props, then use normal pointer input to pick and return.
-  const clickProp = async (x: number, y: number, z: number) => {
-    const bounds = await page.locator(".scene-layer canvas").boundingBox();
-    if (!bounds) throw new Error("Missing 3D canvas");
-    const mount = ACTIVITY_MOUNTS["swag-sprint"];
-    const camera = new THREE.PerspectiveCamera(42, bounds.width / bounds.height, 0.1, 90);
-    camera.position.set(...mount.eye!);
-    camera.lookAt(new THREE.Vector3(...mount.focus!));
-    camera.zoom = Math.min(1, camera.aspect / (mount.framingAspect ?? 1.12));
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld();
-    const point = new THREE.Vector3(x, y, z).project(camera);
-    await page.mouse.click(bounds.x + (point.x + 1) * bounds.width / 2,
-      bounds.y + (1 - point.y) * bounds.height / 2);
-  };
+  const clickProp = swagPicker(page);
   await clickProp(-0.50, 0.08, -0.17);
   await expect(desk(1)).toBeVisible();
-  await clickProp(-0.50, 0.09, 0.15);
+  await clickProp(-0.487, 0.108, 0.143);
   await expect(desk(0)).toBeVisible();
   for (let index = 0; index < 7; index++) await page.keyboard.press("1");
   await expect(desk(6)).toBeVisible();
@@ -208,9 +480,9 @@ test("Swag Store fulfills ten first-person orders and scores accuracy and time",
     expectedMissing += order === 0 ? 1 : 0;
     for (const id of packed) await page.keyboard.press(String(id + 1));
     await expect(desk(packed.length)).toBeVisible();
-    if (order === 0) await page.screenshot({ path: "test-results/swag-packing-desktop.png" });
+    if (order === 0 && process.env.SWAG_PREVIEW) await page.screenshot({ path: info.outputPath("swag-packing-desktop.png") });
     // Both the physical Done button and the HUD action ship to the next person.
-    if (order === 0) await clickProp(0.45, 0.264, -0.194);
+    if (order === 0) await clickProp(0.42, 0.28, -0.224);
     else await done.click();
     if (order < 9) await expect(desk(0)).toBeVisible();
   }
@@ -232,10 +504,8 @@ test("Swag Store fulfills ten first-person orders and scores accuracy and time",
   expect(speedBonus).toBeGreaterThan(0);
   expect(Math.abs(speedBonus - Math.round(2000 * expectedCorrect / (totalRequired + expectedExtra) / (1 + elapsed / 60)))).toBeLessThanOrEqual(3);
   await expect(game.getByLabel("Score")).toHaveText(`${itemPoints + speedBonus} pts`);
-  await page.screenshot({ path: "test-results/swag-results-desktop.png" });
-  const frozenTime = await results.locator(".swag-result-headline span").innerText();
-  await page.waitForTimeout(250);
-  await expect(results.locator(".swag-result-headline span")).toHaveText(frozenTime);
+  if (process.env.SWAG_PREVIEW) await page.screenshot({ path: info.outputPath("swag-results-desktop.png") });
+  await expect(results.locator(".swag-result-headline span")).toHaveText(elapsedText);
 
   await game.getByRole("button", { name: "Play again" }).click();
   await expect(game.getByLabel("Score")).toHaveText("0 pts");
@@ -253,11 +523,10 @@ test("Swag Store fulfills ten first-person orders and scores accuracy and time",
   // CSS resizes before the renderer. Wait for its drawing buffer and the
   // next station frame to apply the portrait camera zoom before picking.
   await expect(page.locator(".scene-layer canvas")).toHaveJSProperty("width", 390);
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await clickProp(-0.50, 0.08, -0.17);
   await expect(desk(1)).toBeVisible();
-  await page.screenshot({ path: "test-results/swag-packing-mobile.png" });
-  await clickProp(-0.50, 0.09, 0.15);
+  if (process.env.SWAG_PREVIEW) await page.screenshot({ path: info.outputPath("swag-packing-mobile.png") });
+  await clickProp(-0.487, 0.108, 0.143);
   await expect(desk(0)).toBeVisible();
   await game.getByRole("button", { name: "Exit" }).click();
   await expect(game).toHaveCount(0);
@@ -481,20 +750,22 @@ test("a refreshed employee look keeps personal clothing choices until reset", as
   });
   await page.getByRole("textbox", { name: "Access code" }).fill(profile.firstName + profile.birthdayDay);
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
-  const shape = page.getByRole("radio", { name: "Shape B" });
-  await expect(shape).toBeChecked();
-  await page.getByRole("radio", { name: "Shape A" }).check();
+  const shape = page.getByRole("combobox", { name: "Body shape" });
+  await expect(shape).toHaveValue("b");
+  await shape.selectOption("a");
+  await expect(shape).toHaveValue("a");
   await page.getByRole("tab", { name: "Bottoms" }).click();
   const bottoms = page.getByRole("combobox", { name: "Bottoms", exact: true });
   await expect(bottoms).toHaveValue("jeans");
   await page.getByRole("button", { name: "Reset my look" }).click();
   await expect(bottoms).toHaveValue("skirt");
   await page.getByRole("tab", { name: "Look" }).click();
-  await expect(shape).toBeChecked();
+  await expect(shape).toHaveValue("b");
 });
 
 test("Shape C presets update untouched looks and respect a saved shape until reset", async ({ page }) => {
   await page.goto("/");
+  const shape = page.getByRole("combobox", { name: "Body shape" });
   for (const id of ["elliott", "brandon", "daniel"]) {
     const profile = EMPLOYEES.find(employee => employee.id === id)!;
     // Cover a first visit, a legacy draft, and a deliberate switch from A to B.
@@ -510,10 +781,10 @@ test("Shape C presets update untouched looks and respect a saved shape until res
     await page.getByRole("button", { name: "Enter office", exact: true }).click();
     await expect(page.getByRole("textbox", { name: "Your first name" })).toHaveValue(profile.firstName);
     if (id === "daniel") {
-      await expect(page.getByRole("radio", { name: "Shape B" })).toBeChecked();
+      await expect(shape).toHaveValue("b");
       await page.getByRole("button", { name: "Reset my look" }).click();
     }
-    await expect(page.getByRole("radio", { name: "Shape C" })).toBeChecked();
+    await expect(shape).toHaveValue("c");
     await page.getByRole("button", { name: "Back" }).click();
   }
 });
@@ -525,13 +796,11 @@ test("a custom avatar is visible to coworkers in the shared event", async ({ pag
   await openAvatarEditor(page, name);
   await expect(page.locator(".avatar-preview canvas")).toBeVisible();
   await page.getByRole("button", { name: "Randomize" }).click();
-  const shapes = page.getByRole("group", { name: "Body shape" });
-  await expect(shapes.getByRole("radio")).toHaveCount(3);
-  await shapes.getByRole("radio", { name: "Shape A" }).check();
-  await shapes.getByRole("radio", { name: "Shape B" }).check();
-  await page.keyboard.press("ArrowRight");
-  const selectedShape = shapes.getByRole("radio", { name: "Shape C" });
-  await expect(selectedShape).toBeChecked();
+  const shape = page.getByRole("combobox", { name: "Body shape" });
+  await expect(shape.getByRole("option")).toHaveText(["Shape A", "Shape B", "Shape C"]);
+  await shape.selectOption("b");
+  await shape.selectOption("c");
+  await expect(shape).toHaveValue("c");
   await page.getByRole("combobox", { name: "Hair style" }).selectOption("curlyLong");
   await page.getByRole("checkbox", { name: "Glasses" }).check();
   await page.getByRole("checkbox", { name: "Earrings" }).check();
@@ -559,7 +828,7 @@ test("a custom avatar is visible to coworkers in the shared event", async ({ pag
   await expect(page.locator(".avatar-preview .scene-emote")).toHaveText("👋");
   await page.reload();
   await openAvatarEditor(page, name);
-  await expect(selectedShape).toBeChecked();
+  await expect(shape).toHaveValue("c");
   await expect(page.getByRole("combobox", { name: "Hair style" })).toHaveValue("curlyLong");
   await expect(page.getByRole("checkbox", { name: "Earrings" })).toBeChecked();
   await page.getByRole("tab", { name: "Tops" }).click();
@@ -580,10 +849,8 @@ test("a custom avatar is visible to coworkers in the shared event", async ({ pag
     const remote = coworker.locator(".scene-name:not(.is-local)").filter({ hasText: name });
     await expect(remote).toHaveText(name);
     await expect(remote).toBeVisible();
-    const appearance = await coworker.evaluate(async () => {
-      const { net } = await import("/src/game/net.ts");
-      return net.latest?.players.find((player: { name: string }) => player.name === "CustomCoworker")?.appearance;
-    });
+    const appearance = await coworker.evaluate((name) =>
+      (window as OfficeWindow).__officeNet.latest?.players.find(player => player.name === name)?.appearance, name);
     expect(appearance).toMatchObject({ bodyShape: "c", outfit: "coral", outfitStyle: "jacket", bottoms: "skirt", bottomColor: "sand",
       shoes: "cream", accessory: "headphones", earrings: true, mustache: true });
     await page.bringToFront();

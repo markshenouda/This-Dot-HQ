@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import {
-  CARD_TABLE,
+  BLUFF_TABLE,
+  CARD_FLOOR,
+  cardTableForSeat,
   ELEVATOR,
   OFFICE_LEVELS,
   seatById,
@@ -48,6 +50,7 @@ import { selectSelf, useGame, waitingForHost, type Prompt } from "../../store";
 import { bus, type HoldPhase } from "../bus";
 import { canAlignMonitor, COMPACT_DOT9, DOT9_CRT, OFFICE_CRT, rackView, type MonitorFrame } from "../computerView";
 import { canAlignCopier, COPIER_SCREEN_WIDTH, copierWidthInPixels } from "../copierView";
+import { whiteboardView } from "../whiteboardView";
 import { inputState } from "../input";
 import { net } from "../net";
 import { Avatar3D } from "./Avatar3D";
@@ -76,8 +79,9 @@ import { StationActivity, type BuildActivity } from "./activities/StationActivit
 import { groupSwagSprint } from "./activities/SwagSprint";
 import { buildRcCar, loadRcCar, RC_PLAYER_PAINT } from "./rcCar";
 import { lookForPlayer } from "./avatarConfigs";
-import { buildOffice, type ComputerScreen, type CopierScreen, type OfficeBuild } from "./buildOffice";
-import { drawBoardNotes, type OfficeMaterials } from "./officeAssets";
+import { buildOffice, type ScreenFrame, type OfficeBuild, type Whiteboard } from "./buildOffice";
+import type { OfficeMaterials } from "./officeAssets";
+import { paintWhiteboard } from "./whiteboard";
 import { loadStartupAssets, STARTUP_STEPS, type StartupProgress } from "../startupAssets";
 
 /** Keep a busy floor affordable by rendering the nearest personal mounts, owner first. */
@@ -113,12 +117,6 @@ const WATER_GOSSIP = [
   "There's a birthday cake in the break room. Nobody knows whose.",
   "Someone finally found the squeaky chair.",
   "The thermostat debate resumes after coffee.",
-];
-
-const CONFERENCE_LINES = [
-  "The conference room is empty. Someone definitely booked it.",
-  "A meeting that could have been an email. Naturally.",
-  "I think the projector is broken. Or haunted.",
 ];
 
 const BREAK_LINES = [
@@ -258,7 +256,7 @@ export class OfficeScene {
   } | null = null;
   /** Where the server put us before sitting, reused for a predicted stand. */
   private seatApproach: { id: string; x: number; z: number } | null = null;
-  private localComputerScreen: ComputerScreen | undefined;
+  private localComputerScreen: ScreenFrame | undefined;
   private localDrinking = false;
   private localEating = false;
   private localAngle = Math.PI;
@@ -522,6 +520,9 @@ export class OfficeScene {
     const kitchen = net.latest?.kitchen;
     if (kitchen) this.currentOffice?.kitchen?.update(kitchen, dt, time, Math.hypot(this.localX - 8.3, this.localZ + 6.8) < 5, net.serverNow());
     this.currentOffice?.disco?.update(net.serverNow());
+    this.currentOffice?.capsules.forEach((update, id) => {
+      update(this.localSeatId === id || !!view?.players.some(p => p.id !== net.selfId && p.seatId === id), dt);
+    });
     this.updateLocal(dt, time);
     this.updateRemotes(dt, time);
     if (this.local) this.currentOffice?.receptionist?.update(dt, time,
@@ -689,7 +690,7 @@ export class OfficeScene {
       if (entry.seatId !== player.seatId) {
         entry.seatId = player.seatId;
         const seat = seatById(player.seatId, this.floor);
-        entry.avatar.setSeated(seat?.angle ?? null, seat?.drop);
+        entry.avatar.setSeated(seat?.angle ?? null, seat?.drop, seat?.kind === "capsule");
         entry.avatar.setPosition(player.x, player.y);
       }
       entry.avatar.setDotPin(player.dotPin);
@@ -760,7 +761,7 @@ export class OfficeScene {
       this.localAngle = angleForDirection(self.dir);
       this.local.setTargetAngle(this.localAngle);
       const seat = seatById(effectiveSeatId, this.floor);
-      this.local.setSeated(seat?.angle ?? null, seat?.drop);
+      this.local.setSeated(seat?.angle ?? null, seat?.drop, seat?.kind === "capsule");
       this.selectComputerScreen(seat?.computerDeskId
         ? this.currentOffice?.computerScreens.get(seat.computerDeskId) : undefined);
       this.local.setDrinking(self.drinking);
@@ -815,7 +816,7 @@ export class OfficeScene {
     useGame.getState().setPrompt(null);
   }
 
-  private selectComputerScreen(screen: ComputerScreen | undefined): void {
+  private selectComputerScreen(screen: ScreenFrame | undefined): void {
     if (screen === this.localComputerScreen) return;
     if (this.localComputerScreen) this.localComputerScreen.mesh.material = this.materials.desktop;
     this.renderer.domElement.style.cursor = "";
@@ -1184,14 +1185,15 @@ export class OfficeScene {
       };
     }
     if (this.localSeatId) {
-      if (!outage && isCardTableSeat(this.localSeatId)) {
-        return { id: "card-table", kind: "station", label: "Play cards at the table", icon: "game", network: false };
+      const table = cardTableForSeat(this.localSeatId);
+      if (!outage && table) {
+        return { id: "card-table", kind: "station", label: `Play ${table.title}`, icon: "game", network: false };
       }
       const seat = seatById(this.localSeatId, this.floor);
       if (seat?.computer) {
         return { id: "computer", kind: "station", label: "Use computer", icon: "computer", network: false };
       }
-      return { id: "stand", kind: "station", label: "Stand up", icon: "chair", network: true };
+      return { id: "stand", kind: "station", label: seat?.kind === "capsule" ? "Wake up" : "Stand up", icon: "chair", network: true };
     }
     const station = nearestStation(this.localX, this.localZ, this.floor,
       outage ? station => !isGameStation(station.id) : undefined);
@@ -1234,13 +1236,15 @@ export class OfficeScene {
     const target = stationChoice;
     const atCubicleEntrance = seat?.seat.computer && seat.distance <= 0.94 &&
       Math.abs(this.localX - seat.seat.x) <= 0.65 && this.localZ < seat.seat.z;
-    if (seat && !(outage && isCardTableSeat(seat.seat.id)) && (atCubicleEntrance || !target || seat.distance < target.distance)) {
+    const seatTable = seat && cardTableForSeat(seat.seat.id);
+    if (seat && !(outage && seatTable) && (atCubicleEntrance || !target || seat.distance < target.distance)) {
       const occupied = view?.players.some((player) => player.floor === this.floor && player.seatId === seat.seat.id);
       return {
-        id: seat.seat.id,
+        id: occupied && seat.seat.kind === "capsule" ? "tap:" + seat.seat.id : seat.seat.id,
         kind: "station",
-        label: occupied ? (seat.seat.kind === "couch" ? "Couch seat occupied" : "Chair occupied")
-          : isCardTableSeat(seat.seat.id) ? "Sit at the card table" : seat.seat.computer ? "Sit at cubicle" : `Sit on ${seat.seat.kind}`,
+        label: seat.seat.kind === "capsule" ? (occupied ? "Tap on the glass" : "Take a nap")
+          : occupied ? (seat.seat.kind === "couch" ? "Couch seat occupied" : "Chair occupied")
+          : seatTable ? seatTable.prompt : seat.seat.computer ? "Sit at cubicle" : `Sit on ${seat.seat.kind}`,
         icon: "chair",
         network: true,
       };
@@ -1296,7 +1300,7 @@ export class OfficeScene {
     this.localAngle = seat.angle;
     this.local.setPosition(seat.x, seat.z);
     this.local.setTargetAngle(seat.angle);
-    this.local.setSeated(seat.angle, seat.drop);
+    this.local.setSeated(seat.angle, seat.drop, seat.kind === "capsule");
     this.selectComputerScreen(seat.computerDeskId
       ? this.currentOffice?.computerScreens.get(seat.computerDeskId) : undefined);
     this.keys.clear();
@@ -1402,7 +1406,6 @@ export class OfficeScene {
       this.keys.clear();
       this.dragging = false;
       if (isCardTableSeat(this.localSeatId)) useGame.getState().setWorldPanel("card-table");
-      else net.interact("card-table");
       return;
     }
     if (stationId.startsWith("inspect:")) {
@@ -1446,14 +1449,14 @@ export class OfficeScene {
       useGame.getState().setWorldPanel(stationId);
       return;
     }
-    if (stationId === "whiteboard" || stationId === "dots" || stationId === "computer") {
+    if (stationId === "dots" || stationId === "computer") {
       useGame.getState().setWorldPanel(stationId);
       return;
     }
-    if (stationId === "copier") {
+    if (stationId === "copier" || stationId === "whiteboard") {
       this.keys.clear();
       this.dragging = false;
-      useGame.getState().setWorldPanel("copier");
+      useGame.getState().setWorldPanel(stationId);
       return;
     }
     if (stationId === PHOTO_BOOTH.id) {
@@ -1479,17 +1482,6 @@ export class OfficeScene {
       this.dragging = false;
       this.currentOffice?.receptionist?.greet();
       useGame.getState().setWorldPanel("reception");
-      return;
-    }
-    if (stationId === "michael-office") {
-      this.local.showBubble("The demo room is ready for your team.", 5200);
-      return;
-    }
-    if (stationId === "conference") {
-      this.local.showBubble(
-        CONFERENCE_LINES[Math.floor(Math.random() * CONFERENCE_LINES.length)],
-        5200,
-      );
       return;
     }
     if (stationId === "breakroom") {
@@ -1580,10 +1572,10 @@ export class OfficeScene {
     this.cardTable?.dispose();
     this.cardTable = null;
     this.cardControlsSignature = "";
-    if (this.currentOffice?.cardTableDisplay) this.currentOffice.cardTableDisplay.visible = true;
+    this.currentOffice?.cardTableDisplays.forEach(display => { display.visible = true; });
     this.renderer.domElement.style.cursor = "";
     this.labelRenderer.domElement.style.visibility = "";
-    useGame.setState({ cardTableControls: [], cardTableStatus: "Choose a game on the table." });
+    useGame.setState({ cardTableControls: [], cardTableStatus: "Taking your seat…" });
   }
 
   private firstPersonActive(): boolean {
@@ -1637,28 +1629,29 @@ export class OfficeScene {
       this.camera.lookAt(this.cameraTargetState.target);
     }
     const eventSeat = atCardEvent ? state.view?.cardEvent?.seats.find(({ id }) => id === state.selfId) : undefined;
-    const cardSeatId = eventSeat ? CARD_TABLE.seatIds[eventSeat.index] : this.localSeatId;
-    if (inGame && this.currentOffice && this.floor === CARD_TABLE.floor &&
-      (eventSeat || (atCardTable && isCardTableSeat(cardSeatId)))) {
+    const table = eventSeat ? BLUFF_TABLE : atCardTable && cardTableForSeat(this.localSeatId);
+    if (inGame && this.currentOffice && this.floor === CARD_FLOOR && table) {
+      const cardSeatId = eventSeat ? table.seatIds[eventSeat.index] : this.localSeatId;
       if (!this.cardTable) {
         this.keys.clear();
         this.dragging = false;
-        this.cardTable = new CardTable3D(this.currentOffice.group, {
+        this.cardTable = new CardTable3D(this.currentOffice.group, table, {
           send: (action) => net.cards(action),
           exit: () => useGame.getState().setWorldPanel(null),
           report: (status) => {
             if (useGame.getState().cardTableStatus !== status) useGame.setState({ cardTableStatus: status });
           },
         });
+        const display = this.currentOffice.cardTableDisplays.get(table);
+        if (display) display.visible = false;
       }
-      if (this.currentOffice.cardTableDisplay) this.currentOffice.cardTableDisplay.visible = false;
       if (this.local) this.local.root.visible = false;
       this.labelRenderer.domElement.style.visibility = "hidden";
       const cards = (state.cards?.mode === "event") === atCardEvent ? state.cards : null;
       this.cardTable.update(cards, state.selfId ?? net.selfId, net.serverNow(), dt);
       const seat = seatById(cardSeatId, this.floor);
-      if (seat) this.cardTable.setSeat({ x: seat.x, z: seat.z, angle: seat.angle });
-      this.cardTable.frameCamera(this.camera, this.container.clientWidth, this.container.clientHeight, seat?.angle);
+      if (seat) this.cardTable.setSeat(seat);
+      this.cardTable.frameCamera(this.camera, this.container.clientWidth, this.container.clientHeight);
       if (performance.now() - this.lastCardControlsAt > 150) {
         this.lastCardControlsAt = performance.now();
         const controls = this.cardTable.getActions();
@@ -1677,14 +1670,16 @@ export class OfficeScene {
       firstPerson.frameCamera(this.camera);
       return;
     }
-    if (inGame && state.worldPanel === "reception" && this.currentOffice?.receptionist) {
-      // Reception doubles as the spawn and group photo area. Keep the visitor's
-      // view clear even when the host has gathered the whole office at the desk.
+    const board = state.worldPanel === "whiteboard" ? this.nearestWhiteboard() : null;
+    const receptionist = state.worldPanel === "reception" ? this.currentOffice?.receptionist : null;
+    if (inGame && (board || receptionist)) {
+      // Coworkers and mounts can stand between the camera and the interaction.
       if (this.local) this.local.root.visible = false;
       for (const { avatar } of this.remotes.values()) avatar.root.visible = false;
       for (const { model } of this.personalMounts.values()) model.root.visible = false;
       this.labelRenderer.domElement.style.visibility = "hidden";
-      this.currentOffice.receptionist.frameCamera(this.camera);
+      if (board) this.updateWhiteboardCamera(board, width, height, dt);
+      else receptionist?.frameCamera(this.camera);
       return;
     }
     if (inGame && isKitchenStation(state.worldPanel) && this.currentOffice?.kitchen) {
@@ -1854,27 +1849,52 @@ export class OfficeScene {
     if (this.fpLight) this.fpLight.visible = false;
   }
 
-  private updateCopierCamera(screen: CopierScreen, dt: number): void {
-    const target = screen.center.clone();
+  private nearestWhiteboard(): Whiteboard | undefined {
+    let nearest: Whiteboard | undefined;
+    let best = Infinity;
+    for (const board of this.currentOffice?.whiteboards ?? []) {
+      const d = distance(this.localX, this.localZ, board.center.x, board.center.z);
+      if (d < best) { best = d; nearest = board; }
+    }
+    return nearest;
+  }
+
+  private updateWhiteboardCamera(board: Whiteboard, width: number, height: number, dt: number): void {
+    const current = useGame.getState().whiteboardView;
+    const view = whiteboardView(width, height, board.width / board.height);
+    view.ready = this.alignSurface(board, board.width, view.fullWidth, dt, current?.ready || this.reducedMotion.matches);
+    // Lay out the notes before the camera arrives, then enable the writing controls.
+    if (current?.width !== view.width || current.height !== view.height || current.ready !== view.ready) {
+      useGame.setState({ whiteboardView: view });
+    }
+  }
+
+  private updateCopierCamera(screen: ScreenFrame, dt: number): void {
     const width = Math.max(1, copierWidthInPixels(this.container.clientWidth));
+    const ready = this.alignSurface(screen, COPIER_SCREEN_WIDTH, width, dt);
+    if (useGame.getState().copierViewReady !== ready) useGame.setState({ copierViewReady: ready });
+  }
+
+  /** Frame a real surface head-on, then lock the projection to its controls. */
+  private alignSurface(screen: ScreenFrame, physicalWidth: number, pixels: number, dt: number, lock = false): boolean {
+    const target = screen.center;
     const halfFov = THREE.MathUtils.degToRad(this.camera.fov * 0.5);
-    // Match the copier display to the HTML surface that overlays it.
-    const cameraDistance = COPIER_SCREEN_WIDTH * this.container.clientHeight / (2 * Math.tan(halfFov) * width);
+    const cameraDistance = physicalWidth * this.container.clientHeight / (2 * Math.tan(halfFov) * pixels);
     const position = screen.center.clone().addScaledVector(screen.normal, cameraDistance);
 
-    this.easeCamera(target, position, dt, 13);
-    const ready = this.camera.position.distanceToSquared(position) < 0.000025 &&
-      this.cameraTargetState.target.distanceToSquared(target) < 0.000025;
+    if (!lock) this.easeCamera(target, position, dt, 13);
+    const ready = lock || (this.camera.position.distanceToSquared(position) < 0.000025 &&
+      this.cameraTargetState.target.distanceToSquared(target) < 0.000025);
     if (ready) {
       this.cameraTargetState.position.copy(position);
       this.cameraTargetState.target.copy(target);
       this.camera.position.copy(position);
       this.camera.lookAt(target);
     }
-    if (useGame.getState().copierViewReady !== ready) useGame.setState({ copierViewReady: ready });
+    return ready;
   }
 
-  private updateComputerCamera(screen: ComputerScreen, focusScreen: boolean, dt: number, crt: MonitorFrame = OFFICE_CRT): void {
+  private updateComputerCamera(screen: ScreenFrame, focusScreen: boolean, dt: number, crt: MonitorFrame = OFFICE_CRT): void {
     const target = screen.center.clone();
     const position = screen.center.clone();
     if (focusScreen) {
@@ -1970,6 +1990,8 @@ export class OfficeScene {
 
   private updateDust(time: number): void {
     if (!this.dust || !this.dustBase) return;
+    this.dust.visible = useGame.getState().worldPanel !== "whiteboard";
+    if (!this.dust.visible) return;
     const positions = this.dust.geometry.getAttribute("position") as THREE.BufferAttribute;
     const t = time * 0.00012;
     for (let i = 0; i < positions.count; i += 1) {
@@ -1986,11 +2008,17 @@ export class OfficeScene {
   }
 
   private updateBoard(notes: BoardNote[]): void {
-    const signature = notes.map((note) => note.id).join(",");
+    const view = useGame.getState().whiteboardView;
+    const signature = notes.map((note) => note.id).join(",") + (view ? `:${view.width}:${view.height}:${view.page}` : "");
     if (signature === this.boardSignature) return;
     this.boardSignature = signature;
     const texture = this.materials.whiteboard.map;
-    if (texture) drawBoardNotes(texture, notes);
+    const ctx = (texture?.image as HTMLCanvasElement | undefined)?.getContext("2d");
+    if (!ctx || !texture) return;
+    paintWhiteboard(ctx, notes, view);
+    // Keep fine strokes sharp head-on and filter the lettering at office distances.
+    texture.minFilter = view ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
+    texture.needsUpdate = true;
   }
 
   private bindBus(): void {
@@ -2043,6 +2071,7 @@ export class OfficeScene {
     }));
     this.offs.push(useGame.subscribe((state, previous) => {
       if (state.screen !== previous.screen) this.discoAudio.update();
+      if (state.whiteboardView !== previous.whiteboardView) this.updateBoard(net.latest?.board ?? []);
       if (state.scoreboard && !previous.scoreboard) this.onBlur();
       if (waitingForHost(state.view) && !waitingForHost(previous.view)) {
         this.onBlur();
@@ -2391,6 +2420,7 @@ export class OfficeScene {
   private hitsStation(event: MouseEvent): boolean {
     const id = this.interactionChoice()?.id;
     const target = id === PHOTO_BOOTH.id ? this.currentOffice?.photoBooth
+      : id === "whiteboard" ? this.nearestWhiteboard()?.mesh
       : id === "reception" ? this.currentOffice?.receptionist?.root : null;
     if (!target) return false;
     this.raycaster.setFromCamera(this.pointerNdc(event), this.camera);

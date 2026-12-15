@@ -1,4 +1,5 @@
 import type { FloorId } from "./constants";
+import { CARD_GAMES } from "./cardGames";
 import { CUP_CATCH } from "./cupCatch";
 import { FIREWALL_FLOOR } from "./firewallFloor";
 
@@ -93,7 +94,7 @@ export const GAME_STATIONS: ReadonlyMap<string, string> = new Map([
   ...SOLO_GAME_IDS.map(id => [id, SOLO_GAMES[id].title] as const),
   ["basketball", "Basketball"],
   ["copier", "Paper Jam (copier)"],
-  ["card-table", "Card table"],
+  ...Object.values(CARD_GAMES).map(({ stationId, title }) => [stationId, title] as const),
 ]);
 
 export function isGameStation(id: string | null): boolean {

@@ -1,6 +1,6 @@
 import { CARD_CATALOG, CARD_BY_ID, type CardFamily, type CardId } from "../../shared/cardCatalog";
 import type { FloorId } from "../../shared/constants";
-import { CARD_TABLE } from "../../shared/world";
+import { CARD_FLOOR } from "../../shared/world";
 import type { GamePerformance, RecordGame } from "./EventStandings";
 import { DUEL_TITLE, type DuelSettings } from "../../shared/duel";
 import {
@@ -782,7 +782,7 @@ export class CardGames {
     this.duel = createTournament(crypto.randomUUID(), entrants, settings, scored, now);
     for (const { id } of entrants) {
       this.remove(id, now);
-      this.place(id, CARD_TABLE.floor);
+      this.place(id, CARD_FLOOR);
     }
     this.publish();
     return true;
@@ -828,7 +828,7 @@ export class CardGames {
         ({ id, name, returnFloor: floor, profileId: this.profileFor(id), left: false }));
       const room = this.makeEventTable(seats, "long-table");
       event.tables = [{ seats, room }];
-      for (const { id } of seats) this.place(id, CARD_TABLE.floor);
+      for (const { id } of seats) this.place(id, CARD_FLOOR);
       room.startEventTable(seats.map(({ id }) => id), now);
       return;
     }
@@ -839,7 +839,7 @@ export class CardGames {
     });
     event.tables = seating.map((seats) => ({ seats, room: this.makeEventTable(seats, "tables") }));
     for (const { seats, room } of event.tables) {
-      for (const { id } of seats) this.place(id, CARD_TABLE.floor);
+      for (const { id } of seats) this.place(id, CARD_FLOOR);
       room.startEventTable(seats.map(({ id }) => id), now);
     }
   }

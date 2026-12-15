@@ -16,6 +16,7 @@ import type { GolfRound } from "./game/three/GolfGame";
 import type { StationRound } from "./game/three/activities/StationActivity";
 import { net } from "./game/net";
 import type { StartupProgress } from "./game/startupAssets";
+import type { WhiteboardView } from "./game/whiteboardView";
 import { CARD_EVENT_PANEL, CARD_LONG_TABLE_PANEL, type CardGamesView } from "@shared/cardGames";
 import { DUEL_PANEL } from "@shared/duel";
 import { PHOTO_BOOTH } from "@shared/photoBooth";
@@ -96,6 +97,7 @@ interface GameState {
   stationRound: StationRound | null;
   computerViewReady: boolean;
   copierViewReady: boolean;
+  whiteboardView: WhiteboardView | null;
   touchMode: boolean;
   powerOn: () => void;
   powerOff: () => void;
@@ -156,6 +158,7 @@ const initialPaperPlanes = {
 const closedElevator = { elevatorOpen: false, elevatorTrip: null, elevatorError: null };
 
 const poweredOff = {
+  whiteboardView: null,
   gameReady: false,
   bootPhase: "off" as const,
   bootProgress: { completed: 0, total: 0, label: "Starting the office system…" },
@@ -171,7 +174,7 @@ export const useGame = create<GameState>((set, get) => ({
   selfId: null,
   view: null,
   cards: null,
-  cardTableStatus: "Choose a game on the table.",
+  cardTableStatus: "Taking your seat…",
   cardTableControls: [],
   toasts: [],
   prompt: null,
@@ -313,7 +316,7 @@ export const useGame = create<GameState>((set, get) => ({
     if (wasComputer !== isComputer)
       net.computer({ action: isComputer ? "open" : "close" });
     net.activity(panel);
-    set({ worldPanel: panel, computerViewReady: false, copierViewReady: false, prompt: null,
+    set({ worldPanel: panel, computerViewReady: false, copierViewReady: false, whiteboardView: null, prompt: null,
       ...(isKitchenStation(panel) && net.latest && { view: net.latest }) });
   },
   takeElevator: (floor, password) => {
@@ -465,6 +468,7 @@ function applySnapshot() {
       emoteWheel: false,
       computerViewReady: false,
       copierViewReady: false,
+      whiteboardView: null,
       inspectedRackId: null,
       operatorDesk: null,
       paperPlaneMode: false,
