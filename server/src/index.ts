@@ -6,7 +6,7 @@ import { EMPLOYEES } from "./employees";
 import { createNewcomer } from "./newcomers";
 import { OfficeUpdates } from "./OfficeUpdates";
 import { readAppearance } from "../../shared/avatar";
-import { BASEMENT_FLOOR, isFloorId, type FloorId } from "../../shared/constants";
+import { BASEMENT_FLOOR, isFloorId } from "../../shared/constants";
 import type { EmployeeActivationProfile, JoinOptions } from "../../shared/protocol";
 import { HOSTED_GAME_MIN_PLAYERS, isAdminView, isHostedGame, type AdminView, type EventStats } from "../../shared/event";
 import { EVENT_GAMES } from "../../shared/eventStandings";
@@ -45,6 +45,7 @@ interface Attachment {
   messages: number;
   lastSeenAt?: number;
   deltas?: boolean;
+  rcFrames?: boolean;
 }
 
 function normalizeActivationCode(value: string): string {
@@ -139,6 +140,8 @@ export class EventServer implements DurableObject {
   private savedOperators = new Map<string,string>();
   private b1Sent = new Map<string,string>();
   private privateMode = false;
+  private readonly pendingCards = new Set<string>();
+  private motionPending = false;
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -152,6 +155,12 @@ export class EventServer implements DurableObject {
         ? configuredCapacity
         : 100;
     this.engine = new EventEngine(capacity, {
+      // Build each private hand only once per frame, even if a roomful of
+      // votes or connections arrives together.
+      cardsChanged: id => {
+        this.pendingCards.add(id);
+        this.scheduleFlush();
+      },
       send: (id, type, payload) => {
         const message = JSON.stringify({ type, payload });
         for (const socket of this.sockets(id)) this.send(socket, message);
@@ -324,6 +333,15 @@ export class EventServer implements DurableObject {
     await Promise.all(pending);
     await this.scheduleAlarm();
   }
+  /** These immutable result references change when a round settles. */
+  private results() {
+    const game = this.engine;
+    return [game.blackout.view, game.rcRace.results, game.shootout.results, game.swagSprint.results,
+      game.cards.eventResults, game.golf.results, game.eventStandings.view];
+  }
+  private resultsChanged(previous: ReturnType<EventServer["results"]>) {
+    return this.results().some((value, index) => value !== previous[index]);
+  }
   private scheduleFlush() {
     if (this.flushTimer === undefined)
       this.flushTimer = setTimeout(() => {
@@ -331,7 +349,7 @@ export class EventServer implements DurableObject {
         this.flushOfficeUpdates();
       }, 66);
   }
-  /** Discrete actions should not wait for the movement batching window. */
+  /** Publish office interactions and final results without a batching delay. */
   private flushNow() {
     if (this.flushTimer !== undefined) {
       clearTimeout(this.flushTimer);
@@ -341,25 +359,32 @@ export class EventServer implements DurableObject {
   }
   private flushOfficeUpdates() {
     const sockets = this.sockets();
-    if (!sockets.length) return;
-    const race = this.engine.rcRace;
-    if (race.needsMotionUpdate) {
-      const previousResults = race.results;
-      race.tick(Date.now());
-      if (race.results !== previousResults) this.scheduleCheckpoint(true);
-      if (race.needsMotionUpdate) this.scheduleFlush();
+    if (this.motionPending || this.engine.rcRace.needsMotionUpdate) {
+      this.motionPending = false;
+      const previous = this.results();
+      this.engine.tick();
+      if (this.resultsChanged(previous)) this.scheduleCheckpoint(true);
+      if (sockets.length && this.engine.rcRace.needsMotionUpdate) this.scheduleFlush();
+    }
+    if (!sockets.length) {
+      this.pendingCards.clear();
+      return;
     }
     const snapshot = this.engine.view();
-    const { delta, motionByFloor } = this.officeUpdates.collect(snapshot);
+    const { delta, compact, motionByFloor } = this.officeUpdates.collect(snapshot);
     const active = this.engine.blackout.active;
     const transition = active !== this.privateMode;
     this.privateMode = active;
-    const common = new Map<FloorId | undefined,string>();
+    const common = new Map<string, string>();
     const connected = new Set<string>();
     for (const socket of sockets) {
-      const {id,deltas} = socket.deserializeAttachment() as Attachment;
+      const { id, deltas, rcFrames } = socket.deserializeAttachment() as Attachment;
       const floor = this.engine.state.players.get(id)?.floor;
       if (floor === undefined) continue;
+      if (this.pendingCards.has(id)) {
+        const payload = this.engine.cards.viewFor(id, snapshot.serverTime);
+        this.send(socket, JSON.stringify({ type: "cards:state", payload }));
+      }
       connected.add(id);
       const basement = floor === BASEMENT_FLOOR;
       const wasInB1 = this.b1Sent.has(id);
@@ -384,14 +409,16 @@ export class EventServer implements DurableObject {
         continue;
       }
       if (!motion && !delta.players && !delta.removed && !delta.world) continue;
-      const group = motion ? floor : undefined;
+      const update = rcFrames && compact ? compact : delta;
+      const group = (update === compact ? "rc" : "full") + (motion ? floor : "");
       let message = common.get(group);
       if (!message) {
-        message = JSON.stringify({type:"office:delta",payload:{...delta,motion}});
+        message = JSON.stringify({type:"office:delta",payload:{...update,motion}});
         common.set(group,message);
       }
       this.send(socket,message);
     }
+    this.pendingCards.clear();
     for (const id of this.b1Sent.keys()) if (!connected.has(id)) this.b1Sent.delete(id);
   }
   private scheduleCheckpoint(immediate = false) {
@@ -431,20 +458,9 @@ export class EventServer implements DurableObject {
           return new Response(null, { status: 304, headers: { ETag, "Cache-Control": "no-store" } });
         return json(snapshot, 200, { ETag });
       }
-      const previousResults = this.engine.rcRace.results;
-      const previousShootout = this.engine.shootout.results;
-      const previousSwag = this.engine.swagSprint.results;
-      const previousCardEvent = this.engine.cards.eventResults;
-      const previousGolf = this.engine.golf.results;
-      const previousStandings = this.engine.eventStandings.view;
-      const previousBlackout = this.engine.blackout.view;
+      const previous = this.results();
       this.engine.tick();
-      if (this.engine.blackout.view !== previousBlackout ||
-        this.engine.rcRace.results !== previousResults || this.engine.shootout.results !== previousShootout ||
-        this.engine.swagSprint.results !== previousSwag ||
-        this.engine.cards.eventResults !== previousCardEvent || this.engine.golf.results !== previousGolf ||
-        this.engine.eventStandings.view !== previousStandings)
-        await this.checkpoint();
+      if (this.resultsChanged(previous)) await this.checkpoint();
       this.scheduleFlush();
       if ((pathname === "/api/b1/tanner" || pathname === "/api/b1/files") && request.method === "POST") {
         const body = await readBody(request);
@@ -473,6 +489,9 @@ export class EventServer implements DurableObject {
         return json(reply, "status" in reply ? reply.status : 200);
       }
       if (pathname === "/api/activate" && request.method === "POST") {
+        // Read first so concurrent valid sign-ins from a shared office IP
+        // never count as failures while another request body is in flight.
+        const body = await readBody(request);
         const key = `activate:${request.headers.get("CF-Connecting-IP") ?? "local"}`;
         const now = Date.now();
         for (const [attemptKey, attempt] of this.attempts)
@@ -480,16 +499,16 @@ export class EventServer implements DurableObject {
         const attempt = this.attempts.get(key) ?? { count: 0, until: now + 60_000 };
         if (attempt.count >= 20)
           return json({ error: "Too many access attempts. Try again in a minute." }, 429);
-        attempt.count++;
-        this.attempts.set(key, attempt);
-        const body = await readBody(request);
         const code = typeof body?.activationCode === "string" && body.activationCode.length <= 128
           ? normalizeActivationCode(body.activationCode) : "";
         const matches = code ? EMPLOYEES.filter((employee) =>
           employee.birthdayDay && normalizeActivationCode(`${employee.firstName}${employee.birthdayDay}`) === code) : [];
         // Missing birthdays and duplicate codes never grant an arbitrary identity.
-        if (code !== "dot18" && matches.length !== 1)
+        if (code !== "dot18" && matches.length !== 1) {
+          attempt.count++;
+          this.attempts.set(key, attempt);
           return json({ error: "That access code was not recognized. Please try again." }, 401);
+        }
         this.attempts.delete(key);
         const previousGuest = code === "dot18" ? this.activatedEmployee(request) : undefined;
         const employee = code === "dot18"
@@ -660,6 +679,7 @@ export class EventServer implements DurableObject {
           messages: 0,
           lastSeenAt: now,
           deltas: url.searchParams.get("updates") === "delta",
+          rcFrames: url.searchParams.get("rc") === "1",
         } satisfies Attachment);
         this.ctx.acceptWebSocket(server, [id]);
         for (const old of oldSockets) old.close(4009, "Opened in another tab");
@@ -858,30 +878,29 @@ export class EventServer implements DurableObject {
       }
       return;
     }
-    const previousResults = this.engine.rcRace.results;
-    const previousShootout = this.engine.shootout.results;
-    const previousSwag = this.engine.swagSprint.results;
-    const previousCardEvent = this.engine.cards.eventResults;
-    const previousGolf = this.engine.golf.results;
-    const previousStandings = this.engine.eventStandings.view;
-    const previousBlackout = this.engine.blackout.view;
+    const action = (packet.payload as { action?: unknown } | null)?.action;
+    if (packet.type === "move" || (packet.type === "rc-race" && action === "drive")) {
+      // Validate each move and timestamp each steering change on receipt.
+      // Advance the rest of the office once at the next shared frame.
+      this.engine.handle(attachment.id, packet.type, packet.payload);
+      this.motionPending = true;
+      this.changed();
+      return;
+    }
+    const previous = this.results();
     this.engine.tick();
     const outcome = this.engine.handle(attachment.id, packet.type, packet.payload);
-    const continuousInput = packet.type === "move" || (packet.type === "rc-race" &&
-      (packet.payload as { action?: unknown } | null)?.action === "drive");
-    const resultsChanged = this.engine.blackout.view !== previousBlackout ||
-      this.engine.rcRace.results !== previousResults ||
-      this.engine.shootout.results !== previousShootout ||
-      this.engine.swagSprint.results !== previousSwag ||
-      this.engine.cards.eventResults !== previousCardEvent ||
-      this.engine.golf.results !== previousGolf ||
-      this.engine.eventStandings.view !== previousStandings;
+    const resultsChanged = this.resultsChanged(previous);
+    // Simultaneous shots, votes and dance steps need a single shared update.
+    const gameInput = packet.type === "basketball-shootout" || packet.type === "group-swag-sprint" ||
+      packet.type === "group-desk-golf" || packet.type === "cards" ||
+      packet.type === "dance-off" || packet.type === "photo-booth";
     // Console replies go directly to their owner. Coalesce dashboard and telemetry
     // updates from simultaneous operators instead of flushing the whole office per command.
     const consoleInput = packet.type === "b1" || packet.type === "dot-os";
     const privateInput = consoleInput && this.engine.blackout.active;
     const immediate = resultsChanged || outcome === "blackout-verified" || (consoleInput && !privateInput);
-    this.changed(immediate, !continuousInput && !privateInput);
+    this.changed(immediate, resultsChanged || (!gameInput && !privateInput));
   }
   async webSocketClose(socket: WebSocket, code: number, reason: string) {
     try {

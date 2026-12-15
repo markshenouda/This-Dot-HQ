@@ -25,7 +25,7 @@ const GUIDE_GAP = 0.2;
 const GUIDE_COLOR = "#6b7d77";
 const CHASE_DISTANCE = 2.15;
 const CAMERA_CLEARANCE = 0.11;
-const DRIVE_CHANGE_INTERVAL_MS = 34;
+const DRIVE_CHANGE_INTERVAL_MS = 50;
 const DRIVE_KEEPALIVE_MS = 100;
 
 interface GateDef {
@@ -604,8 +604,8 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
     if (driving) {
       const changed = input.throttle !== lastThrottle || input.steer !== lastSteer;
       const held = input.throttle !== 0 || input.steer !== 0;
-      if ((changed && at - lastInputAt >= DRIVE_CHANGE_INTERVAL_MS) || (held && at - lastInputAt >= DRIVE_KEEPALIVE_MS)) {
-        net.rcRace({ action: "drive", raceId: race.id, ...input, inputAt: performance.timeOrigin + at });
+      const due = changed ? at - lastInputAt >= DRIVE_CHANGE_INTERVAL_MS : held && at - lastInputAt >= DRIVE_KEEPALIVE_MS;
+      if (due && net.rcRace({ action: "drive", raceId: race.id, ...input, inputAt: performance.timeOrigin + at })) {
         lastInputAt = at;
         lastThrottle = input.throttle;
         lastSteer = input.steer;

@@ -72,7 +72,8 @@ export class GolfGame {
   private readonly teeView = new THREE.Vector2();
   private yaw = 0;
   private motion: RollingGolfBall | null = null;
-  private soloElapsed = 0;
+  private elapsed = 0;
+  private pendingPutt: Extract<GroupGolfAction, { action: "putt" }> | null = null;
   private synced: GroupGolfPlayer | null = null;
   private retryAt = 0;
   private round: GolfRound = { hole: 0, strokes: 0, totalStrokes: 0, sunk: 0, power: GOLF_POWER.initial, outcome: null, rolling: false };
@@ -141,7 +142,7 @@ export class GolfGame {
       return;
     }
     this.motion = beginGolfPutt({ x: this.ball.position.x - DESK_GOLF.x, z: this.ball.position.z }, angle, this.round.power);
-    this.soloElapsed = 0;
+    this.elapsed = 0;
     this.round.strokes += 1;
     this.round.totalStrokes += 1;
     this.round.rolling = true;
@@ -171,8 +172,9 @@ export class GolfGame {
     const motion = this.motion;
     if (!motion) return;
     const shot = this.synced?.shot;
-    const elapsed = shot ? Math.min(shot.endsAt, net.serverNow()) - shot.startsAt : (this.soloElapsed += dt * 1000);
-    while (!motion.outcome && motion.elapsed + GOLF_STEP_MS <= elapsed) stepGolfPutt(this.round.hole, motion);
+    this.elapsed += dt * 1000;
+    if (shot) this.elapsed = Math.max(this.elapsed, Math.min(shot.endsAt, net.serverNow()) - shot.startsAt);
+    while (!motion.outcome && motion.elapsed + GOLF_STEP_MS <= this.elapsed) stepGolfPutt(this.round.hole, motion);
     this.moveBall(motion);
     if (!motion.outcome || this.tournamentId) return;
     this.motion = null;
@@ -193,6 +195,12 @@ export class GolfGame {
     const now = net.serverNow();
     if (!tournament || tournament.id !== action.golfId || !this.synced || now < tournament.startsAt || now >= tournament.endsAt) return;
     if (net.groupGolf(action)) {
+      if (action.action === "putt") {
+        this.pendingPutt = action;
+        this.motion = beginGolfPutt(this.synced.ball, action.angle, action.power);
+        this.elapsed = 0;
+        this.round.rolling = true;
+      }
       this.retryAt = performance.now() + 2000;
       this.round.busy = true;
       this.publish();
@@ -206,6 +214,12 @@ export class GolfGame {
     const previous = this.synced;
     if (player.hole === previous?.hole && player.strokes === previous.strokes && player.shot?.endsAt === previous.shot?.endsAt) {
       if (this.round.busy && performance.now() >= this.retryAt) {
+        if (this.pendingPutt) {
+          this.pendingPutt = null;
+          this.motion = null;
+          this.round.rolling = false;
+          this.moveBall(player.ball);
+        }
         this.round.busy = false;
         this.publish();
       }
@@ -226,12 +240,20 @@ export class GolfGame {
     this.round.rolling = Boolean(shot);
     this.round.busy = false;
     this.round.finished = player.finishedAt !== null;
-    this.motion = shot ? beginGolfPutt(player.ball, shot.angle, shot.power) : null;
-    this.moveBall(player.ball);
+    const pending = this.pendingPutt;
+    this.pendingPutt = null;
+    // Keep the rolling ball where the player sees it when our putt is
+    // accepted. A different shot or the final lie always comes from the host.
+    if (!shot || !pending || player.hole !== pending.hole || player.strokes !== pending.stroke + 1 ||
+        shot.angle !== pending.angle || shot.power !== pending.power) {
+      this.motion = shot ? beginGolfPutt(player.ball, shot.angle, shot.power) : null;
+      this.elapsed = 0;
+      this.moveBall(player.ball);
+    }
     this.ball.visible = !score?.sunk;
     if (shot) {
       this.yaw = shot.angle;
-      this.teeView.set(this.ball.position.x, this.ball.position.z);
+      this.teeView.set(DESK_GOLF.x + player.ball.x, player.ball.z);
     } else if (player.strokes && !score?.sunk) this.restView();
     this.publish();
   }

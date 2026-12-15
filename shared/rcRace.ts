@@ -86,6 +86,46 @@ export interface GroupRcView {
   racers: GroupRcRacer[];
 }
 
+/** Same race and grid as the last full view, in the server's current ranking
+ * order. Keep input timestamps exact for replay. Round only the wire motion. */
+export interface RcFrame {
+  id: string;
+  phase: GroupRcView["phase"];
+  cars: Array<[
+    number: number, x: number, z: number, heading: number, speed: number, steering: number,
+    lap: number, gate: number, bumps: number, finishedAt: number, retired: boolean,
+    inputAt?: number, simulatedMs?: number,
+  ]>;
+}
+
+export function rcFrame(race: GroupRcView): RcFrame {
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  return {
+    id: race.id, phase: race.phase,
+    cars: race.racers.map(car => {
+      const row: RcFrame["cars"][number] = [
+        car.number, round(car.x), round(car.z), round(car.heading), round(car.speed), round(car.steering),
+        car.lap, car.gate, car.bumps, car.finishedAt, car.retired,
+      ];
+      if (car.driveAck) row.push(car.driveAck.inputAt, car.driveAck.simulatedMs);
+      return row;
+    }),
+  };
+}
+
+export function applyRcFrame(race: GroupRcView, frame: RcFrame): GroupRcView {
+  if (race.id !== frame.id) return race;
+  const grid = new Map(race.racers.map(car => [car.number, car]));
+  const racers: GroupRcRacer[] = [];
+  for (const [number, x, z, heading, speed, steering, lap, gate, bumps, finishedAt, retired, inputAt, simulatedMs] of frame.cars) {
+    const car = grid.get(number);
+    if (!car) return race;
+    racers.push({ ...car, x, z, heading, speed, steering, lap, gate, bumps, finishedAt, retired,
+      driveAck: inputAt !== undefined && simulatedMs !== undefined ? { inputAt, simulatedMs } : undefined });
+  }
+  return { ...race, phase: frame.phase, racers };
+}
+
 export interface GroupRcSummary {
   id: string;
   phase: GroupRcView["phase"];

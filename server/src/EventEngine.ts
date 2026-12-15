@@ -121,11 +121,13 @@ interface Presence {
   /** A page close is waiting for a short refresh grace before removal. */
   exitAt: number;
   activity: string;
+  beforeGame?: Pick<PlayerState, "floor" | "x" | "y" | "dir">;
   atConsole?: boolean;
   root?: boolean;
   b1Reply?: string;
 }
 export interface EventTransport {
+  cardsChanged(id: string): void;
   send(id: string, type: string, payload: unknown): void;
   broadcast(type: string, payload: unknown): void;
 }
@@ -194,7 +196,7 @@ export class EventEngine {
   private cluster = createCluster(this.mainframe.sampledAt);
   readonly cards = new CardGames(
     () => this.state.players,
-    (id, view) => this.transport.send(id, "cards:state", view),
+    id => this.transport.cardsChanged(id),
     (id, text) => this.toast(this.client(id), text, "warn"),
     this.recordGame,
     (id, floor) => this.relocate(id, floor),
@@ -480,7 +482,11 @@ export class EventEngine {
       player.name = this.uniqueName(cleanName(options?.name));
       player.preset = isPreset(options?.preset) ? options.preset : "custom";
       player.appearance = readAppearance(options?.appearance);
-      const spawn = SPAWNS[this.state.players.size % SPAWNS.length];
+      // Reserve places for concurrent joins, including guests whose socket
+      // handshake is still in progress. Reuse holes left by departing guests.
+      const occupants = [...this.state.players.values()].filter(p => p.floor === GROUND_FLOOR);
+      const spawn = SPAWNS.find(point => occupants.every(p =>
+        distance(point.x, point.z, p.x, p.y) >= PLAYER_RADIUS * 2)) ?? SPAWNS[occupants.length % SPAWNS.length];
       player.x = spawn.x;
       player.y = spawn.z;
       this.state.players.set(id, player);
@@ -2000,7 +2006,7 @@ export class EventEngine {
     return moving.length;
   }
 
-  private relocate(id: string, floor: FloorId, atElevator = false): void {
+  private relocate(id: string, floor: FloorId): void {
     const player = this.state.players.get(id);
     if (!player) return;
     const cardSeat = player.floor === CARD_TABLE.floor && isCardTableSeat(player.seatId);
@@ -2022,17 +2028,26 @@ export class EventEngine {
     player.usingComputer = false;
     player.moving = false;
     player.relocationId = (player.relocationId ?? 0) + 1;
-    if (floor !== player.floor || atElevator) {
+    const presence = this.presence.get(id)!;
+    const game = this.hostedActivity(id);
+    const origin = presence.beforeGame;
+    // A hosted game temporarily moves the entire room. Restore each safe
+    // standing spot on return instead of stacking everyone at the lift.
+    if (game) presence.beforeGame ??= { floor: player.floor, x: player.x, y: player.y, dir: player.dir };
+    else delete presence.beforeGame;
+    if (!game && origin?.floor === floor && isWalkable(origin.x, origin.y, PLAYER_RADIUS, floor)) {
+      Object.assign(player, origin);
+    } else if (floor !== player.floor) {
       player.floor = floor;
       player.x = ELEVATOR.landingX;
       player.y = ELEVATOR.z;
       player.dir = "left";
     }
     this.lastMove.set(id, { x: player.x, y: player.y, at: Date.now() });
-    this.presence.get(id)!.activity = this.hostedActivity(id) ?? "Exploring";
-    this.presence.get(id)!.atConsole = false;
-    this.presence.get(id)!.root = false;
-    this.presence.get(id)!.b1Reply = "";
+    presence.activity = game ?? "Exploring";
+    presence.atConsole = false;
+    presence.root = false;
+    presence.b1Reply = "";
   }
 
   private nearStation(player: PlayerState, station: StationDef): boolean {

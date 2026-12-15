@@ -19,7 +19,7 @@ import type { CardGameAction } from "@shared/cardGames";
 import type { PaperPlaneThrowPayload } from "@shared/paperPlanes";
 import type { DanceOffAction } from "@shared/danceOff";
 import type { PhotoBoothAction } from "@shared/photoBooth";
-import type { GroupRcAction } from "@shared/rcRace";
+import { applyRcFrame, type GroupRcAction } from "@shared/rcRace";
 import { SHOOTOUT_ID, type ShootoutAction } from "@shared/basketball";
 import { GROUP_SWAG_PANEL, type GroupSwagAction } from "@shared/swagSprint";
 import { GROUP_GOLF_PANEL, type GroupGolfAction } from "@shared/deskGolf";
@@ -29,6 +29,7 @@ import { bus } from "./bus";
 class NetClient {
   private socket: WebSocket | null = null;
   private connection = 0;
+  private readyConnection = 0;
   private intentionalLeave = false;
   private generation = 0;
   private heartbeat: number | undefined;
@@ -53,7 +54,16 @@ class NetClient {
   latest: OfficeView | null = null;
 
   get connected(): boolean {
-    return this.socket?.readyState === WebSocket.OPEN;
+    return this.socket?.readyState === WebSocket.OPEN && this.readyConnection === this.connection;
+  }
+  /** Changes only after the new socket has its authoritative baseline. */
+  get sessionVersion(): number {
+    return this.readyConnection;
+  }
+  private get canSendMotion(): boolean {
+    // The animation loop retries the latest state, including a release.
+    // Never build a queue of old positions or steering commands.
+    return this.connected && this.socket!.bufferedAmount < 1024;
   }
   /** Smoothed round-trip estimate from ping/pong samples. */
   get roundTripMs(): number {
@@ -120,6 +130,7 @@ class NetClient {
       // Cookies are shared by tabs; a reconnect must keep this tab's identity.
       url.searchParams.set("selfId", this.selfId);
       url.searchParams.set("updates", "delta");
+      url.searchParams.set("rc", "1");
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       const socket = new WebSocket(url);
       this.socket = socket;
@@ -138,8 +149,7 @@ class NetClient {
         }
         window.clearInterval(this.heartbeat);
         this.startClock();
-        this.sendPing();
-        this.heartbeat = window.setInterval(this.sendPing, 4_000);
+        this.pendingPings.clear();
       };
       socket.onmessage = (event) => {
         if (generation !== this.generation || connection !== this.connection) return;
@@ -149,6 +159,7 @@ class NetClient {
           hasSnapshot = true;
           this.latest = payload;
           this.players = new Map((payload as OfficeView).players.map((player) => [player.id, player]));
+          this.readyConnection = connection;
           bus.emit("snapshot", payload);
           if (!settled) {
             settled = true;
@@ -161,6 +172,8 @@ class NetClient {
             this.reconnectSince = 0;
             this.retryCount = 0;
             this.quietResume = false;
+            this.sendPing();
+            this.heartbeat = window.setInterval(this.sendPing, 4_000);
             this.activity(this.currentActivity);
             resolve();
           }
@@ -251,12 +264,20 @@ class NetClient {
   }
   private sendPing = (): void => {
     if (!this.connected) return;
+    if (this.pendingPings.size >= 3) {
+      // Wi-Fi can disappear without a close event. A closing TCP socket may
+      // linger, so start recovery without waiting for its close handshake.
+      window.clearInterval(this.heartbeat);
+      this.connection++;
+      this.socket?.close(4000, "Heartbeat timeout");
+      this.socket = null;
+      this.reconnectSince = Date.now();
+      bus.emit("toast", { text: "Connection stalled. Reconnecting to the event…", tone: "warn" });
+      this.reconnect(this.generation);
+      return;
+    }
     const seq = ++this.pingSeq;
     this.pendingPings.set(seq, performance.now());
-    if (this.pendingPings.size > 8) {
-      const oldest = this.pendingPings.keys().next().value;
-      if (oldest !== undefined) this.pendingPings.delete(oldest);
-    }
     const payload: PingPayload = { seq, at: Date.now() };
     this.send("ping", payload);
   };
@@ -264,7 +285,8 @@ class NetClient {
     if (!Number.isFinite(payload?.serverTime)) return;
     const seq = typeof payload.seq === "number" ? payload.seq : undefined;
     const sentAt = seq === undefined ? undefined : this.pendingPings.get(seq);
-    if (seq !== undefined) this.pendingPings.delete(seq);
+    // A pong on an ordered socket also proves the earlier pings made it through.
+    if (seq !== undefined) for (const key of this.pendingPings.keys()) if (key <= seq) this.pendingPings.delete(key);
     const now = performance.now();
     if (sentAt === undefined) {
       if (!this.clockStarted)
@@ -305,34 +327,37 @@ class NetClient {
       players = [...this.players.values()];
     }
     this.latest = { ...this.latest, ...delta.world, players, serverTime: delta.serverTime };
-    bus.emit(delta.players || delta.removed || delta.world ? "snapshot" : "motion", this.latest);
+    if (delta.rcFrame && this.latest.rcRace) this.latest.rcRace = applyRcFrame(this.latest.rcRace, delta.rcFrame);
+    bus.emit(delta.players || delta.removed || delta.world || delta.rcFrame ? "snapshot" : "motion", this.latest);
   }
 
+  private canReconnect(generation: number) {
+    return generation === this.generation && !this.intentionalLeave && !this.suspended &&
+      document.visibilityState !== "hidden" && !this.openingOrOpen;
+  }
   private reconnect(generation: number) {
-    if (generation !== this.generation || this.intentionalLeave || this.suspended) return;
-    if (document.visibilityState === "hidden") return;
+    if (!this.canReconnect(generation)) return;
     const delay = Math.min(5_000, 750 * 2 ** Math.min(this.retryCount, 3)) + Math.random() * 250;
     this.retryCount++;
     this.retry = window.setTimeout(() => {
       void this.tryReconnect(generation);
     }, delay);
   }
+  private get openingOrOpen(): boolean {
+    return this.socket?.readyState === WebSocket.CONNECTING || this.socket?.readyState === WebSocket.OPEN;
+  }
   private async tryReconnect(generation: number) {
-    if (generation !== this.generation || this.intentionalLeave || this.suspended) return;
-    if (document.visibilityState === "hidden") return;
+    if (!this.canReconnect(generation)) return;
     if (this.retryCount >= 2 && this.quietResume) {
       this.quietResume = false;
       bus.emit("toast", { text: "Reconnecting to your place in the office…", tone: "warn" });
     }
     if (this.retryCount >= 2) {
-      try {
-        const response = await fetch("/api/session", { cache: "no-store" });
-        if (response.status === 204) {
-          bus.emit("left", {});
-          return;
-        }
-      } catch {
-        /* The event server is unreachable. Keep trying. */
+      const response = await fetch("/api/session", { cache: "no-store", signal: AbortSignal.timeout(5000) }).catch(() => null);
+      if (!this.canReconnect(generation)) return;
+      if (response?.status === 204) {
+        bus.emit("left", {});
+        return;
       }
     }
     try {
@@ -344,8 +369,10 @@ class NetClient {
   private send(type: string, payload: unknown) {
     if (this.connected) this.socket!.send(JSON.stringify({ type, payload }));
   }
-  sendMove(payload: MovePayload) {
+  sendMove(payload: MovePayload): boolean {
+    if (!this.canSendMotion) return false;
     this.send("move", payload);
+    return true;
   }
   sendEmote(emote: EmoteId) {
     this.send("emote", { emote });
@@ -369,19 +396,22 @@ class NetClient {
   photoBooth(payload: PhotoBoothAction) {
     this.send("photo-booth", payload);
   }
-  rcRace(payload: GroupRcAction) {
+  rcRace(payload: GroupRcAction): boolean {
+    if (payload.action === "drive" && !this.canSendMotion) return false;
     if (!this.connected && payload.action === "leave") {
       bus.emit("toast", { text: "Reconnecting. Try leaving the race again in a moment.", tone: "warn" });
-      return;
+      return false;
     }
     this.send("rc-race", payload);
+    return true;
   }
-  shootout(payload: ShootoutAction) {
+  shootout(payload: ShootoutAction): boolean {
     if (!this.connected) {
       bus.emit("toast", { text: "Reconnecting to the shootout…", tone: "warn" });
-      return;
+      return false;
     }
     this.send(SHOOTOUT_ID, payload);
+    return true;
   }
   swagSprint(payload: GroupSwagAction): boolean {
     if (!this.connected) {
@@ -481,7 +511,8 @@ class NetClient {
       this.sendPing();
       return;
     }
-    if (this.socket?.readyState === WebSocket.CONNECTING) return;
+    // The socket may be open but still waiting for its initial snapshot.
+    if (this.openingOrOpen) return;
     window.clearTimeout(this.retry);
     this.retry = undefined;
     this.retryCount = 0;

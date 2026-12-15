@@ -13,7 +13,7 @@ import type { PersonalMountAction, PersonalMountState } from "./personalMounts";
 import type { PaperPlaneImpact, PaperPlaneThrowPayload, PaperPlaneView } from "./paperPlanes";
 import type { DanceOffAction, DanceOffView } from "./danceOff";
 import type { GroupPhoto, PhotoBoothAction, PhotoBoothView } from "./photoBooth";
-import type { GroupRcAction, GroupRcView, RcRaceResults } from "./rcRace";
+import type { GroupRcAction, GroupRcView, RcFrame, RcRaceResults } from "./rcRace";
 import type { EventScoring, EventStanding } from "./eventStandings";
 import type { ShootoutAction, ShootoutResults, ShootoutView } from "./basketball";
 import type { GroupSwagAction, GroupSwagResults, GroupSwagView } from "./swagSprint";
@@ -91,6 +91,7 @@ export interface OfficeDelta {
   removed?: string[];
   world?: Partial<OfficeWorld>;
   motion?: PlayerMotion[];
+  rcFrame?: RcFrame;
 }
 
 export interface BoardNote {

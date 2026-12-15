@@ -39,6 +39,7 @@ export class BasketballGame {
   private flight: BasketballFlight | null = null;
   private displayTime = 0;
   private launchedAt = 0;
+  private pending: { attempt: number; yaw: number; pitch: number; retryAt: number } | null = null;
   private results: readonly boolean[] = [];
   private published: BasketballRound | null = null;
 
@@ -74,9 +75,15 @@ export class BasketballGame {
       const match = net.latest?.shootout;
       const player = match?.players.find((entry) => entry.id === net.selfId);
       const now = net.serverNow();
-      if (!match || match.id !== this.shootoutId || !player || player.shot || player.results.length >= BASKETBALL.shots.length ||
+      if (!match || match.id !== this.shootoutId || !player || this.pending || player.shot || player.results.length >= BASKETBALL.shots.length ||
         now < match.startsAt || now >= match.endsAt) return;
-      net.shootout({ action: "shoot", shootoutId: match.id, attempt: player.results.length, yaw: this.yaw, pitch: this.pitch });
+      const aim = { attempt: player.results.length, yaw: this.yaw, pitch: this.pitch };
+      if (net.shootout({ action: "shoot", shootoutId: match.id, ...aim })) {
+        this.pending = { ...aim, retryAt: performance.now() + 2000 };
+        this.beginFlight(aim.attempt, aim.yaw, aim.pitch);
+        this.launchedAt = now;
+        this.updateShootout();
+      }
       return;
     }
     if (this.flight || this.results.length >= BASKETBALL.shots.length) return;
@@ -94,7 +101,7 @@ export class BasketballGame {
 
   update(dt: number): void {
     if (this.shootoutId) {
-      this.updateShootout();
+      this.updateShootout(dt);
       return;
     }
     if (!this.flight) return;
@@ -106,7 +113,7 @@ export class BasketballGame {
     this.publish({ results: this.results, inFlight: false, ready: this.results.length < BASKETBALL.shots.length });
   }
 
-  private updateShootout(): void {
+  private updateShootout(dt = 0): void {
     const match = net.latest?.shootout;
     const player = match?.players.find((entry) => entry.id === net.selfId);
     if (!match || match.id !== this.shootoutId || !player) return;
@@ -114,11 +121,21 @@ export class BasketballGame {
     this.results = player.results;
     if (player.shot) {
       const shot = player.shot;
-      if (!this.flight || this.launchedAt !== shot.launchedAt) {
-        this.launchedAt = shot.launchedAt;
+      const predicted = this.pending?.attempt === shot.attempt && this.pending.yaw === shot.yaw &&
+        this.pending.pitch === shot.pitch;
+      if (!this.flight || (!predicted && this.launchedAt !== shot.launchedAt)) {
         this.beginFlight(shot.attempt, shot.yaw, shot.pitch);
       }
-      this.drawFlight(Math.max(0, now - shot.launchedAt) / 1000);
+      this.pending = null;
+      this.launchedAt = shot.launchedAt;
+    } else if (this.pending && (player.results.length !== this.pending.attempt || performance.now() >= this.pending.retryAt)) {
+      this.pending = null;
+    }
+    if (player.shot || this.pending) {
+      // Continue the local arc on acknowledgement. Never replay the release
+      // or award a basket until the server resolves the attempt.
+      this.displayTime = Math.max(this.displayTime + dt, (now - this.launchedAt) / 1000);
+      this.drawFlight(this.displayTime);
     } else {
       this.flight = null;
       this.ball.visible = false;
@@ -126,8 +143,9 @@ export class BasketballGame {
     const elapsed = now - match.startsAt;
     const secondsLeft = Math.max(0, Math.ceil((match.endsAt - Math.max(now, match.startsAt)) / 1000));
     const countdown = elapsed < 0 ? String(Math.ceil(-elapsed / 1000)) : elapsed < 850 ? "GO!" : undefined;
-    this.publish({ results: this.results, inFlight: Boolean(player.shot), secondsLeft, countdown,
-      ready: elapsed >= 0 && secondsLeft > 0 && !player.shot && player.results.length < BASKETBALL.shots.length });
+    const inFlight = Boolean(player.shot || this.pending);
+    this.publish({ results: this.results, inFlight, secondsLeft, countdown,
+      ready: elapsed >= 0 && secondsLeft > 0 && !inFlight && player.results.length < BASKETBALL.shots.length });
   }
 
   private beginFlight(attempt: number, yaw: number, pitch: number): void {

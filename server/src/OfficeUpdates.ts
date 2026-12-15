@@ -1,11 +1,23 @@
 import { type FloorId } from "../../shared/constants";
 import type { OfficeDelta, OfficeView, OfficeWorld, PlayerMotion } from "../../shared/protocol";
+import { rcFrame, type GroupRcView } from "../../shared/rcRace";
 
 /** Compare once per broadcast. The live game mutates nested world state in place. */
 export class OfficeUpdates {
   private players = new Map<string, { floor: FloorId; profile: string; motion: PlayerMotion }>();
   private readonly sections = new Map<keyof OfficeWorld, string>();
   private eventStandings?: OfficeWorld["eventStandings"];
+  private raceId?: string;
+  private readonly grid = new Map<number, string>();
+
+  private sameGrid(race: GroupRcView | null) {
+    if (race && race.id === this.raceId && this.grid.size === race.racers.length &&
+        race.racers.every(car => this.grid.get(car.number) === car.id)) return true;
+    this.raceId = race?.id;
+    this.grid.clear();
+    for (const car of race?.racers ?? []) this.grid.set(car.number, car.id);
+    return false;
+  }
 
   collect(view: OfficeView) {
     const { players, serverTime, ...sections } = view;
@@ -55,7 +67,14 @@ export class OfficeUpdates {
       }
       this.collectSection(delta, sections, key);
     }
-    return { delta, motionByFloor };
+    // A join, withdrawal or new race needs a fresh roster, even if the number
+    // of cars didn't change. Older clients still receive the full race.
+    let compact: OfficeDelta | undefined;
+    if (this.sameGrid(view.rcRace) && delta.world?.rcRace) {
+      const { rcRace, ...rest } = delta.world;
+      compact = { ...delta, world: Object.keys(rest).length ? rest : undefined, rcFrame: rcFrame(rcRace) };
+    }
+    return { delta, compact, motionByFloor };
   }
 
   private collectSection<Key extends keyof OfficeWorld>(delta: OfficeDelta, sections: OfficeWorld, key: Key): void {

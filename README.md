@@ -609,6 +609,42 @@ layout and visual checks. The lab is a separate dev entry and is kept out of the
 production build by `npm run check:prod`. Some legacy office specs still use
 the pre-access-code join flow; update the spec you touch.
 
+### Rehearsing a team event
+
+Use an empty local office for the rehearsal. The tests add guests, change peak
+attendance and use host controls. For a disposable database, build the client,
+then run `npm run dev:server -- --persist-to "$(mktemp -d)"` and
+`npm run dev:client` in separate terminals. Run these checks one at a time.
+
+```bash
+npm run test:e2e -- tests/crowd.e2e.ts
+node scripts/load-test.mjs --players 24 --hz 10 --seconds 180
+```
+
+The Playwright rehearsal uses one rendered office and 19 independent browser
+clients. It checks a shared sign-in burst, held replies, reconnects, game
+updates and results. The walking test reports ping times, traffic per player,
+position corrections and socket failures. Look for all guests connected,
+roughly 10 moves per second per guest and no corrections or failed sockets.
+
+Local ping times exclude the venue network. Before the event, run the walking
+test from the venue with `--url` pointing at a separate preview deployment.
+Try a practice round on the presenting laptop with screen sharing on.
+
+For a 20-person demo, keep the game visible and put `/admin` on a second
+screen or device. Switching tabs marks your player away.
+
+1. Let everyone sign in and load the office. Check **Online now** in the
+   dashboard. Use **Players → Gather everyone at reception** for a group wave.
+2. Under **Group games**, check **Start hosted games as practice** and open
+   **Basketball Shootout**. Everyone gets five shots in one minute. Uncheck
+   practice before the first scored round.
+3. For a race, start **Group RC race**. For a talking game, choose
+   **The Long Table**. Stop sharing the player screen for cards so the
+   speaker's private draw stays secret.
+
+If a round gets stuck, end it from **Group games** and gather everyone again.
+
 ## Game Lab
 
 The dev-only Game Lab mounts one real station activity in a stripped Three.js

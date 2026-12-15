@@ -4,7 +4,7 @@ import { BASEMENT_FLOOR, PLAYER_RADIUS } from "./constants";
 import { EQUIPMENT } from "./serverRoom";
 import { OPERATIONS, REAR } from "./serverLayout";
 import { POWER_PANEL, DISK_ARRAY } from "./serverLayout";
-import { ELEVATOR, OFFICE, OFFICE_LEVELS, circleIntersectsRect, distance, isWalkable, nearestStation } from "./world";
+import { ELEVATOR, OFFICE, OFFICE_LEVELS, SPAWNS, circleIntersectsRect, distance, isWalkable, nearestStation } from "./world";
 
 test("circleIntersectsRect covers overlap, edge contact and clearance", () => {
   const rect = { x: 0, z: 0, w: 2, d: 2 };
@@ -18,6 +18,16 @@ test("isWalkable keeps the elevator landing inside and rejects the outside", () 
   assert.equal(isWalkable(ELEVATOR.landingX, ELEVATOR.z), true);
   assert.equal(isWalkable(OFFICE.minX - 0.5, 0), false);
   assert.equal(isWalkable(0, OFFICE.maxZ + 0.5), false);
+});
+
+test("a full team can arrive at reception without overlapping each other or furniture", () => {
+  assert.ok(SPAWNS.length >= 24);
+  for (const [i, spot] of SPAWNS.entries()) {
+    assert.ok(isWalkable(spot.x, spot.z, PLAYER_RADIUS));
+    for (const other of SPAWNS.slice(0, i)) {
+      assert.ok(distance(spot.x, spot.z, other.x, other.z) >= PLAYER_RADIUS * 2);
+    }
+  }
 });
 
 test("distance is plain euclidean", () => {

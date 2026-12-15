@@ -244,6 +244,7 @@ export class OfficeScene {
   private readonly requestedRcPits = new WeakSet<THREE.Group>();
   private readonly remotes = new Map<string, RemoteEntry>();
   private syncedPlayers: OfficeView | null = null;
+  private sessionVersion = 0;
   private readonly offs: Array<() => void> = [];
 
   private localX = 0;
@@ -601,6 +602,12 @@ export class OfficeScene {
 
     const selfId = state.selfId ?? net.selfId;
     const self = view.players.find((player) => player.id === selfId);
+    const reconnected = this.sessionVersion !== net.sessionVersion;
+    if (reconnected) {
+      this.sessionVersion = net.sessionVersion;
+      this.seatPrediction = null;
+      this.seatApproach = null;
+    }
     this.reconcileSeatPrediction(self);
     const serverTime = net.serverNow();
     const dance = view.danceOff;
@@ -738,7 +745,7 @@ export class OfficeScene {
     const poseChanged = effectiveSeatId !== this.localSeatId || self.drinking !== this.localDrinking || eating !== this.localEating ||
       mountKind !== (this.localRiding ?? this.localPersonalMount?.kind ?? null) ||
       personalKey !== localPersonalKey || dancing !== this.localDancing;
-    if (fresh || floorChanged || relocated || (poseChanged && !this.seatPrediction)) {
+    if (fresh || reconnected || floorChanged || relocated || (poseChanged && !this.seatPrediction)) {
       this.localX = this.lastSentX = self.x;
       this.localZ = this.lastSentZ = self.y;
       this.localDir = this.lastSentDir = self.dir;
@@ -1054,7 +1061,7 @@ export class OfficeScene {
     if (state.screen !== "game") return;
 
     const blocked =
-      this.localSeatId !== "" || this.localDrinking || this.localEating || this.localDancing ||
+      !net.connected || this.localSeatId !== "" || this.localDrinking || this.localEating || this.localDancing ||
       Boolean(state.emoteWheel || state.rosterOpen || state.elevatorOpen || state.worldPanel || state.scoreboard);
 
     let forwardInput = 0;
@@ -1123,13 +1130,13 @@ export class OfficeScene {
       this.localMoving !== this.lastSentMoving;
     if (!changed || (!immediately && time - this.lastSendAt < this.moveSendEveryMs)) return;
 
-    net.sendMove({
+    if (!net.sendMove({
       floor: this.floor,
       x: round(this.localX),
       y: round(this.localZ),
       dir: this.localDir,
       moving: this.localMoving,
-    });
+    })) return;
     this.lastSendAt = time;
     this.lastSentX = this.localX;
     this.lastSentZ = this.localZ;
@@ -1476,6 +1483,9 @@ export class OfficeScene {
       this.lastInteraction?.id === choice.id && this.lastInteraction.label === choice.label) return;
     this.lastInteractAt = now;
     this.lastInteraction = choice;
+    // A prompt can appear between walk packets. Put the approach position on
+    // the same ordered socket before the server checks reach, even at 10 Hz.
+    this.sendMove(now, true);
     if (!choice.network) this.localInteraction(choice.id);
     else if (choice.id === "stand") this.tryStand();
     else {

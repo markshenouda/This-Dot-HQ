@@ -126,7 +126,7 @@ class CardRoom {
 
   constructor(
     private officePlayers: () => ReadonlyMap<string, OfficePlayer>,
-    private send: (id: string, view: CardGamesView) => void,
+    private notify: (id: string) => void,
     private warn: (id: string, message: string) => void,
     private mode: CardGamesView["mode"] = "office",
     private recordGame?: RecordGame,
@@ -165,13 +165,13 @@ class CardRoom {
   }
 
   private playerName(id: string): string { return this.officePlayers().get(id)?.name ?? "Coworker"; }
-  private playerView(player: Seat) {
-    const office = this.officePlayers().get(player.id);
+  private playerView(player: Seat, office: OfficePlayer | undefined) {
     return { id: player.id, name: office?.name ?? "Coworker", connected: office?.connected === true, score: player.score,
       ...(office?.isComputer ? { isComputer: true } : {}) };
   }
 
   viewFor(viewerId: string, now = Date.now()): CardGamesView {
+    const players = this.officePlayers();
     const clash = this.clash;
     const bluff = this.bluff;
     return {
@@ -181,7 +181,7 @@ class CardRoom {
         phase: clash.phase, hostId: clash.hostId, round: clash.round, roundKey: clash.roundKey,
         deadline: clash.deadline, winners: [...clash.winners],
         players: clash.players.map((player) => ({
-          ...this.playerView(player), family: player.family, stage: player.stage, hp: player.hp,
+          ...this.playerView(player, players.get(player.id)), family: player.family, stage: player.stage, hp: player.hp,
           maxHp: clashStats(player.stage).maxHp, energy: player.energy, weakened: player.weakened,
           ready: Object.hasOwn(clash.choices, player.id),
         })),
@@ -193,7 +193,7 @@ class CardRoom {
         roundKey: bluff.roundKey, deadline: bluff.deadline, speakerId: bluff.speakerId,
         claimId: bluff.claimId, winners: [...bluff.winners],
         players: bluff.players.map((player) => ({
-          ...this.playerView(player),
+          ...this.playerView(player, players.get(player.id)),
           ready: player.id === bluff.speakerId ? bluff.claimId !== null : Object.hasOwn(bluff.votes, player.id),
         })),
         // The draw and other players' votes never leave the server before the reveal.
@@ -208,7 +208,7 @@ class CardRoom {
     const now = Date.now();
     this.scheduleComputers(now);
     for (const [id, player] of this.officePlayers()) {
-      if (player.connected && !player.isComputer) this.send(id, this.viewFor(id, now));
+      if (player.connected && !player.isComputer) this.notify(id);
     }
   }
 
@@ -691,16 +691,15 @@ export class CardGames {
 
   constructor(
     private officePlayers: () => ReadonlyMap<string, OfficePlayer & { floor: FloorId }>,
-    private send: (id: string, view: CardGamesView) => void,
+    private notify: (id: string) => void,
     private warn: (id: string, message: string) => void,
     private recordGame: RecordGame,
     private place: (id: string, floor: FloorId) => void,
     private profileFor: (id: string) => string | undefined,
     scoreClash: () => boolean,
   ) {
-    this.office = new CardRoom(officePlayers, (id, view) => {
-      if (this.inDuel(id)) this.send(id, { ...view, duelLock: this.duel!.locks.get(id) });
-      else if (!this.solo.has(id) && !this.eventTableFor(id)) this.send(id, view);
+    this.office = new CardRoom(officePlayers, id => {
+      if (!this.solo.has(id) && !this.eventTableFor(id)) this.notify(id);
     }, warn, "office", recordGame, scoreClash);
   }
 
@@ -804,7 +803,7 @@ export class CardGames {
 
   private makeEventTable(seats: CardEventSeat[], format: CardEventFormat): CardRoom {
     return new CardRoom(() => new Map(seats.map(({ id, name, left }) =>
-      [id, { name, connected: !left && this.officePlayers().get(id)?.connected === true }])), this.send, this.warn,
+      [id, { name, connected: !left && this.officePlayers().get(id)?.connected === true }])), this.notify, this.warn,
       format === "long-table" ? "long-table" : "event");
   }
 
@@ -841,7 +840,7 @@ export class CardGames {
       const t = this.duel;
       withdraw(t, id, now);
       if (returnToOffice) this.place(id, t.players.get(id)!.returnFloor);
-      if (this.officePlayers().get(id)?.connected) this.send(id, this.viewFor(id, now));
+      if (this.officePlayers().get(id)?.connected) this.notify(id);
       const reason = tickDuel(t, now);
       if (reason) this.finishDuel(t, reason, now);
       return;
@@ -853,7 +852,7 @@ export class CardGames {
     if (returnToOffice) this.place(id, seat.returnFloor);
     // Remove the seat from the turn order instead of waiting out a claim/vote timeout.
     table.room.remove(id, now);
-    if (this.officePlayers().get(id)?.connected) this.send(id, this.viewFor(id, now));
+    if (this.officePlayers().get(id)?.connected) this.notify(id);
     table.room.publish();
   }
 
@@ -910,8 +909,8 @@ export class CardGames {
       const owner = this.officePlayers().get(ownerId);
       if (owner) players.set(ownerId, owner);
       return players;
-    }, (id, view) => {
-      if (id === ownerId) this.send(ownerId, view);
+    }, id => {
+      if (id === ownerId) this.notify(ownerId);
     }, (id, message) => {
       if (id === ownerId) this.warn(ownerId, message);
     }, "solo");
@@ -925,7 +924,7 @@ export class CardGames {
       if (game !== "dot-clash" || payload.eventId !== this.duel.id) return;
       if (payload.action === "leave-duel") this.leaveEvent(id, true, now);
       else if (payload.action === "duel" && lockDuel(this.duel, id, payload, now))
-        this.send(id, this.viewFor(id, now));
+        this.notify(id);
       return;
     }
     if (payload.action === "duel" || payload.action === "leave-duel") return;
@@ -950,7 +949,7 @@ export class CardGames {
     }
     if (payload.action === "office" || (payload.action === "leave" && this.solo.has(id))) {
       this.solo.delete(id);
-      this.send(id, this.office.viewFor(id, now));
+      this.notify(id);
       return;
     }
     (this.solo.get(id)?.room ?? this.office).handle(id, payload, now);
@@ -976,7 +975,7 @@ export class CardGames {
   remove(id: string, now = Date.now()) {
     const leftSolo = this.solo.delete(id);
     this.office.remove(id, now);
-    if (leftSolo && this.officePlayers().get(id)?.connected) this.send(id, this.office.viewFor(id, now));
+    if (leftSolo && this.officePlayers().get(id)?.connected) this.notify(id);
   }
 
   serialize(): CardGamesSaved {
