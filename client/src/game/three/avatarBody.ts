@@ -1,8 +1,37 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import type { BodyShape } from "@shared/avatar";
 
 type Material = THREE.MeshStandardMaterial;
 type HandGesture = "heart" | "thumbsup" | "shrug" | "raised";
+
+// Widths relative to the original model. The shoulder and hem can vary
+// independently without changing the joint heights used by seats and mounts.
+export const BODY_PROPORTIONS = {
+  a: { shoulders: 1,    hem: 1,    hips: 1,    stance: 1,    arm: 1,    thigh: 1,    calf: 1 },
+  b: { shoulders: 0.86, hem: 1.08, hips: 1.12, stance: 1,    arm: 0.92, thigh: 1.11, calf: 0.96 },
+  c: { shoulders: 1.14, hem: 1.1,  hips: 1.21, stance: 1.08, arm: 1.13, thigh: 1.24, calf: 1.07 },
+} satisfies Record<BodyShape, Record<string, number>>;
+
+/** Fit clothing and seams in the limb's local frame. Keep the joints themselves
+ * unscaled so rotating hands, held props and feet retain their proportions. */
+export function fitLimb(limb: THREE.Group, top: number, bottom = top) {
+  if (top === 1 && bottom === 1) return;
+  for (const mesh of limb.children) {
+    if (!(mesh instanceof THREE.Mesh)) continue;
+    if (top === bottom) {
+      mesh.position.x *= top;
+      mesh.scale.x *= top;
+      continue;
+    }
+    const vertices = mesh.geometry.getAttribute("position");
+    for (let i = 0; i < vertices.count; i++) {
+      const y = mesh.position.y + vertices.getY(i);
+      const scale = THREE.MathUtils.lerp(bottom, top, THREE.MathUtils.smoothstep(y, -0.35, 0));
+      vertices.setX(i, (vertices.getX(i) + mesh.position.x) * scale - mesh.position.x);
+    }
+  }
+}
 
 export interface Arm {
   pivot: THREE.Group;
@@ -56,14 +85,15 @@ export function createAvatarParts(track?: (geometry: THREE.BufferGeometry, mater
     return mesh;
   }
 
-  function addTorso(body: THREE.Group, jacket: Material, widthScale = 1, relaxed = false, overshirt = false) {
-    const torsoW = (relaxed ? 0.50 : 0.475) * widthScale;
+  function addTorso(body: THREE.Group, jacket: Material, shoulders: number, hem: number, relaxed: boolean, overshirt: boolean) {
+    const torsoW = (relaxed ? 0.50 : 0.475) * shoulders;
     const torso = addRounded(body, torsoW, overshirt ? 0.58 : 0.555,
       relaxed ? 0.285 : 0.263, 0.079, jacket, 0, 1.16, 0);
     const vertices = torso.geometry.getAttribute("position");
     for (let i = 0; i < vertices.count; i += 1) {
       const height = vertices.getY(i) / 0.2775;
-      vertices.setX(i, vertices.getX(i) * (0.94 + height * 0.12));
+      const width = THREE.MathUtils.lerp(0.82 * hem / shoulders, 1.06, (height + 1) / 2);
+      vertices.setX(i, vertices.getX(i) * width);
       vertices.setZ(i, vertices.getZ(i) * (1 + height * 0.07));
     }
   }
@@ -196,8 +226,9 @@ export function createAvatarParts(track?: (geometry: THREE.BufferGeometry, mater
     return { pivot: arm, joint: elbow, poseHand, poseForPhoto };
   }
 
-  function addHips(body: THREE.Group, pants: Material, widthScale = 1) {
-    addRounded(body, 0.345 * widthScale, 0.18, 0.242, 0.047, pants, 0, 0.87, 0);
+  function addHips(body: THREE.Group, pants: Material, widthScale: number, skirt = false) {
+    // Tuck the corners of the hip block inside the skirt's oval waistband.
+    addRounded(body, (skirt ? 0.3 : 0.345) * widthScale, 0.18, skirt ? 0.20 : 0.242, 0.047, pants, 0, 0.87, 0);
   }
 
   function makeLeg(x: number, fabric: Material, bare = false, joggers = false) {

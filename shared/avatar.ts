@@ -1,3 +1,6 @@
+export const BODY_SHAPES = { a: "Shape A", b: "Shape B", c: "Shape C" } as const;
+export type BodyShape = keyof typeof BODY_SHAPES;
+
 export const SKIN_TONES = {
   fair: { label: "Fair", color: 0xf6d9c3 },
   ivory: { label: "Ivory", color: 0xf1c6a4 },
@@ -136,6 +139,7 @@ export const ACCESSORIES = { ...EVERYDAY_ACCESSORIES, santaHat: "Santa hat", ...
 export type HairStyle = keyof typeof HAIR_STYLES;
 
 export interface AvatarAppearance {
+  bodyShape: BodyShape;
   skin: keyof typeof SKIN_TONES;
   hairColor: keyof typeof HAIR_COLORS;
   hairStyle: HairStyle;
@@ -163,6 +167,7 @@ export function randomAppearance(): AvatarAppearance {
   };
   const facialHair = Math.random() < 0.55 ? "none" : pick(FACIAL_HAIR_STYLES);
   return {
+    bodyShape: pick(BODY_SHAPES),
     skin: pick(SKIN_TONES),
     hairColor: pick(HAIR_COLORS),
     hairStyle: pick(HAIR_STYLES),
@@ -188,19 +193,19 @@ function isOption<Key extends string>(options: Record<Key, unknown>, value: unkn
 
 export function readAppearance(value: unknown): AvatarAppearance | null {
   if (!value || typeof value !== "object") return null;
-  // Older saved looks and clients keep their original T-shirt and dark trousers.
+  // Older saved looks keep the original proportions and clothing.
   const candidate: Record<string, unknown> = {
-    outfitStyle: "tee", bottoms: "trousers", bottomColor: "charcoal", shoes: "espresso",
+    bodyShape: "a", outfitStyle: "tee", bottoms: "trousers", bottomColor: "charcoal", shoes: "espresso",
     accessory: "none", earrings: false, mustache: false,
     ...value as Record<string, unknown>,
   };
-  const { skin, hairColor, hairStyle, outfit, glasses, outfitStyle, bottoms, bottomColor,
+  const { bodyShape, skin, hairColor, hairStyle, outfit, glasses, outfitStyle, bottoms, bottomColor,
     shoes, accessory, earrings, mustache } = candidate;
   const facialHair = candidate.facialHair ?? (mustache === true ? "mustache" : "none");
   const accessoryColor = candidate.accessoryColor ?? outfit;
   const detailColor = candidate.detailColor ?? "cream";
   const shoeStyle = candidate.shoeStyle ?? "loafers";
-  if (!isOption(SKIN_TONES, skin) || !isOption(HAIR_COLORS, hairColor) ||
+  if (!isOption(BODY_SHAPES, bodyShape) || !isOption(SKIN_TONES, skin) || !isOption(HAIR_COLORS, hairColor) ||
       !isOption(HAIR_STYLES, hairStyle) || !isOption(OUTFIT_COLORS, outfit) || typeof glasses !== "boolean" ||
       !isOption(OUTFIT_STYLES, outfitStyle) || !isOption(BOTTOM_STYLES, bottoms) ||
       !isOption(BOTTOM_COLORS, bottomColor) || !isOption(SHOE_COLORS, shoes) || !isOption(SHOE_STYLES, shoeStyle) ||
@@ -209,7 +214,7 @@ export function readAppearance(value: unknown): AvatarAppearance | null {
       !isOption(FACIAL_HAIR_STYLES, facialHair) || typeof earrings !== "boolean" || typeof mustache !== "boolean") {
     return null;
   }
-  return { skin, hairColor, hairStyle, outfit, glasses, outfitStyle, bottoms, bottomColor,
+  return { bodyShape, skin, hairColor, hairStyle, outfit, glasses, outfitStyle, bottoms, bottomColor,
     shoes, shoeStyle, detailColor, accessory, accessoryColor, earrings, facialHair, mustache: facialHair === "mustache" };
 }
 

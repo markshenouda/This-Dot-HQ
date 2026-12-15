@@ -106,6 +106,38 @@ test("raised hands stay above and in front of the elbows in the booth", async ({
   }
 });
 
+test("body shapes change shoulder width while the heart pose still meets in the middle", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/lab.html?game=cup-catch&seed=3");
+  const [a, b, c] = await page.evaluate(async () => {
+    const { PhotoBoothCamera, BOOTH_IMAGE } = await import("/src/game/three/PhotoBoothCamera.ts");
+    const camera = new PhotoBoothCamera();
+    const canvas = Object.assign(document.createElement("canvas"), BOOTH_IMAGE);
+    try {
+      return ["a", "b", "c"].map(bodyShape => {
+        const appearance = { bodyShape, skin: "tan", hairStyle: "short", hairColor: "brown", outfit: "teal" };
+        camera.preview(canvas, [{ id: "1", name: "Sam", preset: "custom", appearance, reaction: "smile", pose: "heart" }]);
+        const hand = camera.scene.getObjectByName("left-hand");
+        const shoulder = hand.parent.parent;
+        // Check the innermost point of the thumb against the centered portrait.
+        const thumb = hand.getObjectByName("thumb");
+        const vertices = thumb.geometry.getAttribute("position");
+        const point = thumb.position.clone();
+        let tip = Infinity;
+        for (let i = 0; i < vertices.count; i++) {
+          tip = Math.min(tip, point.fromBufferAttribute(vertices, i).applyMatrix4(thumb.matrixWorld).x);
+        }
+        return { shoulder: shoulder.getWorldPosition(point).x, tip };
+      });
+    } finally {
+      camera.dispose();
+    }
+  });
+  expect(b.shoulder).toBeLessThan(a.shoulder);
+  expect(c.shoulder).toBeGreaterThan(a.shoulder);
+  for (const pose of [a, b, c]) expect(Math.abs(pose.tip)).toBeLessThan(0.01);
+});
+
 test("the shutter prints the selected pose even mid-animation and resets hands for retakes", async ({ page }) => {
   await page.goto("/lab.html?game=cup-catch&seed=3");
   const result = await page.evaluate(async (poses) => {

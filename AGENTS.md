@@ -1,16 +1,19 @@
 # Repository instructions
 
-Verify behavior with Playwright, the Game Lab and the real browser. Unit tests
-are allowed only for pure logic; see below.
+Choose the checks below that match the change. Unit tests are allowed only
+for pure logic.
 
 ## Verification
 
-- Run `npm run test:fast` first (typecheck + pure logic + Game Lab). Add or
-  update a Playwright spec for the behavior you changed; run that spec while
-  iterating. Run `npm run test:e2e` before shipping. The full office suite is
-  slower than the lab because it boots the WebGL office. Some legacy specs still
-  use the pre-access-code join flow; update the spec you touch rather than
-  assuming the whole suite is green.
+- Run only the tests that cover behavior the change could reasonably break.
+  Include affected callers of shared code. Run a full suite such as
+  `npm run test:fast` or `npm run test:e2e` only when the change could affect
+  the whole suite or the user requests it.
+- Add or update a Playwright spec for changed behavior. Target the relevant
+  cases by file and test name, for example
+  `npx playwright test tests/lab.e2e.ts -g "Sticker Flick"`.
+  Some legacy specs still use the pre-access-code join flow. Update the spec
+  you touch.
 - Use the Game Lab for station-game mechanics and timers:
   `http://localhost:5173/lab.html?game=<id>`. It runs the real activity without
   the office, login, server or real-time clock. The lab is a separate dev entry;
@@ -36,4 +39,5 @@ are allowed only for pure logic; see below.
 Unit tests are allowed only for pure logic in `shared/**` and `server/src/**`
 that has no DOM, Three.js, network, storage or real timers. Inject `now` and
 plain data; do not mock modules. Do not unit-test React, rendering or the office
-scene. No coverage target. Run `npm run test:unit` for touched modules.
+scene. No coverage target. Run relevant test files directly, for example
+`npx tsx --test shared/rcRace.test.ts`.

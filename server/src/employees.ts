@@ -16,6 +16,7 @@ export interface EmployeeProfile {
 // Looks are editable approximations of the supplied photos, not exact portraits.
 // Unseen trousers and shoes use consistent defaults instead of invented details.
 const BASE_APPEARANCE: AvatarAppearance = {
+  bodyShape: "a",
   skin: "beige",
   hairColor: "brown",
   hairStyle: "short",
@@ -68,12 +69,12 @@ export const EMPLOYEES: readonly EmployeeProfile[] = [
   // Calendar entry: "LadyLeet Birthday". Tracy's public alias is confirmed at https://ladyleet.com/.
   employee("tracy", "Tracy", "23", {
     skin: "beige", hairColor: "black", hairStyle: "longStraight", outfit: "navy",
-    outfitStyle: "polo", detailColor: "navy",
-  }, { outfitStyle: "tee", detailColor: "cream" }),
+    bodyShape: "b", outfitStyle: "polo", detailColor: "navy", bottoms: "skirt",
+  }, { bodyShape: "a", outfitStyle: "tee", detailColor: "cream", bottoms: "trousers" }),
   employee("jamie", "Jamie", "16", {
     skin: "fair", hairColor: "lightBrown", hairStyle: "longStraight", outfit: "gray",
-    outfitStyle: "sweater", glasses: true, accessory: "headphones",
-  }),
+    bodyShape: "b", outfitStyle: "sweater", glasses: true, accessory: "headphones",
+  }, { bodyShape: "a" }),
   employee("ignacio", "Ignacio", "09", {
     skin: "olive", hairColor: "darkBrown", hairStyle: "curlyLong", outfit: "gray",
     outfitStyle: "overshirt", detailColor: "black", facialHair: "beard",
@@ -99,11 +100,12 @@ export const EMPLOYEES: readonly EmployeeProfile[] = [
   }, { hairStyle: "short", outfitStyle: "tee", detailColor: "cream" }),
   employee("linda", "Linda", "16", {
     skin: "fair", hairColor: "darkBrown", hairStyle: "longStraight", outfit: "white", glasses: true,
-    outfitStyle: "graphicTee", detailColor: "plum",
-  }, { outfitStyle: "tee", detailColor: "cream" }),
+    bodyShape: "b", outfitStyle: "graphicTee", detailColor: "plum",
+  }, { bodyShape: "a", outfitStyle: "tee", detailColor: "cream" }),
   employee("eva", "Eva", "04", {
     skin: "fair", hairColor: "lightBrown", hairStyle: "longStraight", outfit: "burgundy", glasses: true,
-  }, { outfit: "coral" }),
+    bodyShape: "b", bottoms: "skirt",
+  }, { bodyShape: "a", outfit: "coral", bottoms: "trousers" }),
   employee("luke", "Luke", "05", {
     skin: "fair", hairColor: "brown", hairStyle: "longStraight", outfit: "cream",
     outfitStyle: "overshirt", detailColor: "black", facialHair: "stubble", accessory: "cap", accessoryColor: "black",

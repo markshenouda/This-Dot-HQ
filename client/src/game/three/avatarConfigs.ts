@@ -1,6 +1,7 @@
 import { BOTTOM_COLORS, HAIR_COLORS, isHolidayTop, OUTFIT_COLORS, SHOE_COLORS, SKIN_TONES, type AvatarAppearance, type HairStyle } from "@shared/avatar";
 
 export interface AvatarLook {
+  bodyShape?: AvatarAppearance["bodyShape"];
   skin: number;
   hair: number;
   hairStyle: HairStyle;
@@ -146,6 +147,7 @@ export function lookForPlayer(preset: string, appearance: AvatarAppearance | nul
   const layered = style === "jacket" || style === "overshirt" || style === "bomber";
   return {
     ...AVATAR_LOOKS.custom,
+    bodyShape: appearance.bodyShape,
     skin: SKIN_TONES[appearance.skin].color,
     hair: HAIR_COLORS[appearance.hairColor].color,
     hairStyle: appearance.hairStyle,

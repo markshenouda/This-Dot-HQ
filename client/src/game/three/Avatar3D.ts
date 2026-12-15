@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { createAvatarParts, type PlayerArm } from "./avatarBody";
+import { BODY_PROPORTIONS, createAvatarParts, fitLimb, type PlayerArm } from "./avatarBody";
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { isHolidaySweater, isHolidayTop, type HolidayTop } from "@shared/avatar";
 import type { Direction, EmoteId } from "@shared/constants";
@@ -475,8 +475,9 @@ export class Avatar3D {
       const [pitch, spread, twist, bend] = target;
       // Open folded arms partway while passing the face in either direction.
       const clearance = Math.abs(start.x - pitch) > 1.3 && Math.max(-startBend, bend) > 1;
-      // Pull wider shoulders inward so the heart still meets in the middle.
-      const inset = pose === "heart" ? (Math.abs(arm.pivot.position.x) - 0.235) * 2.8 : 0;
+      // With the elbow folded for the heart, a radian of shoulder spread
+      // moves the fingertips about 0.196 m horizontally.
+      const inset = pose === "heart" ? (Math.abs(arm.pivot.position.x) - 0.235) / 0.196 : 0;
       return (amount: number) => {
         shoulder.set(
           THREE.MathUtils.lerp(start.x, pitch, amount),
@@ -894,44 +895,48 @@ export class Avatar3D {
     const lip = this.mat(0x8a4a44, { roughness: 0.7 });
     const detail = this.mat(look.detailColor ?? 0xe7ddc4, { roughness: 0.85 });
 
-    const widthScale =
-      look.build === "broad" ? 1.1 : look.build === "slim" ? 0.93 : 1;
+    const shape = BODY_PROPORTIONS[look.bodyShape ?? "a"];
+    const build = look.build === "broad" ? 1.1 : look.build === "slim" ? 0.93 : 1;
+    const widthScale = build * shape.shoulders;
+    const hem = build * shape.hem;
+    const hips = build * shape.hips;
 
     const contrast = this.mat(
       new THREE.Color(look.jacket ?? look.shirt).multiplyScalar(0.7).getHex(),
       { roughness: 0.9 },
     );
     const brass = this.mat(0xd8b46a, { roughness: 0.34, metalness: 0.48 });
-    this.parts.addHips(this.body, pants, widthScale);
+    this.parts.addHips(this.body, pants, look.skirt ? hem : hips, look.skirt);
     let skirt: THREE.Mesh | null = null;
     if (look.skirt) {
-      skirt = this.makeSkirt(widthScale, look.pants);
+      skirt = this.makeSkirt(hem, look.pants);
       skirt.position.y = 0.852;
       this.body.add(skirt);
     } else if (look.bottomStyle === "joggers") {
       const waistband = this.mat(pants.color.clone().multiplyScalar(0.72).getHex(), { roughness: 0.9 });
-      this.addRounded(this.body, 0.35 * widthScale, 0.045, 0.25, 0.012, waistband, 0, 0.92, 0);
+      this.addRounded(this.body, 0.35 * hips, 0.045, 0.25, 0.012, waistband, 0, 0.92, 0);
       for (const side of [-1, 1]) this.addRounded(this.body, 0.007, 0.064, 0.007, 0.003, white, side * 0.015, 0.895, 0.13, 0, 0, side * 0.10);
     } else if (!look.crewneck || look.bottomStyle === "jeans") {
-      this.addRounded(this.body, 0.352 * widthScale, 0.031, 0.251, 0.009, dark, 0, 0.908, 0);
+      this.addRounded(this.body, 0.352 * hips, 0.031, 0.251, 0.009, dark, 0, 0.908, 0);
       this.addBox(this.body, 0.043, 0.028, 0.009, brass, 0, 0.908, 0.13);
     }
 
     const legMat = look.skirt ? skin : pants;
-    const legL = this.makeLeg(-0.11 * widthScale, legMat, shoe, dark, skin);
-    const legR = this.makeLeg(0.11 * widthScale, legMat, shoe, dark, skin);
+    const stance = 0.11 * build * shape.stance;
+    const legL = this.makeLeg(-stance, legMat, shoe, dark, skin);
+    const legR = this.makeLeg(stance, legMat, shoe, dark, skin);
     this.body.add(legL.pivot, legR.pivot);
 
     // Shape the shoulders and waist of the jacket or shirt.
     const relaxed = style === "hoodie" || style === "bomber";
-    this.parts.addTorso(this.body, jacket, widthScale, relaxed, style === "overshirt");
+    this.parts.addTorso(this.body, jacket, widthScale, hem, relaxed, style === "overshirt");
     if (!look.crewneck) {
       this.addRounded(this.body, 0.009, 0.34, 0.012, 0.004, contrast, 0, 1.15, -0.129, 0.044);
     }
-    this.addRounded(this.body, 0.31 * widthScale, 0.027, 0.022, 0.008, contrast, 0, 0.948, -0.112);
+    this.addRounded(this.body, 0.31 * hem, 0.027, 0.022, 0.008, contrast, 0, 0.948, -0.112);
 
     if (style && ["hoodie", "polo", "buttonDown", "overshirt", "bomber", "graphicTee", "stripedTee"].includes(style)) {
-      this.buildOutfitDetails(style, widthScale, shirt, jacket, contrast, detail, dark, white);
+      this.buildOutfitDetails(style, widthScale, hem, shirt, jacket, contrast, detail, dark, white);
     } else if (look.crewneck) {
       const edge = new THREE.CatmullRomCurve3([
         new THREE.Vector3(-0.078, 1.431, 0.058),
@@ -972,7 +977,7 @@ export class Avatar3D {
     }
 
     if (patterned) this.buildHolidayTopPattern(outfitStyle, widthScale, detail);
-    if (patternedSweater) this.addRounded(this.body, 0.38 * widthScale, 0.047, 0.243, 0.014, contrast, 0, 0.944, 0);
+    if (patternedSweater) this.addRounded(this.body, 0.38 * hem, 0.047, 0.243, 0.014, contrast, 0, 0.944, 0);
 
     const cuff = style === "buttonDown" || patternedSweater ? detail : contrast;
     const armL = this.parts.makeArm(-1, jacket, cuff, skin, widthScale, look.shortSleeves, relaxed);
@@ -1000,6 +1005,10 @@ export class Avatar3D {
     if (style === "bomber") {
       this.addRounded(armL.pivot, 0.02, 0.085, 0.075, 0.008, contrast, -0.073, -0.11, 0.018);
       this.addRounded(armL.pivot, 0.024, 0.056, 0.006, 0.002, white, -0.085, -0.11, 0.057);
+    }
+    for (const arm of [armL, armR]) {
+      fitLimb(arm.pivot, shape.arm);
+      fitLimb(arm.joint, shape.arm);
     }
     if (look.mug) {
       const ceramic = this.mat(0xf1e8d6, { roughness: 0.4 });
@@ -1052,6 +1061,7 @@ export class Avatar3D {
   private buildOutfitDetails(
     style: NonNullable<AvatarLook["outfitStyle"]>,
     width: number,
+    hem: number,
     shirt: THREE.MeshStandardMaterial,
     outer: THREE.MeshStandardMaterial,
     seam: THREE.MeshStandardMaterial,
@@ -1136,7 +1146,7 @@ export class Avatar3D {
         this.addRounded(this.body, 0.012, 0.019, 0.012, 0.003, detail, side * 0.052, 1.404 - stringLength, 0.15);
         this.addRounded(this.body, 0.008, 0.065, 0.007, 0.003, seam, side * 0.109 * width, 1.104, 0.17, 0, 0, side * -0.36);
       }
-      this.addRounded(this.body, 0.43 * width, 0.042, 0.272, 0.018, seam, 0, 0.941, 0);
+      this.addRounded(this.body, 0.43 * hem, 0.042, 0.272, 0.018, seam, 0, 0.941, 0);
     } else if (style === "polo") {
       collar(detail);
       this.addRounded(this.body, 0.046, 0.104, 0.01, 0.004, seam, 0, 1.348, 0.14);
@@ -1165,7 +1175,7 @@ export class Avatar3D {
       this.addRounded(this.body, 0.012, 0.35, 0.014, 0.003, dark, 0, 1.154, 0.152);
       this.addRounded(this.body, 0.004, 0.344, 0.008, 0.002, white, 0, 1.154, 0.162);
       this.addRounded(this.body, 0.019, 0.029, 0.008, 0.005, white, 0.008, 1.318, 0.166);
-      this.addRounded(this.body, 0.43 * width, 0.05, 0.273, 0.018, seam, 0, 0.945, 0);
+      this.addRounded(this.body, 0.43 * hem, 0.05, 0.273, 0.018, seam, 0, 0.945, 0);
       for (const side of [-1, 1]) this.addRounded(this.body, 0.018, 0.105, 0.012, 0.005,
         seam, side * 0.146 * width, 1.092, 0.145, 0, 0, side * -0.38);
     } else if (style === "graphicTee") {
@@ -1769,6 +1779,9 @@ export class Avatar3D {
         this.addRounded(leg, 0.076, 0.006, 0.007, 0.002, stitch, 0, -0.017, -0.095);
       }
     }
+    const shape = BODY_PROPORTIONS[this.look.bodyShape ?? "a"];
+    fitLimb(leg, shape.thigh, shape.calf);
+    fitLimb(knee, shape.calf);
     this.buildShoes(knee, shoeMaterial, soleMaterial);
     if (skirt && (!this.look.shoeStyle || this.look.shoeStyle === "loafers")) {
       this.addRounded(knee, 0.125, 0.025, 0.173, 0.009, shoeMaterial, 0, -0.39, 0.018);

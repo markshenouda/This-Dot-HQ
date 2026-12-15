@@ -112,12 +112,13 @@ test("a 100-player field has independent clocks, a single winner bonus and one s
   for (const p of players.slice(0, 3)) restore(p);
   race.verify(players[0], 905000);
   race.verify(players[1], 905000);
+  assert.equal(race.deadline, 5000 + 20 * 60_000);
+  assert.equal(host("extend-blackout", race.deadline - 1000), true);
+  assert.equal(race.deadline, 5000 + BLACKOUT_MS + 300000);
   race.verify(players[2], 1205000);
   race.verify(players[0], 1305000);
   assert.equal(race.view.results.length, 0);
   assert.equal(race.active, true);
-  assert.equal(host("extend-blackout", 1305001), true);
-  assert.equal(race.deadline, 5000 + BLACKOUT_MS + 300000);
   assert.equal(host("end-blackout", 1405000), true);
   assert.equal(host("end-blackout", 1405100), false);
   assert.equal(race.view.results.length, 100);

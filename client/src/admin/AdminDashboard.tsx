@@ -13,7 +13,7 @@ import { DUEL, DUEL_SECONDS, DUEL_TITLE, maxDuelRounds, type DuelSeconds } from 
 import { GOLF_ID, GOLF_ROUND_MS, GOLF_TITLE } from "@shared/deskGolf";
 import { DESK_GOLF } from "@shared/soloGames";
 import { cases, type Scenario } from "@shared/defense";
-import { blackoutActive, elapsed } from "@shared/blackout";
+import { BLACKOUT_MS, blackoutActive, elapsed } from "@shared/blackout";
 import { EventLeaderboard, EventScoringTable } from "../ui/EventLeaderboard";
 import "./admin.css";
 
@@ -301,6 +301,7 @@ export default function AdminDashboard() {
 
   function renderBlackout(stats: AdminSnapshot<"blackout">) {
     const round = stats.blackout;
+    const minutes = BLACKOUT_MS / 60_000;
     const outage = blackoutActive(round);
     const used = stats.scoredRoundUsed;
     const ready = round.operators.filter(o => o.ready).length;
@@ -309,16 +310,23 @@ export default function AdminDashboard() {
         <div className="admin-panel-head">
           <div><span className="admin-eyebrow">B1 / DOT-9 · {round.phase.toUpperCase()}</span>
             <h2>Operation Blackout</h2>
-            <p>{!outage && scenario!=="race" ? "Triggering ends unfinished games without scoring and closes game lobbies. Brief everyone, then start the 25-minute team clock."
-              : !outage ? "Triggering ends unfinished games without scoring and closes game lobbies. Players take the lift to private B1 rooms."
-              : round.phase === "briefing" ? "Emergency power is on. Brief the team and share the B1 password verbally. Start the clock when you’re ready to unlock the consoles."
-              : round.scenario ? cases[round.scenario].title+" · Team defense active." : "Recovery race in progress. Ending publishes the results. Cancelling discards the round."}</p>
+            <p>{!outage ? <>
+              Triggering ends unfinished games without scoring and closes game lobbies.{" "}
+              {scenario === "race" ? "Players take the lift to private B1 rooms. " : ""}
+              Brief everyone before starting the {minutes}-minute clock.
+            </> : round.phase === "briefing" ?
+              "Emergency power is on. Brief the team and share the B1 password verbally. Start the clock when you’re ready to unlock the consoles."
+              : <>
+                {round.scenario ? cases[round.scenario].title : "Private recovery race"} ·{" "}
+                <strong>End round</strong> restores the office now and publishes {round.scenario ? "the team report" : "race results"}.
+                {" "}<strong>Cancel blackout</strong> discards the round.
+              </>}</p>
           </div>
           <div className="bo-controls">
             {outage ? <>
               <strong>{round.scenario ? "Team defense" : round.scored ? "Scored" : "Practice"} · {ready}/{stats.online} in B1</strong>
               {round.phase === "briefing" ?
-                <button disabled={busy} onClick={() => void runAction({ action:"start-blackout",runId:round.runId })}>Start clock · 25 min</button>
+                <button disabled={busy} onClick={() => void runAction({ action:"start-blackout",runId:round.runId })}>Start clock · {minutes} min</button>
                 : <>
                   <b>{elapsed(round.endsAt - stats.updatedAt,false)} left</b>
                   <button disabled={busy} className="admin-secondary" onClick={() => void runAction({action:"extend-blackout",runId:round.runId})}>Add 5 minutes</button>

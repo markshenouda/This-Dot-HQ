@@ -51,7 +51,7 @@ test("The office can stay on emergency power indefinitely before the host starts
   assert.equal(game.team, undefined);
   assert.equal(game.deadline, 0);
   assert.ok(act({ action: "start-blackout", runId }, 3_600_000));
-  assert.equal(game.deadline, 3_600_000 + 25 * 60_000);
+  assert.equal(game.deadline, 3_600_000 + 20 * 60_000);
   const session = game.enter({ id: "a", name: "Anna" })!;
   assert.equal(session.cluster.incident!.offlineSeconds, 0);
   assert.equal(session.cluster.cabinet.trip, false);

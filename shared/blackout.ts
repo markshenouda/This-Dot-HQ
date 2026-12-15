@@ -1,5 +1,5 @@
 import type { Scenario, Incident, IncidentReport } from "./defense";
-export const BLACKOUT_MS = 25 * 60_000;
+export const BLACKOUT_MS = 20 * 60_000;
 export const JOURNAL_RACK = "server-rack-1-4";
 export interface BlackoutResult {
   name: string;

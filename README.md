@@ -451,7 +451,7 @@ games. The elevator and B1 equipment stay powered throughout.
 2. Brief the team verbally and share the B1 password. The game sends no
    announcement. Players can take the elevator to B1 while you speak.
    Press **Start clock** to open sign-in at all DOT-9 terminals and begin
-   the full 25 minutes. Every desk shares the same OPS machine, files, equipment,
+   the full 20 minutes. Every desk shares the same OPS machine, files, equipment,
    incident and action history. Each operator retains a private chat and shell history.
 3. Ask TannerCyber what to check first. Type `systemctl status zeus` in Terminal
    and tell TannerCyber whether the B06 booking worker is online or offline. Follow
@@ -478,7 +478,9 @@ journalctl -u booking-api -f
    Use **Replay** or drag the timeline to review decisions. The score combines
    containment (25), integrity (25), availability (20), recovery (15), investigation
    (10) and coordination (5). Team rounds leave race coins and attempts untouched.
-   **End round** closes an unfinished response. **Cancel blackout** discards it.
+   To stop early, select **End round** in **Admin → Blackout**. This restores
+   the office and publishes the team report with progress so far.
+   **Cancel blackout** restores the office and discards the round without a report.
 
 | Scenario | Additional investigation |
 |---|---|
@@ -501,7 +503,7 @@ and flags are a simulated subset. Neither the shell nor TannerCyber has host acc
 2. Press **Start clock** while players are upstairs to include the elevator trip
    in the race. You can also wait for the B1 ready count. Anyone already in B1
    stays in place and gets a private room. Sign-in opens when the clock starts.
-3. Everyone shares the same 25-minute deadline. Each player signs in and
+3. Everyone shares the same 20-minute deadline. Each player signs in and
    investigates their own copy of the incident. The first verified
    recovery wins, and the remaining players can continue. **Add 5 minutes** extends
    everyone's deadline. Individual hints are optional and carry no penalty.
@@ -667,8 +669,11 @@ Pictures are limited to 32 per player name in this browser. These personal files
 plant progress, and preferences stay in local browser storage. Storage failures
 are shown in the relevant app.
 
-Avatar creation has four tabs. **Look** contains your name, skin tone, hair,
-facial hair, glasses and earrings. **Tops** includes everyday shirts and jackets,
+Avatar creation has four tabs. **Look** contains your name, body shape, skin tone,
+hair, facial hair, glasses and earrings. Choose **Shape A**, **Shape B** or **Shape C**
+to preview different proportions with the same outfit. Shape A keeps the original
+proportions. Updated presets refresh untouched settings and keep personal edits.
+**Tops** includes everyday shirts and jackets,
 Christmas sweaters, Halloween tops, and their color options. **Bottoms** contains
 pants, skirts and footwear. **Accessories** includes headphones, everyday hats,
 a Santa hat, and Halloween hats. First entry uses

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import * as THREE from "three";
+import { EMPLOYEES } from "../server/src/employees";
 import { ACTIVITY_MOUNTS } from "../shared/soloGames";
 import { SWAG_CATALOG, SWAG_SPRINT } from "../shared/swagSprint";
 
@@ -483,6 +484,30 @@ test("Desk Golf opens from the lounge and returns to the office after a putt", a
   await expect(page.locator(".scene-name.is-local")).toBeVisible();
 });
 
+test("a refreshed employee look keeps personal clothing choices until reset", async ({ page }) => {
+  const profile = EMPLOYEES.find(({ id }) => id === "tracy")!;
+  await page.goto("/");
+  // A draft saved before shapes were available, with a custom pair of jeans.
+  await page.evaluate(() => {
+    localStorage.setItem("clockedIn.employee.tracy", JSON.stringify({
+      appearance: { skin: "beige", hairStyle: "longStraight", hairColor: "black",
+        outfit: "navy", glasses: false, bottoms: "jeans" },
+    }));
+  });
+  await page.getByRole("textbox", { name: "Access code" }).fill(profile.firstName + profile.birthdayDay);
+  await page.getByRole("button", { name: "Enter office", exact: true }).click();
+  const shape = page.getByRole("radio", { name: "Shape B" });
+  await expect(shape).toBeChecked();
+  await page.getByRole("radio", { name: "Shape A" }).check();
+  await page.getByRole("tab", { name: "Bottoms" }).click();
+  const bottoms = page.getByRole("combobox", { name: "Bottoms", exact: true });
+  await expect(bottoms).toHaveValue("jeans");
+  await page.getByRole("button", { name: "Reset my look" }).click();
+  await expect(bottoms).toHaveValue("skirt");
+  await page.getByRole("tab", { name: "Look" }).click();
+  await expect(shape).toBeChecked();
+});
+
 test("a custom avatar is visible to coworkers in the shared event", async ({ page, browser }) => {
   const name = "CustomCoworker";
   await page.goto("/");
@@ -490,6 +515,13 @@ test("a custom avatar is visible to coworkers in the shared event", async ({ pag
   await openAvatarEditor(page, name);
   await expect(page.locator(".avatar-preview canvas")).toBeVisible();
   await page.getByRole("button", { name: "Randomize" }).click();
+  const shapes = page.getByRole("group", { name: "Body shape" });
+  await expect(shapes.getByRole("radio")).toHaveCount(3);
+  await shapes.getByRole("radio", { name: "Shape A" }).check();
+  await shapes.getByRole("radio", { name: "Shape B" }).check();
+  await page.keyboard.press("ArrowRight");
+  const selectedShape = shapes.getByRole("radio", { name: "Shape C" });
+  await expect(selectedShape).toBeChecked();
   await page.getByRole("combobox", { name: "Hair style" }).selectOption("curlyLong");
   await page.getByRole("checkbox", { name: "Glasses" }).check();
   await page.getByRole("checkbox", { name: "Earrings" }).check();
@@ -517,6 +549,7 @@ test("a custom avatar is visible to coworkers in the shared event", async ({ pag
   await expect(page.locator(".avatar-preview .scene-emote")).toHaveText("👋");
   await page.reload();
   await openAvatarEditor(page, name);
+  await expect(selectedShape).toBeChecked();
   await expect(page.getByRole("combobox", { name: "Hair style" })).toHaveValue("curlyLong");
   await expect(page.getByRole("checkbox", { name: "Earrings" })).toBeChecked();
   await page.getByRole("tab", { name: "Tops" }).click();
@@ -541,7 +574,7 @@ test("a custom avatar is visible to coworkers in the shared event", async ({ pag
       const { net } = await import("/src/game/net.ts");
       return net.latest?.players.find((player: { name: string }) => player.name === "CustomCoworker")?.appearance;
     });
-    expect(appearance).toMatchObject({ outfitStyle: "jacket", bottoms: "skirt", bottomColor: "sand",
+    expect(appearance).toMatchObject({ bodyShape: "c", outfitStyle: "jacket", bottoms: "skirt", bottomColor: "sand",
       shoes: "cream", accessory: "headphones", earrings: true, mustache: true });
     await page.bringToFront();
     await page.keyboard.press("q");
