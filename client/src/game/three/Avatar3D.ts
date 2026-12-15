@@ -269,6 +269,122 @@ export class Avatar3D {
     shadow.receiveShadow = false;
   }
 
+  dressGuard(): void {
+    this.nameObject.visible = false;
+    this.root.name = "security-guard";
+    const gear = new THREE.Group();
+    gear.position.y = -this.head.position.y;
+    this.head.add(gear);
+    const black = this.mat(0x10161f, { roughness: 0.2 });
+    const navy = this.mat(0x173566, { roughness: 0.8 });
+    const gold = this.mat(0xffcd51, { metalness: 0.25, roughness: 0.4, emissive: 0x573000 });
+    const glint = this.mat(0x607b93);
+
+    const shield = new THREE.Shape();
+    shield.moveTo(0, 0.052);
+    shield.lineTo(0.044, 0.035);
+    shield.quadraticCurveTo(0.046, -0.032, 0, -0.055);
+    shield.quadraticCurveTo(-0.046, -0.032, -0.044, 0.035);
+    shield.closePath();
+    const badge = this.trackGeo(new THREE.ExtrudeGeometry(shield, {
+      depth: 0.009, bevelSegments: 1, bevelSize: 0.002, bevelThickness: 0.002, curveSegments: 5,
+    }));
+    const pin = (parent: THREE.Group, x: number, y: number, z: number, tilt = 0) => {
+      const emblem = new THREE.Mesh(badge, gold);
+      emblem.position.set(x, y, z);
+      emblem.rotation.x = tilt;
+      parent.add(emblem);
+      this.addCylinder(emblem, 0.018, 0.018, 0.005, navy, 0, 0.006, 0.012, Math.PI / 2);
+    };
+
+    // The flared crown rises at the front above a shiny, downturned peak.
+    const cap = new THREE.Group();
+    cap.name = "peaked-cap";
+    gear.add(cap);
+    this.addCylinder(cap, 0.195, 0.188, 0.065, black, 0, 1.73, -0.008);
+    this.addCylinder(cap, 0.199, 0.198, 0.017, gold, 0, 1.745, -0.008);
+    const peak = this.addSphere(cap, 0.171, black, 0, 1.707, 0.17);
+    peak.scale.set(1, 0.092, 0.79);
+    peak.rotation.x = 0.18;
+    const crown = this.addCylinder(cap, 0.244, 0.194, 0.108, navy, 0, 1.814, -0.008);
+    const rim = crown.geometry.getAttribute("position");
+    for (let i = 0; i < rim.count; i++) {
+      if (rim.getY(i) > 0) rim.setY(i, rim.getY(i) + rim.getZ(i) * 0.19);
+    }
+    crown.geometry.computeVertexNormals();
+    pin(cap, 0, 1.811, 0.212, 0.35);
+    cap.traverse(part => { if (part instanceof THREE.Mesh) part.castShadow = true; });
+
+    for (const side of [-1, 1]) {
+      // Shoulder boards and sleeve patches keep the uniform visible from the office camera.
+      this.addRounded(this.body, 0.154, 0.03, 0.099, 0.011, navy, side * 0.201, 1.434, 0, 0, 0, -side * 0.24);
+      this.addBox(this.body, 0.024, 0.013, 0.101, gold, side * 0.238, 1.444, 0, 0, 0, -side * 0.24);
+      const sleeve = side < 0 ? this.limbs.armL.pivot : this.limbs.armR.pivot;
+      this.addRounded(sleeve, 0.014, 0.115, 0.097, 0.007, navy, side * 0.102, -0.104, 0);
+      this.addCylinder(sleeve, 0.031, 0.031, 0.009, gold, side * 0.11, -0.1, 0, 0, 0, Math.PI / 2);
+      this.addRounded(gear, 0.105, 0.067, 0.025, 0.012, black, side * 0.061, 1.631, 0.175);
+      this.addBox(gear, 0.055, 0.007, 0.005, glint, side * 0.064, 1.649, 0.188);
+      this.addBox(gear, 0.018, 0.016, 0.17, black, side * 0.119, 1.638, 0.091);
+    }
+    this.addBox(gear, 0.042, 0.014, 0.015, black, 0, 1.634, 0.18);
+    this.addSphere(gear, 0.037, black, 0.176, 1.603, 0.005);
+    this.addRounded(gear, 0.016, 0.016, 0.132, 0.006, black, 0.17, 1.564, 0.067, 0.38);
+    this.addSphere(gear, 0.021, black, 0.17, 1.54, 0.137);
+    pin(this.body, 0.142, 1.292, 0.138);
+    this.addRounded(this.body, 0.443, 0.065, 0.27, 0.024, black, 0, 0.938, 0);
+    this.addRounded(this.body, 0.095, 0.054, 0.015, 0.006, gold, 0, 0.938, 0.139);
+    const patch = document.createElement("canvas");
+    patch.width = 256;
+    patch.height = 64;
+    const ctx = patch.getContext("2d")!;
+    ctx.fillStyle = "#10161f";
+    ctx.fillRect(0, 0, 256, 64);
+    ctx.fillStyle = "#ffdb74";
+    ctx.font = "bold 48px sans-serif";
+    ctx.fillText("SECURITY", 6, 49, 244);
+    const map = new THREE.CanvasTexture(patch);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Mesh(this.trackGeo(new THREE.PlaneGeometry(0.43, 0.11)), this.mat(0xffffff, { map }));
+    label.position.set(0, 1.29, -0.15);
+    label.rotation.y = Math.PI;
+    this.body.add(label);
+  }
+
+  /** Applied after the normal walk cycle. Keep both feet trailing and the elbows out. */
+  dragged(angle: number, amount: number, now: number): void {
+    const { legL, legR, armL, armR } = this.limbs;
+    this.currentAngle = this.body.rotation.y = angle;
+    const swing = this.reducedMotion.matches ? 0 : Math.sin(now * 0.012);
+    this.body.position.y -= amount * 0.10;
+    this.body.rotation.order = "YXZ";
+    this.body.rotation.x = 0.13 * amount;
+    this.head.rotation.x = -0.19 * amount;
+    for (const side of [-1, 1]) {
+      const leg = side < 0 ? legL : legR;
+      leg.pivot.rotation.x = amount * (0.21 + side * swing * 0.09);
+      leg.joint.rotation.x = 0.29 * amount;
+      const arm = side < 0 ? armL : armR;
+      arm.pivot.rotation.set(-0.3 * amount, 0, side * (0.12 + 0.78 * amount));
+      arm.joint.rotation.set(-1.05 * amount, 0, -side * 0.22 * amount);
+    }
+  }
+
+  /** Bend the guard's inside arm to the coworker's elbow, in the guard's local frame. */
+  holdArm(player: Avatar3D, side: number, angle: number, weight: number): void {
+    this.currentAngle = this.body.rotation.y = angle;
+    const arm = side < 0 ? this.limbs.armR : this.limbs.armL;
+    const elbow = side < 0 ? player.limbs.armL : player.limbs.armR;
+    const target = elbow.joint.getWorldPosition(new THREE.Vector3());
+    const reach = this.body.worldToLocal(target).sub(arm.pivot.position);
+    const bend = Math.acos(THREE.MathUtils.clamp(reach.length() / 0.51, 0.01, 1));
+    const down = new THREE.Vector3(0, -1, 0);
+    const turn = new THREE.Quaternion().setFromUnitVectors(down, reach.normalize());
+    turn.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), bend));
+    arm.pivot.rotation.y = 0;
+    arm.pivot.quaternion.slerp(turn, weight);
+    arm.joint.rotation.x = THREE.MathUtils.lerp(arm.joint.rotation.x, -2 * bend, weight);
+  }
+
   setPosition(x: number, z: number): void {
     this.root.position.set(x, 0, z);
   }
@@ -563,6 +679,7 @@ export class Avatar3D {
 
   tick(dt: number, time: number): void {
     this.currentAngle = dampAngle(this.currentAngle, this.seatAngle ?? this.targetAngle, 12, dt);
+    this.body.rotation.order = "XYZ";
     this.body.rotation.y = this.currentAngle;
     const { legL, legR, armL, armR, skirt, cup } = this.limbs;
     const sitting = this.seatAngle !== null;
@@ -691,7 +808,7 @@ export class Avatar3D {
     }
     const labelLift = this.sleeping ? -0.21 : (this.crowned ? 0.56 : 0) + hatLift;
     this.nameObject.position.y = 1.98 - seat * this.seatDrop + rideLift + labelLift;
-    this.bubbleObject.position.y = 2.15 - seat * this.seatDrop + rideLift + labelLift;
+    this.bubbleObject.position.y = (this.nameObject.visible ? 2.15 : 2.65) - seat * this.seatDrop + rideLift + labelLift;
     if (this.emoteObject) this.emoteObject.position.y = 2.32 - seat * this.seatDrop + rideLift + labelLift;
   }
 

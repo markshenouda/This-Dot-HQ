@@ -27,7 +27,7 @@ export function PaperPlaneHud() {
   if (!active) return null;
   const self = view?.players.find((player) => player.id === selfId);
   const coworkers = view?.players.filter((player) =>
-    player.id !== selfId && player.connected && player.floor === self?.floor,
+    player.id !== selfId && player.connected && !player.security && player.floor === self?.floor,
   ).sort((a, b) => a.name.localeCompare(b.name)) ?? [];
   const target = coworkers.find((player) => player.id === targetId);
   const ready = now >= readyAt;

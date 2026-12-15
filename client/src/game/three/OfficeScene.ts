@@ -53,6 +53,8 @@ import { canAlignCopier, COPIER_SCREEN_WIDTH, copierWidthInPixels } from "../cop
 import { whiteboardView } from "../whiteboardView";
 import { inputState } from "../input";
 import { net } from "../net";
+import { SecurityRoom } from "./SecurityRoom";
+import { SecurityEscort } from "./SecurityEscort";
 import { Avatar3D } from "./Avatar3D";
 import { Camel3D } from "./Camel3D";
 import { Unicorn3D } from "./Unicorn3D";
@@ -102,6 +104,7 @@ const CAMERA = {
 };
 const GAME_DISTANCE = 9.6;
 const GAME_PITCH = 0.6;
+const RECEPTION_WALL = OFFICE_LEVELS[GROUND_FLOOR].walls.find(wall => wall.id === "reception-back");
 const MAX_PIXEL_RATIO = 1.5;
 const MAX_DRAWING_BUFFER_PIXELS = 2_250_000;
 const MAX_CACHED_FLOORS = 2;
@@ -205,6 +208,8 @@ export class OfficeScene {
   private currentOffice: OfficeBuild | undefined;
   private occluders: THREE.Mesh[] = [];
   private elevatorDoor: THREE.Mesh | null = null;
+  private securityRoom: SecurityRoom | null = null;
+  private escorts = new Map<string, SecurityEscort>();
   private elevatorCabin: ElevatorCabin | null = null;
   private signs: ReadonlyArray<THREE.Mesh | THREE.Sprite> = [];
   private readonly signWorld = new THREE.Vector3();
@@ -222,7 +227,7 @@ export class OfficeScene {
     const self = net.latest?.players.find((player) => player.id === net.selfId);
     return {
       active: useGame.getState().screen === "game" && net.connected &&
-        Boolean(self?.connected && self.floor === DISCO_FLOOR && net.latest?.building.mode !== "blackout"),
+        Boolean(self?.connected && !self.security && self.floor === DISCO_FLOOR && net.latest?.building.mode !== "blackout"),
       serverTime: net.serverNow(),
     };
   });
@@ -289,8 +294,6 @@ export class OfficeScene {
   private lastInteraction: { id: string; label: string } | null = null;
   private lastFootstepAt = 0;
 
-  private dust: THREE.Points | null = null;
-  private dustBase: Float32Array | null = null;
   private readonly confetti: Confetti[] = [];
   private readonly steam: Steam[] = [];
 
@@ -355,18 +358,13 @@ export class OfficeScene {
     const self = state.screen === "game" ? net.latest?.players.find((player) => player.id === net.selfId) : undefined;
     this.showFloor(self?.floor ?? GROUND_FLOOR);
     complete("Preparing your office floor…");
-    this.createDust();
     this.bindBus();
     this.updateBoard(net.latest?.board ?? []);
     this.bindInput();
     this.resize();
 
-    this.cameraTarget.copy(this.cameraTargetState.target);
     this.cameraPosition.set(0.3, 10.6, 14.6);
-    this.camera.position.copy(this.cameraPosition);
-    this.camera.lookAt(this.cameraTarget);
-    this.cameraTargetState.position.copy(this.cameraPosition);
-    this.cameraTargetState.target.copy(this.cameraTarget);
+    this.snapCamera(this.cameraTarget, this.cameraPosition);
 
     await this.renderer.compileAsync(this.scene, this.camera);
     if (this.disposed) return;
@@ -390,6 +388,9 @@ export class OfficeScene {
     this.offs.length = 0;
     this.closeFirstPersonGame();
     this.closeCardTable();
+    this.clearSecurityRoom();
+    for (const escort of this.escorts.values()) escort.dispose();
+    this.escorts.clear();
     this.elevatorCabin?.dispose();
     this.elevatorCabin = null;
     this.paperPlanes?.destroy();
@@ -404,13 +405,6 @@ export class OfficeScene {
     for (const entry of this.remotes.values()) entry.avatar.destroy();
     this.remotes.clear();
 
-    if (this.dust) {
-      this.dust.geometry.dispose();
-      const material = this.dust.material as THREE.PointsMaterial;
-      material.map?.dispose();
-      material.dispose();
-      this.dust.removeFromParent();
-    }
     this.clearFloorEffects();
 
     for (const office of this.offices.values()) office.dispose();
@@ -450,6 +444,8 @@ export class OfficeScene {
     if (preview && time - this.lastFrameAt < PREVIEW_FRAME_INTERVAL) return;
     this.lastFrameAt = time;
     const dt = Math.min(preview ? 0.1 : 0.05, this.clock.getDelta());
+    const security = !preview && net.latest?.players.find(p => p.id === net.selfId)?.security;
+    if (this.securityRoom && (!security || security.escort)) this.clearSecurityRoom();
     if (!preview && waitingForHost(net.latest)) return;
     this.previewTime += dt;
 
@@ -459,10 +455,14 @@ export class OfficeScene {
     // The cabin covers both the server round trip and preparation of the destination scene.
     if (synced.elevatorTrip?.to === this.floor && selectSelf(synced)?.floor === this.floor)
       useGame.setState({ elevatorOpen: false, elevatorTrip: null });
+    if (security && !security.escort && this.local) {
+      this.drawSecurityRoom(dt, time);
+      return;
+    }
     this.syncDiscoClocks(net.serverNow());
     this.discoAudio.update();
     const view = net.latest, state = useGame.getState();
-    const emergency = view?.building.mode === "blackout";
+    const emergency = !security && view?.building.mode === "blackout";
     this.dim = THREE.MathUtils.damp(this.dim, emergency ? 1 : 0, emergency ? 9 : 2.6, dt);
     // Only the cabin has independent power. Keep the outage fade running during the trip.
     const fade = state.elevatorOpen ? 0 : this.dim;
@@ -523,16 +523,16 @@ export class OfficeScene {
     this.currentOffice?.capsules.forEach((update, id) => {
       update(this.localSeatId === id || !!view?.players.some(p => p.id !== net.selfId && p.seatId === id), dt);
     });
-    this.updateLocal(dt, time);
+    if (!security) this.updateLocal(dt, time);
     this.updateRemotes(dt, time);
+    this.updateEscorts(dt, time);
     if (this.local) this.currentOffice?.receptionist?.update(dt, time,
       this.localX, this.localZ, state.worldPanel === "reception", emergency ? outageMs : null);
     this.updatePersonalMounts(dt, time);
     this.positionPersonalMounts();
     this.updatePaperPlanes(dt, time);
-    this.updatePrompt(time);
+    if (!security) this.updatePrompt(time);
     this.updateSigns(dt);
-    this.updateDust(time);
     this.updateEffects(dt);
     this.updateCamera(dt);
 
@@ -649,7 +649,8 @@ export class OfficeScene {
       view.rcRace?.racers.filter((car) => !car.retired).map((car) => car.id));
 
     for (const player of view.players) {
-      if (player.id === selfId || player.floor !== this.floor || playing.has(player.id)) continue;
+      if (player.id === selfId || player.floor !== this.floor ||
+          (player.security ? !player.security.escort : playing.has(player.id))) continue;
       seen.add(player.id);
       let entry = this.remotes.get(player.id);
       const appearanceSignature = JSON.stringify([player.name, player.preset, player.appearance]);
@@ -938,7 +939,7 @@ export class OfficeScene {
     const view = net.latest;
     const self = view?.players.find((player) => player.id === net.selfId);
     const target = view?.players.find((player) => player.id === targetId);
-    if (!self?.connected || !target?.connected || targetId === net.selfId || target.floor !== this.floor) return;
+    if (!self?.connected || !target?.connected || target.security || targetId === net.selfId || target.floor !== this.floor) return;
     if (this.localSeatId || this.localMount || this.localDrinking || this.localEating || self.food) return;
     const dx = target.x - self.x;
     const dz = target.y - self.y;
@@ -1069,8 +1070,97 @@ export class OfficeScene {
     this.lastSentMoving = this.localMoving;
   }
 
+  private clearSecurityRoom() {
+    if (!this.securityRoom) return;
+    if (this.local) {
+      this.local.setSeated(null);
+      this.local.root.visible = true;
+      this.scene.add(this.local.root);
+    }
+    this.snapCamera(this.cameraTarget, this.cameraPosition);
+    this.securityRoom.dispose();
+    this.securityRoom = null;
+    this.labelRenderer.domElement.style.visibility = "";
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  private drawSecurityRoom(dt: number, time: number) {
+    if (!this.securityRoom) {
+      for (const escort of this.escorts.values()) escort.dispose();
+      this.escorts.clear();
+      this.securityRoom = new SecurityRoom(this.materials);
+      // Leave the office view at the elevator while the room borrows the camera.
+      this.cameraTarget.copy(this.cameraTargetState.target);
+      this.cameraPosition.copy(this.camera.position);
+      this.camera.fov = 31;
+      this.camera.updateProjectionMatrix();
+      this.snapCamera(this.securityRoom.overview, this.securityRoom.overviewPosition(this.camera));
+      this.labelRenderer.domElement.style.visibility = "hidden";
+      this.renderer.toneMappingExposure = 1.12;
+      this.keys.clear();
+    }
+    const panel = useGame.getState().worldPanel;
+    const room = this.securityRoom;
+    const key = (letter: string, arrow: string) => Number(this.keys.has(letter) || this.keys.has(arrow));
+    room.update(this.local!,
+      panel ? 0 : key("d", "arrowright") - key("a", "arrowleft") + inputState.joyX,
+      panel ? 0 : key("s", "arrowdown") - key("w", "arrowup") + inputState.joyY,
+      panel === "conduct", dt, time, net.serverNow());
+    if (panel === "conduct") {
+      this.updateComputerCamera(room.screen, true, dt, canAlignMonitor() ? DOT9_CRT : COMPACT_DOT9);
+    } else {
+      const position = room.overviewPosition(this.camera);
+      if (this.reducedMotion.matches) this.snapCamera(room.overview, position);
+      else this.easeCamera(room.overview, position, dt, 13);
+    }
+    // Keep the seated player visible until the camera passes above their head.
+    this.local!.root.visible = this.camera.position.y > 2;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.render(room.scene, this.camera);
+  }
+
+  private updateEscorts(dt: number, time: number) {
+    const now = net.serverNow();
+    let open = 0;
+    const players = net.latest?.players ?? [];
+    for (const [id, escort] of this.escorts) {
+      const p = players.find(player => player.id === id);
+      if (!p?.security?.escort || p.floor !== this.floor || p.security.startedAt !== escort.startedAt || !this.avatarForSession(id)) {
+        escort.dispose();
+        this.escorts.delete(id);
+      }
+    }
+    for (const p of players) {
+      if (p.floor !== this.floor || (!p.security?.escort && !p.releasedAt)) continue;
+      const avatar = this.avatarForSession(p.id);
+      if (!avatar) continue;
+      if (p.security?.escort) {
+        let escort = this.escorts.get(p.id);
+        if (!escort) {
+          escort = new SecurityEscort(this.scene, p.security.startedAt);
+          this.escorts.set(p.id, escort);
+        }
+        avatar.root.visible = true;
+        open = Math.max(open, escort.update(avatar, p.security, p.floor, now, dt, time));
+        if (avatar === this.local) {
+          this.localX = escort.focus.x;
+          this.localZ = escort.focus.z;
+        }
+      } else if (p.releasedAt && this.floor === GROUND_FLOOR && now < p.releasedAt + 1800) {
+        const elapsed = now - p.releasedAt;
+        open = Math.max(open, THREE.MathUtils.smoothstep(elapsed, 0, 400) * (1 - THREE.MathUtils.smoothstep(elapsed, 1100, 1800)));
+        if (!p.moving && p.x === ELEVATOR.landingX && p.y === ELEVATOR.z && elapsed < 1050) {
+          avatar.setPosition(THREE.MathUtils.lerp(11.15, p.x, THREE.MathUtils.smoothstep(elapsed, 180, 1050)), p.y);
+          avatar.setMoving(true);
+        }
+      }
+    }
+    this.currentOffice?.openElevator(open);
+  }
+
   private updateRemotes(dt: number, time: number): void {
-    for (const entry of this.remotes.values()) {
+    for (const [id, entry] of this.remotes) {
+      if (this.escorts.has(id)) continue;
       const avatar = entry.avatar;
       const dx = entry.targetX - avatar.x;
       const dz = entry.targetZ - avatar.z;
@@ -1366,7 +1456,7 @@ export class OfficeScene {
   private tryInteract = (): void => {
     const state = useGame.getState();
     if (
-      state.screen !== "game" || waitingForHost(net.latest) ||
+      state.screen !== "game" || selectSelf(state)?.security || waitingForHost(net.latest) ||
       !this.local ||
 
       state.emoteWheel ||
@@ -1762,6 +1852,27 @@ export class OfficeScene {
       target.z -= entry * 4.88 * overview;
       distance *= Math.tan(THREE.MathUtils.degToRad(21)) / Math.tan(THREE.MathUtils.degToRad(fov / 2));
     }
+    const escort = selectSelf(state)?.security?.escort;
+    let wallView = 0;
+    if (escort) {
+      // Keep the elevator and both flanking guards in shot, including on phones.
+      const { pickupAt } = escort;
+      yaw = THREE.MathUtils.lerp(-0.94, -0.42, THREE.MathUtils.smoothstep(net.serverNow(), pickupAt - 700, pickupAt + 600));
+      pitch = 0.53;
+      distance = Math.max(7.3, 4.4 / this.camera.aspect);
+      target.set(this.localX, 1.05, this.localZ);
+      // Look along the partition during pickups behind reception. The normal
+      // chase angle would put the wall between the camera and the guards.
+      if (this.floor === GROUND_FLOOR && RECEPTION_WALL) {
+        const { from, to, at } = RECEPTION_WALL;
+        const side = target.x - THREE.MathUtils.clamp(target.x, from, to);
+        wallView = (1 - THREE.MathUtils.smoothstep(Math.abs(side), 0.55, 4.3)) *
+          (1 - THREE.MathUtils.smoothstep(target.z - at, 0, 1.55)) *
+          (1 - THREE.MathUtils.smoothstep(at - target.z, 1.6, 4.6));
+        yaw = THREE.MathUtils.lerp(yaw, Math.PI * 0.54, wallView);
+        pitch += 0.25 * wallView;
+      }
+    }
     if (danceStage) {
       yaw = 0;
       pitch = 0.32;
@@ -1780,8 +1891,8 @@ export class OfficeScene {
       // wall the raw follow cam puts half the frame on the cutaway edge.
       const edgeX = THREE.MathUtils.clamp(this.localX / 9.5, -1, 1);
       const edgeZ = THREE.MathUtils.clamp(this.localZ / 7, -1, 1);
-      desiredTarget.x -= edgeX * 1.35;
-      desiredTarget.z -= edgeZ * (edgeZ > 0 ? 0.95 : 0.45);
+      desiredTarget.x -= edgeX * 1.35 * (1 - wallView);
+      desiredTarget.z -= edgeZ * (edgeZ > 0 ? 0.95 : 0.45) * (1 - wallView);
       if (this.floor !== BASEMENT_FLOOR) distance *= 1 - Math.min(0.16, Math.abs(edgeX) * 0.11);
     }
     const offset = new THREE.Vector3(
@@ -1875,6 +1986,13 @@ export class OfficeScene {
     if (useGame.getState().copierViewReady !== ready) useGame.setState({ copierViewReady: ready });
   }
 
+  private snapCamera(target: THREE.Vector3, position: THREE.Vector3): void {
+    this.cameraTargetState.position.copy(position);
+    this.cameraTargetState.target.copy(target);
+    this.camera.position.copy(position);
+    this.camera.lookAt(target);
+  }
+
   /** Frame a real surface head-on, then lock the projection to its controls. */
   private alignSurface(screen: ScreenFrame, physicalWidth: number, pixels: number, dt: number, lock = false): boolean {
     const target = screen.center;
@@ -1885,12 +2003,7 @@ export class OfficeScene {
     if (!lock) this.easeCamera(target, position, dt, 13);
     const ready = lock || (this.camera.position.distanceToSquared(position) < 0.000025 &&
       this.cameraTargetState.target.distanceToSquared(target) < 0.000025);
-    if (ready) {
-      this.cameraTargetState.position.copy(position);
-      this.cameraTargetState.target.copy(target);
-      this.camera.position.copy(position);
-      this.camera.lookAt(target);
-    }
+    if (ready) this.snapCamera(target, position);
     return ready;
   }
 
@@ -1919,18 +2032,13 @@ export class OfficeScene {
 
     // After zooming in, keep the glass and the console together through phone
     // rotation and keyboard resizes. Opening another panel resets readiness.
-    const locked = crt !== OFFICE_CRT && useGame.getState().computerViewReady;
+    const locked = crt !== OFFICE_CRT && (useGame.getState().computerViewReady || this.reducedMotion.matches);
     if (!locked) this.easeCamera(target, position, dt, 13);
     const ready = focusScreen && (locked || (
       this.camera.position.distanceToSquared(position) < 0.000025 &&
       this.cameraTargetState.target.distanceToSquared(target) < 0.000025
     ));
-    if (ready) {
-      this.cameraTargetState.position.copy(position);
-      this.cameraTargetState.target.copy(target);
-      this.camera.position.copy(position);
-      this.camera.lookAt(target);
-    }
+    if (ready) this.snapCamera(target, position);
     if (this.local) {
       const nearAvatar = this.camera.position.y < 1.52 &&
         distance(this.camera.position.x, this.camera.position.z, this.localX, this.localZ) < 0.65;
@@ -1949,62 +2057,6 @@ export class OfficeScene {
       1 - Math.exp(-dt * 12),
     );
     this.camera.lookAt(this.cameraTargetState.target);
-  }
-
-  private createDust(): void {
-    const count = 180;
-    const positions = new Float32Array(count * 3);
-    for (let i = 0; i < count; i += 1) {
-      positions[i * 3] = -9 + Math.random() * 18;
-      positions[i * 3 + 1] = 0.4 + Math.random() * 2.5;
-      positions[i * 3 + 2] = -8 + Math.random() * 15;
-    }
-    const canvas = document.createElement("canvas");
-    canvas.width = 32;
-    canvas.height = 32;
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      const gradient = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
-      gradient.addColorStop(0, "rgba(255,241,209,0.85)");
-      gradient.addColorStop(1, "rgba(255,241,209,0)");
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, 32, 32);
-    }
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    const material = new THREE.PointsMaterial({
-      map: texture,
-      size: 0.055,
-      transparent: true,
-      opacity: 0.45,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      sizeAttenuation: true,
-    });
-    this.dust = new THREE.Points(geometry, material);
-    this.dustBase = positions.slice();
-    this.scene.add(this.dust);
-  }
-
-  private updateDust(time: number): void {
-    if (!this.dust || !this.dustBase) return;
-    this.dust.visible = useGame.getState().worldPanel !== "whiteboard";
-    if (!this.dust.visible) return;
-    const positions = this.dust.geometry.getAttribute("position") as THREE.BufferAttribute;
-    const t = time * 0.00012;
-    for (let i = 0; i < positions.count; i += 1) {
-      positions.setY(
-        i,
-        this.dustBase[i * 3 + 1] + Math.sin(t * 2 + i) * 0.06,
-      );
-      positions.setX(
-        i,
-        this.dustBase[i * 3] + Math.cos(t + i * 0.6) * 0.05,
-      );
-    }
-    positions.needsUpdate = true;
   }
 
   private updateBoard(notes: BoardNote[]): void {
@@ -2207,6 +2259,12 @@ export class OfficeScene {
   private onKeyDown = (event: KeyboardEvent): void => {
     if (waitingForHost(net.latest) || useGame.getState().scoreboard) return;
     const key = event.key.toLowerCase();
+    const security = selectSelf(useGame.getState())?.security;
+    if (security) {
+      if (!security.escort && !useGame.getState().worldPanel &&
+        ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) this.keys.add(key);
+      return;
+    }
     if (key === "escape" && useGame.getState().paperPlaneMode) {
       event.preventDefault();
       useGame.getState().setPaperPlaneMode(false);
@@ -2314,7 +2372,7 @@ export class OfficeScene {
   };
 
   private onPointerDown = (event: PointerEvent): void => {
-    if (useGame.getState().screen !== "game" || this.localComputerScreen) return;
+    if (useGame.getState().screen !== "game" || this.localComputerScreen || this.securityRoom) return;
     if (!event.isPrimary || event.button !== 0) return;
     if (this.cardTable) { this.dragTravel = 0; return; }
     this.dragging = true;
@@ -2429,7 +2487,13 @@ export class OfficeScene {
   }
 
   private onCanvasClick = (event: MouseEvent): void => {
-    if (waitingForHost(net.latest) || event.button !== 0 || this.dragTravel > 5) return;
+    if (waitingForHost(net.latest) || event.button !== 0) return;
+    if (selectSelf(useGame.getState())?.security) {
+      if (!useGame.getState().worldPanel && this.securityRoom?.hitsTerminal(this.pointerNdc(event), this.camera))
+        useGame.getState().setWorldPanel("conduct");
+      return;
+    }
+    if (this.dragTravel > 5) return;
     if (this.firstPersonActive()) {
       this.tryInteract();
       return;

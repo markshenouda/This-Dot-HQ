@@ -212,7 +212,7 @@ export class PaperPlanes {
     }
     for (const box of BLOCKERS.get(plane.floor) ?? []) choose(boxContact(a, b, box), null);
     for (const [id, player] of this.state.players) {
-      if (id === plane.ownerId || !player.connected || player.floor !== plane.floor) continue;
+      if (id === plane.ownerId || player.security || !player.connected || player.floor !== plane.floor) continue;
       const seat = seatById(player.seatId, player.floor);
       const offset = mountForRider(this.state, id) ? 0.70 : seat ? -seat.drop : 0;
       choose(playerContact(a, b, player.x, player.y, 0.25 + offset, 1.85 + offset), id);

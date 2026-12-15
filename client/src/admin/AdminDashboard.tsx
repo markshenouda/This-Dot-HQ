@@ -15,6 +15,7 @@ import { DESK_GOLF } from "@shared/soloGames";
 import { cases, type Scenario } from "@shared/defense";
 import { BLACKOUT_MS, blackoutActive, elapsed } from "@shared/blackout";
 import { EventLeaderboard, EventScoringTable } from "../ui/EventLeaderboard";
+import { countdown, TIMEOUT_SECONDS, TRAINING, type TimeoutSeconds } from "@shared/security";
 import "./admin.css";
 
 function FloorSelect({ value, label, onChange, exclude }: {
@@ -35,19 +36,42 @@ function FloorSelect({ value, label, onChange, exclude }: {
   );
 }
 
-function PlayerTransfer({ player, busy, onAction }: {
+function PlayerActions({ player, busy, onAction, now }: {
+  now: number;
   player: AdminPlayer;
   busy: boolean;
   onAction: (action: AdminAction) => void;
 }) {
   const [floor, setFloor] = useState<FloorId | "">("");
+  const [seconds, setSeconds] = useState<TimeoutSeconds>(120);
+  const [confirming, setConfirming] = useState(false);
+  const visit = player.security;
+  if (visit) return <div className="admin-transfer admin-security">
+    <strong>{visit.escorting ? "On the way" : countdown(visit.endsAt - now)}</strong>
+    {!visit.escorting && <span>{visit.completed}/{TRAINING.length} passed</span>}
+    <button type="button" disabled={busy} onClick={() =>
+      onAction({ action: "release-security", playerId: player.id, startedAt: visit.startedAt })}>Release early</button>
+  </div>;
+  if (confirming) return <div className="admin-transfer admin-security">
+    <select aria-label={`Timeout for ${player.name}`} value={seconds}
+      onChange={e => setSeconds(TIMEOUT_SECONDS.find(n => n === Number(e.target.value)) ?? 120)}>
+      {TIMEOUT_SECONDS.map(n => <option key={n} value={n}>{n < 60 ? "30 seconds" : n / 60 + " min"}</option>)}
+    </select>
+    <button type="button" disabled={busy || player.status === "away"} onClick={() => {
+      setConfirming(false);
+      onAction({ action: "call-security", playerId: player.id, seconds });
+    }}>Send guards</button>
+    <button type="button" className="admin-secondary" onClick={() => setConfirming(false)}>Cancel</button>
+  </div>;
   return (
-    <form className="admin-transfer" onSubmit={(event) => {
+    <form className="admin-transfer admin-security" onSubmit={(event) => {
       event.preventDefault();
       if (floor !== "") onAction({ action: "move", playerId: player.id, from: player.floor, to: floor });
     }}>
       <FloorSelect label={`Destination for ${player.name}`} value={floor} onChange={setFloor} exclude={player.floor} />
       <button type="submit" aria-label={`Move ${player.name}`} disabled={busy || floor === ""}>Move</button>
+      <button type="button" className="admin-secondary" disabled={busy || player.status === "away"}
+        onClick={() => setConfirming(true)}>Call security</button>
     </form>
   );
 }
@@ -595,8 +619,8 @@ export default function AdminDashboard() {
       )
       .sort((a, b) => a.name.localeCompare(b.name));
     const { blackoutActive: outage, gatheringBlocked, announcementQueued } = stats;
-    const online = stats.players.some(player => player.status !== "away");
-    const onSourceFloor = stats.players.filter((player) => player.floor === from).length;
+    const online = stats.players.some(player => !player.security && player.status !== "away");
+    const onSourceFloor = stats.players.filter((player) => !player.security && player.floor === from).length;
     return (
       <section
         className="admin-panel"
@@ -679,8 +703,8 @@ export default function AdminDashboard() {
             onClick={() => void runAction({ action: "gather" })}>
             Gather everyone at reception
           </button>
-          {message}
         </div>
+        {message}
         <div className="admin-table-wrap">
           <table>
             <thead>
@@ -690,7 +714,7 @@ export default function AdminDashboard() {
                 <th>Location</th>
                 <th>Activity</th>
                 <th>Joined</th>
-                <th>Move to floor</th>
+                <th>Player actions</th>
               </tr>
             </thead>
             <tbody>
@@ -713,7 +737,7 @@ export default function AdminDashboard() {
                           : "Away"}
                     </span>
                   </td>
-                  <td data-label="Location">{floorLabel(player.floor)}</td>
+                  <td data-label="Location">{player.security && !player.security.escorting ? "Security room" : floorLabel(player.floor)}</td>
                   <td data-label="Activity">{player.activity}</td>
                   <td data-label="Joined">
                     {new Date(player.joinedAt).toLocaleTimeString([], {
@@ -722,7 +746,7 @@ export default function AdminDashboard() {
                     })}
                   </td>
                   <td>
-                    <PlayerTransfer key={player.floor} player={player} busy={busy} onAction={(action) => void runAction(action)} />
+                    <PlayerActions now={stats.updatedAt} key={player.floor} player={player} busy={busy} onAction={(action) => void runAction(action)} />
                   </td>
                 </tr>
               ))}

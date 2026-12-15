@@ -489,7 +489,7 @@
   white-space: nowrap;
 }
 /* Use the width of the Players panel, including when the sidebar is open. */
-@container players (max-width: 950px) {
+@container players (max-width: 1070px) {
   .admin-table-wrap :is(table, tbody) { display: block; }
   .admin-table-wrap thead {
     position: absolute;
@@ -774,3 +774,8 @@
   }
 }
 .bo-controls select { padding:9px; background:#162631; color:#fff; border:1px solid #608590; border-radius:5px; max-width:100%; font:inherit; }
+
+.admin-security { flex-wrap: wrap; gap: 7px; }
+.admin-security strong { color: #efcf8d; font-variant-numeric: tabular-nums; }
+.admin-security .admin-secondary { color: #efcf8d; }
+.admin-security select { min-width: 108px; }

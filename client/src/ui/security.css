@@ -1,0 +1,143 @@
+.security-clock, .conduct-launch {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 13px;
+  box-shadow: 0 6px 28px #0005;
+  font-family: var(--font-sans);
+}
+.security-clock {
+  top: max(20px, env(safe-area-inset-top));
+  padding: 12px 24px;
+  background: #121d1bef;
+  border: 1px solid #f6d59e47;
+  text-align: center;
+}
+.security-clock span, .conduct-launch small, .conduct-terminal small {
+  display: block;
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: .13em;
+  font-weight: 650;
+}
+.security-clock time {
+  display: block;
+  color: #ffdb95;
+  font: bold 38px / 1.1 "Courier New", monospace;
+  margin-top: 4px;
+}
+.security-clock small { font-size: 12px; color: var(--ink-dim); white-space: nowrap; }
+.conduct-launch {
+  pointer-events: auto;
+  bottom: max(26px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  text-align: left;
+  border: 1px solid #ffe5b5;
+  background: #ffdda0;
+  color: #1b2626;
+  padding: 12px 18px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.conduct-launch small { color: #6d4b22; margin-bottom: 3px; }
+.conduct-launch kbd { background: #fff5df; font: bold 15px monospace; border-radius: 6px; padding: 6px 9px; box-shadow: 0 2px #ae854b; }
+.conduct-launch:hover { background: #ffe9c1; }
+/* The DOT-9 camera and WorldPanel set the size of the visible glass. */
+.conduct-terminal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  container-type: size;
+  color: #f1f6e9;
+  background: radial-gradient(ellipse at center, #153436, #091e20);
+  font-family: var(--font-sans);
+}
+.conduct-terminal::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 18px #0006;
+  background: repeating-linear-gradient(transparent 0 2px, #00100d1a 2px 3px);
+}
+.conduct-terminal header {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2cqw;
+  padding: 0 1.5cqw 0 4cqw;
+  color: #14322e;
+  background: #a8edce;
+  font: bold clamp(13px, 2.15cqw, 20px) / 1.2 monospace;
+}
+.conduct-terminal time { margin-left: auto; }
+.conduct-terminal time::before { content: "Release in "; font-weight: 400; }
+.conduct-terminal button { color: inherit; cursor: pointer; }
+.conduct-terminal header button {
+  border: 0; background: transparent; display: grid; place-items: center;
+  width: clamp(36px, 8cqh, 50px); aspect-ratio: 1;
+}
+.conduct-terminal header button:hover { background: #14322e22; }
+.conduct-terminal section {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6cqh 6cqw;
+  scrollbar-color: #4a7970 transparent;
+  scrollbar-width: thin;
+}
+.conduct-terminal small {
+  color: #a8edce;
+  font: bold clamp(11px, 1.9cqw, 17px) / 1.45 monospace;
+  letter-spacing: .08em;
+}
+.conduct-progress { display: flex; gap: 6px; margin-bottom: 4cqh; }
+.conduct-progress span { flex: 1; height: 4px; background: #385453; }
+.conduct-progress span[data-passed="true"] { background: #a8edce; }
+.conduct-terminal h2 {
+  font-size: clamp(18px, min(4.2cqw, 5.5cqh), 36px);
+  line-height: 1.24;
+  margin: 1.6cqh 0 4cqh;
+  outline: none;
+  text-wrap: balance;
+}
+.conduct-option {
+  width: 100%; display: flex; align-items: center; gap: 2cqw;
+  border: 1px solid #4a7770; border-radius: 3px; padding: 2.1cqh 2.3cqw; margin-top: 2cqh;
+  background: #1b4141; font: 500 clamp(14px, min(3.6cqw, 3.5cqh), 22px) / 1.35 var(--font-sans); text-align: left;
+}
+.conduct-option b { color: #a8edce; font: bold 1.1em monospace; }
+.conduct-option:hover, .conduct-option:focus-visible { border-color: #a8edce; background: #285651; }
+.conduct-option[data-miss="true"] { border-color: #ffc490; color: #ffc490; }
+.conduct-terminal p { color: #d0dfd9; font-size: clamp(13px, 2.9cqh, 18px); margin: 4cqh 0 0; line-height: 1.4; }
+.conduct-certificate {
+  display: grid; gap: 1.6cqh; padding: 4cqh 2cqw; text-align: center;
+  background: #f6ebcf; color: #263632; border: 5px double #756549;
+}
+.conduct-certificate strong { font-size: clamp(22px, 5cqh, 36px); overflow-wrap: anywhere; }
+.conduct-certificate small { color: #675535; }
+.conduct-certificate span { font-size: clamp(13px, min(3.7cqw, 3cqh), 19px); text-wrap: balance; }
+@container (max-width: 355px) {
+  .conduct-terminal time::before { content: none; }
+}
+@container (max-width: 475px) {
+  .conduct-terminal h2 { font-size: clamp(18px, 6cqw, 25px); }
+  .conduct-terminal p { font-size: 14px; }
+  .conduct-option { padding: clamp(11px, 2.3cqh, 18px) 12px; font-size: 16px; }
+}
+@container (max-height: 390px) {
+  .conduct-terminal section { padding: 3cqh 4cqw; }
+  .conduct-progress { margin-bottom: 2cqh; }
+  .conduct-terminal h2 { margin: 1cqh 0 2cqh; font-size: 16px; }
+  .conduct-option { padding: 1.6cqh 2cqw; font-size: 14px; }
+}
+@media (max-width: 740px), (max-height: 530px) {
+  .security-clock { top: 15px; left: 15px; padding: 9px 12px; transform: none; }
+  .security-clock time { font-size: 26px; }
+  .security-clock small, .security-clock span { font-size: 10px; }
+  .is-touch .conduct-launch { left: auto; right: 14px; transform: none; max-width: 49vw; font-size: 14px; padding: 10px 12px; }
+  .is-touch .conduct-launch kbd { display: none; }
+  .conduct-launch small { font-size: 10px; }
+}

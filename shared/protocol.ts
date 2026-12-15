@@ -27,6 +27,8 @@ export interface PlayerView {
   dotPin?: DotId | null;
   floor: FloorId;
   relocationId?: number;
+  security?: import("./security").SecurityVisit;
+  releasedAt?: number;
   eventCoins: number;
   eventStandingId?: string;
   /** Stable employee profile ID, used by personal mounts and access checks. */
@@ -221,6 +223,7 @@ export interface FxPayload {
  */
 export interface ClientMessages {
   move: MovePayload;
+  training: { startedAt: number; question: number; answer: number };
   emote: EmotePayload;
   interact: InteractPayload;
   "board:write": BoardNotePayload;

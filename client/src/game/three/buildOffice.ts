@@ -47,6 +47,7 @@ export interface OfficeBuild {
   officeMonitors: THREE.Mesh[];
   copierScreen: ScreenFrame | null;
   elevatorDoor: THREE.Mesh | null;
+  openElevator(amount: number): void;
   photoBooth: THREE.Group | null;
   capsules: ReadonlyMap<string, ReturnType<typeof buildCapsule>>;
   kitchen: KitchenScene | null;
@@ -101,7 +102,7 @@ const box = (
   rz = 0,
 ) => addMesh(parent, new THREE.BoxGeometry(w, h, d), material, x, y, z, shadow, rx, ry, rz);
 
-const rounded = (
+export const rounded = (
   parent: THREE.Object3D,
   w: number,
   h: number,
@@ -1529,7 +1530,7 @@ function buildPlacard(group: THREE.Group, prop: PropDef, mats: OfficeMaterials):
   face.renderOrder = 2;
 }
 
-function buildElevator(group: THREE.Group, prop: PropDef, mats: OfficeMaterials, floor: FloorId): THREE.Mesh {
+function buildElevator(group: THREE.Group, prop: PropDef, mats: OfficeMaterials, floor: FloorId, doors: THREE.Group[]): THREE.Mesh {
   const shell = new THREE.Group();
   shell.position.set(prop.x, 0, prop.z);
   shell.rotation.y = prop.rotation ?? 0;
@@ -1540,9 +1541,13 @@ function buildElevator(group: THREE.Group, prop: PropDef, mats: OfficeMaterials,
   const casing = box(shell, w, 2.75, d, floor === BASEMENT_FLOOR ? mats.basementWall : mats.wall, 0, 1.375, 0);
   box(shell, w - 0.28, 2.26, 0.07, mats.frame, -0.035, 1.13, front - 0.02);
   for (const side of [-1, 1]) {
-    const doorX = side * (w - 0.37) / 4 - 0.035;
-    box(shell, (w - 0.41) / 2, 2.13, 0.048, mats.metal, doorX, 1.10, front + 0.01);
-    box(shell, 0.027, 2.13, 0.012, mats.white, doorX - 0.36, 1.10, front + 0.037, false);
+    const panel = new THREE.Group();
+    panel.position.x = side * (w - 0.37) / 2 - 0.035;
+    shell.add(panel);
+    doors.push(panel);
+    const doorX = -side * (w - 0.37) / 4;
+    box(panel, (w - 0.41) / 2, 2.13, 0.048, mats.metal, doorX, 1.10, front + 0.01);
+    box(panel, 0.027, 2.13, 0.012, mats.white, doorX - 0.36, 1.10, front + 0.037, false);
   }
   box(shell, 0.11, 2.31, 0.12, mats.darkMetal, -w / 2 + 0.09, 1.155, front - 0.01);
   box(shell, 0.11, 2.31, 0.12, mats.darkMetal, w / 2 - 0.23, 1.155, front - 0.01);
@@ -2283,7 +2288,7 @@ function batchFurniture(furniture: THREE.Group, unbatched: ReadonlySet<THREE.Mes
   }
 }
 
-function screenFrame(mesh: THREE.Mesh): ScreenFrame {
+export function screenFrame(mesh: THREE.Mesh): ScreenFrame {
   mesh.updateWorldMatrix(true, false);
   return {
     mesh,
@@ -2304,6 +2309,7 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
   let copierScreenMesh: THREE.Mesh | null = null;
   const placards: Array<THREE.Mesh | THREE.Sprite> = [];
   let elevatorDoor: THREE.Mesh | null = null;
+  const doors: THREE.Group[] = [];
   let photoBooth: THREE.Group | null = null;
   let receptionist: ReceptionRobot | null = null;
   let golfSign: THREE.Group | null = null;
@@ -2341,7 +2347,7 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
       group.add(sign);
       golfSign = sign;
     } else if (prop.kind === "elevator") {
-      elevatorDoor = buildElevator(group, prop, mats, floor);
+      elevatorDoor = buildElevator(group, prop, mats, floor, doors);
       occluders.push(elevatorDoor);
     } else if (prop.kind === "reception-robot") {
       receptionist = new ReceptionRobot(prop);
@@ -2390,6 +2396,9 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
   return {
     group, shadowLight, occluders, computerScreens, whiteboards, officeMonitors, copierScreen, elevatorDoor, photoBooth, capsules, placards,
     kitchen, receptionist, golfSign, cardTableDisplays, rcPitMount, serverRoom, disco,
+    openElevator(amount) {
+      for (const panel of doors) panel.scale.x = 1 - amount * 0.97;
+    },
     dispose() {
       group.removeFromParent();
       kitchen?.dispose();

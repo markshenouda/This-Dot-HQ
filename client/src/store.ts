@@ -41,6 +41,7 @@ export interface CardTableControl { id: string; label: string; disabled?: boolea
 
 type Screen = "lobby" | "game";
 type WorldPanel =
+  | "conduct"
   | "reception"
   | "whiteboard"
   | "dots"
@@ -380,7 +381,8 @@ function resetSnapshotBuffer() {
 }
 
 export function waitingForHost(view: OfficeView | null) {
-  return !!view?.hostedLobby || view?.cardEvent?.phase === "countdown";
+  return (!!view?.hostedLobby || view?.cardEvent?.phase === "countdown") &&
+    !view.players.find(player => player.id === net.selfId)?.security;
 }
 
 function isHostedPanel(panel: WorldPanel | null) {
@@ -389,6 +391,7 @@ function isHostedPanel(panel: WorldPanel | null) {
 }
 
 function hostedPanel(view: OfficeView | null) {
+  if (view?.players.find(player => player.id === net.selfId)?.security) return null;
   if (view?.groupGolf?.players.some((player) => player.id === net.selfId)) return GROUP_GOLF_PANEL;
   if (view?.cardEvent?.seats.some((seat) => seat.id === net.selfId))
     return view.cardEvent.format === "duel" ? DUEL_PANEL :
@@ -447,7 +450,7 @@ function applySnapshot() {
     (panel === "reception" && (!self?.connected || self.floor !== GROUND_FLOOR)) ||
     (panel === "computer" && (!self?.connected || !self.seatId)) ||
     (gameFloor !== null && (!self?.connected || self.floor !== gameFloor));
-  const resetControls = moved || cardEventStarted || hosted !== (isHostedPanel(panel) ? panel : null) ||
+  const resetControls = moved || (cardEventStarted && !self?.security) || hosted !== (isHostedPanel(panel) ? panel : null) ||
     (outage && isGameStation(panel));
   const trip = state.elevatorTrip;
   const interruptedTrip = trip && trip.sessionVersion !== net.sessionVersion && self?.floor !== trip.to;
@@ -455,7 +458,7 @@ function applySnapshot() {
   useGame.setState({
     view,
     selfId: net.selfId,
-    scoreboard,
+    scoreboard: self?.security || previousSelf?.security ? null : scoreboard,
     ...(powerCut && { ...initialPaperPlanes, prompt: null }),
     ...(view.blackout.phase === "results" && state.view?.blackout.phase === "running" &&
       { blackoutReport: view.blackout.runId }),
@@ -483,7 +486,9 @@ function scheduleSnapshot(view: OfficeView) {
   const wait = Math.max(0, 190 - elapsed);
   const { view: previous, elevatorTrip } = useGame.getState();
   const arriving = elevatorTrip && view.players.some((player) => player.id === net.selfId && player.floor === elevatorTrip.to);
-  if (wait === 0 || arriving || view.hostedLobby?.id !== previous?.hostedLobby?.id ||
+  if (wait === 0 || arriving ||
+      view.players.find(p => p.id === net.selfId)?.security !== previous?.players.find(p => p.id === net.selfId)?.security ||
+      view.hostedLobby?.id !== previous?.hostedLobby?.id ||
       hostedPanel(view) !== hostedPanel(previous) || view.building.mode !== previous?.building.mode) {
     if (snapshotTimer !== undefined) {
       window.clearTimeout(snapshotTimer);

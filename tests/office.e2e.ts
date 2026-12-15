@@ -151,6 +151,18 @@ async function observeOffice(page: Page) {
   });
 }
 
+test("the office has no ambient dust particles", async ({ page }, info) => {
+  await observeOffice(page);
+  await enterOffice(page, "DustCheck");
+
+  await expect.poll(() => page.evaluate(() => {
+    const { office } = window as typeof window & { office?: THREE.Scene };
+    return office?.children.filter(object => object.type === "Points").length;
+  })).toBe(0);
+
+  if (process.env.OFFICE_PREVIEW) await page.screenshot({ path: info.outputPath("office.png") });
+});
+
 function boardFrame(page: Page, id: string) {
   return page.evaluate(id => {
     const { office, camera } = window as typeof window & { office: THREE.Scene; camera: THREE.Camera };

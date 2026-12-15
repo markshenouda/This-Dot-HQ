@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EVENT_GAMES } from "@shared/eventStandings";
-import { useGame } from "./store";
+import { selectSelf, useGame } from "./store";
 import { Hud } from "./ui/Hud";
 import { Lobby } from "./ui/Lobby";
 import { SystemLogin } from "./ui/SystemLogin";
@@ -54,8 +54,9 @@ export function App() {
   const bootPhase = useGame((state) => state.bootPhase);
   const bootAttempt = useGame((state) => state.bootAttempt);
   const powerOn = useGame((state) => state.powerOn);
-  const hostedLobby = useGame((state) => state.screen === "game" ? state.view?.hostedLobby : null);
-  const seating = useGame((state) => state.screen === "game" && state.view?.cardEvent?.phase === "countdown");
+  const security = useGame(state => !!selectSelf(state)?.security);
+  const hostedLobby = useGame((state) => !security && state.screen === "game" ? state.view?.hostedLobby : null);
+  const seating = useGame((state) => !security && state.screen === "game" && state.view?.cardEvent?.phase === "countdown");
   const OfficeCanvas = useMemo(() => lazy(() =>
     import("./game/OfficeCanvas").then((module) => ({ default: module.OfficeCanvas })),
   ), [bootAttempt]);
@@ -97,7 +98,7 @@ export function App() {
         screen === "lobby" ? <Lobby restoringSession={restoringSession} /> : bootPhase === "ready" ? <Hud /> : (
         <div className="lobby is-office-entry"><SystemLogin onPower={powerOn} requireActivation={false} /></div>
       )}
-      {!hostedLobby && !seating && screen === "game" && bootPhase === "ready" && (
+      {!security && !hostedLobby && !seating && screen === "game" && bootPhase === "ready" && (
         <><CardEventNotice /><RcResultsDialog /><ShootoutResultsDialog /><SwagResultsDialog />
           <CardEventResultsDialog /><GolfResultsDialog /><EventLeaderboardDialog /></>
       )}

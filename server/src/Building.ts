@@ -6,7 +6,7 @@ import type { BoardNote, DotAward, DotNetView, OfficeNotice, PlayerView } from "
 import type { Blackout } from "../../shared/blackout";
 import { queueSystemWork, type MainframeState } from "./Mainframe";
 
-type Directory = ReadonlyMap<string, Pick<PlayerView, "name" | "floor" | "seatId" | "usingComputer" | "connected">>;
+type Directory = ReadonlyMap<string, Pick<PlayerView, "name" | "floor" | "seatId" | "usingComputer" | "connected" | "security">>;
 type Outage = Pick<Blackout, "runId" | "phase" | "startedAt">;
 type Announcement = Pick<OfficeNotice, "id" | "text">;
 
@@ -91,7 +91,7 @@ export function announce(system: BuildingSystem, machine: MainframeState, messag
 function directory(players: Directory, awards: DotAward[]): DotNetView {
   const people: DotNetView["people"] = [];
   for (const [id, player] of players) {
-    if (!player.connected) continue;
+    if (!player.connected || (player.security && !player.security.escort)) continue;
     people.push({
       id, name: player.name, floor: PUBLIC_OFFICE_FLOOR_IDS.find((id) => id === player.floor) ?? null,
       seated: !!player.seatId, usingComputer: player.usingComputer,

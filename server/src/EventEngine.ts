@@ -62,6 +62,8 @@ import type {
   OfficeView,
   ToastTone,
 } from "../../shared/protocol";
+import { advanceVisit, answerTraining, createVisit, TRAINING, type SecurityVisit, type TimeoutSeconds } from "../../shared/security";
+import { escortPath } from "./SecurityRoute";
 import { OfficeState, PlayerState } from "./state";
 import { readAppearance } from "../../shared/avatar";
 import { OUTFIT_COLORS } from "../../shared/avatar";
@@ -237,6 +239,8 @@ export class EventEngine {
   readonly golf = new GroupDeskGolf(
     (id, floor) => this.relocate(id, floor), (id) => this.profileIds.get(id), this.recordGame,
   );
+  // Explicit exits release capacity. A new player ID on the same profile still serves the remainder.
+  private absentVisits = new Map<string, { visit: SecurityVisit; floor: FloorId; x: number; y: number }>();
   private sessions = new Map<string, string>();
   private presence = new Map<string, Presence>();
   private waitingGame: HostedGameLobby | null = null;
@@ -300,7 +304,7 @@ export class EventEngine {
     const lobby = this.waitingGame;
     if (!lobby || lobby.id !== lobbyId || this.hostedGameRunning) return false;
     const { game, scored } = lobby;
-    const players = this.state.players;
+    const players = new Map([...this.state.players].filter(([, p]) => !p.security));
     const start = {
       "rc-race": () => this.rcRace.start(players, scored),
       [SHOOTOUT_ID]: () => this.shootout.start(players, scored),
@@ -310,7 +314,7 @@ export class EventEngine {
       [GOLF_ID]: () => this.golf.start(players, scored),
     } satisfies Record<HostedGameId, () => boolean>;
     // A failed Start or canceled waiting room must leave the current games intact.
-    if (this.onlineCount() < HOSTED_GAME_MIN_PLAYERS[game] || (game === "dot-clash" && !lobby.duel)) return false;
+    if ([...players.values()].filter(p => p.connected).length < HOSTED_GAME_MIN_PLAYERS[game] || (game === "dot-clash" && !lobby.duel)) return false;
     this.interruptGames();
     return start[game]();
   }
@@ -342,7 +346,7 @@ export class EventEngine {
 
   gatherAtReception(): number {
     const now = Date.now();
-    const connected = [...this.state.players].filter(([, player]) => player.connected);
+    const connected = [...this.state.players].filter(([, player]) => player.connected && !player.security);
     connected.forEach(([id], index) => {
       this.relocate(id, GROUND_FLOOR);
       const player = this.state.players.get(id);
@@ -398,7 +402,7 @@ export class EventEngine {
       p.root = false;
       p.b1Reply = "";
       const player = this.state.players.get(id);
-      if (player?.floor === BASEMENT_FLOOR && player.connected && this.blackout.view.phase === "running")
+      if (player?.floor === BASEMENT_FLOOR && !player.security && player.connected && this.blackout.view.phase === "running")
         this.blackout.enter({ id:this.profileIds.get(id) ?? id, name:player.name });
     }
     this.syncBuilding(now);
@@ -414,7 +418,7 @@ export class EventEngine {
   b1View(id: string, now = Date.now()) {
     const p = this.state.players.get(id), presence = this.presence.get(id);
     const empty = { operator:null, mainframe:null, dotOS:null, serverRoom:null };
-    if (!p || p.floor !== BASEMENT_FLOOR || !presence) return empty;
+    if (!p || p.security || p.floor !== BASEMENT_FLOOR || !presence) return empty;
     const session = this.blackout.session(this.profileIds.get(id) ?? id);
     if (this.blackout.active && !session) return empty;
     const os = session?.os ?? this.dotOS;
@@ -555,6 +559,12 @@ export class EventEngine {
     this.rcRace.bindProfile(id, profileId);
     const player = this.state.players.get(id);
     if (player) this.eventStandings.register(profileId, player.name);
+    const absent = this.absentVisits.get(profileId);
+    if (player && absent) {
+      this.absentVisits.delete(profileId);
+      const security = advanceVisit(absent.visit, Date.now());
+      if (security) Object.assign(player, { security, floor: absent.floor, x: absent.x, y: absent.y });
+    }
   }
   allowEntry(id: string, authenticatedProfile: string) {
     return checkAccess(this.dotOS.system, this.mainframe,
@@ -569,13 +579,15 @@ export class EventEngine {
     presence.lastSeenAt = Date.now();
     presence.awayAt = 0;
     presence.exitAt = 0;
-    this.rcRace.join(id, player);
-    this.shootout.join(id, player);
-    this.swagSprint.join(id, player);
-    this.golf.join(id, player);
+    if (!player.security) {
+      this.rcRace.join(id, player);
+      this.shootout.join(id, player);
+      this.swagSprint.join(id, player);
+      this.golf.join(id, player);
+    }
     this.lastMove.set(id, { x: player.x, y: player.y, at: Date.now() });
     this.peak = Math.max(this.peak, this.onlineCount());
-    if (player.floor === BASEMENT_FLOOR) this.blackout.enter({id:this.profileIds.get(id) ?? id, name:player.name});
+    if (!player.security && player.floor === BASEMENT_FLOOR) this.blackout.enter({id:this.profileIds.get(id) ?? id, name:player.name});
     this.transport.send(id, "welcome", { selfId: id });
     this.transport.send(id, "snapshot", this.snapshotFor(id));
     this.cards.publish();
@@ -617,11 +629,7 @@ export class EventEngine {
     }
   }
   private removePlayer(id: string) {
-    this.rcRace.leave(id);
-    this.shootout.leave(id);
-    this.swagSprint.leave(id);
-    this.golf.leave(id);
-    this.cards.leaveEvent(id);
+    this.withdraw(id);
     this.danceOff.release(id);
     this.photoBooth.release(id);
     this.paperPlanes.release(id, true);
@@ -629,6 +637,11 @@ export class EventEngine {
     this.maintenance.release(id);
     this.kitchen.release(id);
     this.cards.remove(id);
+    const player = this.state.players.get(id), profile = this.profileIds.get(id);
+    if (player?.security && profile) {
+      const { floor, x, y, security: visit } = player;
+      this.absentVisits.set(profile, { visit, floor, x, y });
+    }
     this.state.players.delete(id);
     for (const [token, playerId] of this.sessions)
       if (playerId === id) this.sessions.delete(token);
@@ -650,6 +663,15 @@ export class EventEngine {
       const seq = typeof payload?.seq === "number" && Number.isFinite(payload.seq) ? payload.seq : undefined;
       const at = typeof payload?.at === "number" && Number.isFinite(payload.at) ? payload.at : undefined;
       client.send("pong", { serverTime: presence.lastSeenAt, seq, at });
+      return;
+    }
+    if (player.security) {
+      // Even stale messages from a previous seat or a modified client cannot escape.
+      if (type === "training" && payload?.startedAt === player.security.startedAt &&
+          answerTraining(player.security, payload.question, payload.answer, presence.lastSeenAt)) {
+        presence.lastActiveAt = presence.lastSeenAt;
+        return "training-progress";
+      }
       return;
     }
     if (type === "elevator") {
@@ -780,10 +802,18 @@ export class EventEngine {
     return readMainframe(this.mainframe, measureLoad(this.state.players.values()), partitionLoad(this.dotOS));
   }
   private get basementOccupied() {
-    for (const p of this.state.players.values()) if (p.connected && p.floor === BASEMENT_FLOOR) return true;
+    for (const p of this.state.players.values()) if (p.connected && !p.security && p.floor === BASEMENT_FLOOR) return true;
     return false;
   }
   tick(now = Date.now()) {
+    for (const [profile, { visit }] of this.absentVisits)
+      if (now >= visit.endsAt) this.absentVisits.delete(profile);
+    for (const [id, player] of this.state.players) {
+      if (!player.security) continue;
+      const next = advanceVisit(player.security, now);
+      if (next) player.security = next;
+      else this.releaseSecurity(id, player.security.startedAt, now);
+    }
     this.advanceMachine(now);
     const system = this.dotOS.system;
     if (system.notice && now >= system.notice.until) system.notice = null;
@@ -823,6 +853,9 @@ export class EventEngine {
   }
   get nextDeadline(): number | null {
     const deadlines = [
+      ...[...this.absentVisits.values()].map(({ visit }) => visit.endsAt),
+      ...[...this.state.players.values()].flatMap(({ security }) =>
+        security ? [security.escort ? security.arrivesAt : security.endsAt] : []),
       this.dotOS.system.notice?.until ?? 0,
       this.paperPlanes.deadline ?? 0,
       ...this.danceOff.deadlines,
@@ -892,9 +925,9 @@ export class EventEngine {
       eventScoring: this.eventStandings.scoring,
     };
   }
-  private onlineCount() {
+  private onlineCount(eligibleOnly = false) {
     let count = 0;
-    for (const player of this.state.players.values()) if (player.connected) count++;
+    for (const player of this.state.players.values()) if (player.connected && (!eligibleOnly || !player.security)) count++;
     return count;
   }
 
@@ -921,7 +954,11 @@ export class EventEngine {
         id,
         name: p.name,
         floor: p.floor,
-        activity: this.hostedActivity(id) ?? (seatById(p.seatId, p.floor)?.kind === "capsule" ? "Sleeping" : presence.activity),
+        security: p.security && { startedAt: p.security.startedAt, escorting: !!p.security.escort,
+          endsAt: p.security.endsAt, completed: p.security.completed },
+        activity: p.security ? (p.security.escort ? "Security escort" :
+          p.security.completed === TRAINING.length ? "Training complete" : "Conduct training") :
+          this.hostedActivity(id) ?? (seatById(p.seatId, p.floor)?.kind === "capsule" ? "Sleeping" : presence.activity),
         status,
         joinedAt: presence.joinedAt,
         lastActiveAt: presence.lastActiveAt,
@@ -976,7 +1013,7 @@ export class EventEngine {
         };
       case "group-games":
         return {
-          view, updatedAt, capacity: this.capacity, online: this.onlineCount(),
+          view, updatedAt, capacity: this.capacity, online: this.onlineCount(true),
           blackoutActive: this.blackout.active, ...this.groupGames(),
         };
       case "event-standings":
@@ -1017,6 +1054,7 @@ export class EventEngine {
       swagSprint: this.swagSprint.serialize(),
       golf: this.golf.serialize(),
       eventStandings: this.eventStandings.serialize(),
+      absentVisits: this.absentVisits,
       profileIds: this.profileIds,
       sessions: this.sessions,
       cards: this.cards.serialize(),
@@ -1029,7 +1067,7 @@ export class EventEngine {
       lastBoardAt: this.lastBoardAt,
     };
   }
-  restore(saved: Omit<ReturnType<EventEngine["serialize"]>, "personalMounts" | "danceOff" | "photoBooth" | "hostedLobby" | "rcRace" | "shootout" | "swagSprint" | "golf" | "eventStandings" | "profileIds" | "blackout" | "cluster" | "entries" | "mainframe" | "dotOS"> & {
+  restore(saved: Omit<ReturnType<EventEngine["serialize"]>, "absentVisits" | "personalMounts" | "danceOff" | "photoBooth" | "hostedLobby" | "rcRace" | "shootout" | "swagSprint" | "golf" | "eventStandings" | "profileIds" | "blackout" | "cluster" | "entries" | "mainframe" | "dotOS"> & {
     personalMounts?: Map<string, PersonalMountState> | PersonalMountState[];
     /** Legacy camel-only saves from before prestige mounts. */
     personalCamels?: Map<string, PersonalMountState> | PersonalMountState[];
@@ -1048,9 +1086,11 @@ export class EventEngine {
     swagSprint?: Parameters<GroupSwagSprint["restore"]>[0];
     golf?: Parameters<GroupDeskGolf["restore"]>[0];
     eventStandings?: Parameters<EventStandings["restore"]>[0];
+    absentVisits?: EventEngine["absentVisits"];
     profileIds?: Map<string, string>;
   }) {
     this.waitingGame = saved.hostedLobby ?? null;
+    this.absentVisits = saved.absentVisits ?? new Map();
     this.profileIds = saved.profileIds ?? new Map();
     const rebalancePrizes = this.eventStandings.restore(saved.eventStandings);
     const legacyCoins = this.rcRace.restore(saved.rcRace);
@@ -1907,16 +1947,49 @@ export class EventEngine {
     });
   }
 
+  callSecurity(id: string, seconds: TimeoutSeconds) {
+    const player = this.state.players.get(id);
+    if (!player?.connected || player.security) return false;
+    const floor = player.floor;
+    this.withdraw(id);
+    this.cards.remove(id);
+    this.relocate(id, floor);
+    const path = escortPath(floor, player.x, player.y);
+    const pickup = path[path.length - 1];
+    player.x = pickup.x;
+    player.y = pickup.z;
+    player.security = createVisit(path, seconds, Date.now());
+    return true;
+  }
+
+  releaseSecurity(id: string, startedAt: number, now = Date.now()) {
+    const player = this.state.players.get(id);
+    if (!player?.security || player.security.startedAt !== startedAt) return false;
+    delete player.security;
+    this.relocate(id, GROUND_FLOOR);
+    player.x = ELEVATOR.landingX;
+    player.y = ELEVATOR.z;
+    player.dir = "left";
+    player.releasedAt = now;
+    this.lastMove.set(id, { x: player.x, y: player.y, at: now });
+    this.toast(this.client(id), "Security cleared you. Welcome back to reception!", "success");
+    return true;
+  }
+
+  private withdraw(id: string) {
+    this.rcRace.leave(id);
+    this.shootout.leave(id);
+    this.swagSprint.leave(id);
+    this.golf.leave(id);
+    this.cards.leaveEvent(id);
+  }
+
   movePlayers(from: FloorId, to: FloorId, playerId?: string): number {
     if (this.blackout.active) return 0;
-    const moving = [...this.state.players].filter(([id, player]) => player.floor === from &&
+    const moving = [...this.state.players].filter(([id, player]) => !player.security && player.floor === from &&
       (playerId === undefined || id === playerId));
     for (const [id] of moving) {
-      this.rcRace.leave(id);
-      this.shootout.leave(id);
-      this.swagSprint.leave(id);
-      this.golf.leave(id);
-      this.cards.leaveEvent(id);
+      this.withdraw(id);
       this.relocate(id, to);
       this.toast(this.client(id), `The event host moved you to ${floorLabel(to)}.`);
     }
@@ -1925,7 +1998,7 @@ export class EventEngine {
 
   private relocate(id: string, floor: FloorId): void {
     const player = this.state.players.get(id);
-    if (!player) return;
+    if (!player || player.security) return;
     const cardSeat = player.floor === CARD_FLOOR && isCardTableSeat(player.seatId);
     this.standUp(id, player);
     if (cardSeat && player.seatId) this.cards.remove(id);

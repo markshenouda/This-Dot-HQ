@@ -376,6 +376,9 @@ class NetClient {
     this.send("move", payload);
     return true;
   }
+  answerTraining(startedAt: number, question: number, answer: number) {
+    this.send("training", { startedAt, question, answer });
+  }
   sendEmote(emote: EmoteId) {
     this.send("emote", { emote });
   }

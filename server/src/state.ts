@@ -17,6 +17,8 @@ export class PlayerState implements Omit<PlayerView, "id" | "eventCoins" | "even
   dotPin?: PlayerView["dotPin"];
   floor: FloorId = GROUND_FLOOR;
   relocationId = 0;
+  security?: PlayerView["security"];
+  releasedAt?: number;
   x = 0;
   y = 0;
   dir: Direction = "up";

@@ -13,6 +13,7 @@ import { useGame } from "../store";
 import { BasketballHud } from "./BasketballHud";
 import { Elevator } from "./Elevator";
 import { EmoteWheel } from "./EmoteWheel";
+import { SecurityHud } from "./SecurityHud";
 import { Joystick, TouchControls } from "./Joystick";
 import { LoadingOverlay } from "./LoadingOverlay";
 import { Toasts } from "./Toasts";
@@ -66,7 +67,8 @@ export function Hud() {
     emoteWheel || elevatorOpen || worldPanel || scoreboard,
   );
   const promptVisible = prompt && !modalOpen && !touch && !paperPlaneMode && !dancePlaying;
-  const showHud = worldPanel !== "reception" && worldPanel !== "whiteboard" && worldPanel !== "computer" && worldPanel !== "server-console" && worldPanel !== "rack-inspection" && !elevatorOpen;
+  const showHud = worldPanel !== "reception" && worldPanel !== "whiteboard" && worldPanel !== "computer" &&
+    worldPanel !== "server-console" && worldPanel !== "rack-inspection" && worldPanel !== "conduct" && !elevatorOpen;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -100,7 +102,7 @@ export function Hud() {
         return;
       }
 
-      if (event.key.toLowerCase() === "q" && !modalOpen && !paperPlaneMode && !event.repeat) {
+      if (!self?.security && event.key.toLowerCase() === "q" && !modalOpen && !paperPlaneMode && !event.repeat) {
         event.preventDefault();
         toggleEmoteWheel();
       }
@@ -108,6 +110,7 @@ export function Hud() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [
+    self?.security,
     emoteWheel,
     elevatorOpen,
     setElevatorOpen,
@@ -156,7 +159,7 @@ export function Hud() {
     <div className={`hud${touch ? " is-touch" : ""}`}>
       {showHud && (
         <>
-          {!dancePlaying && <section className="hud-status" aria-label="Player status">
+          {!self?.security && !dancePlaying && <section className="hud-status" aria-label="Player status">
             {self && <PresetPortrait preset={self.preset} appearance={self.appearance} name={self.name} className="hud-avatar" />}
             <div className="hud-identity">
               <strong className="hud-player-name">{self?.name ?? "Your office"}</strong>
@@ -180,7 +183,7 @@ export function Hud() {
               >
                 {muted ? <MutedIcon size={18} /> : <SoundIcon size={18} />}
               </button>
-              <EventCoinBadge />
+              {!self?.security && <EventCoinBadge />}
               <button
                 type="button"
                 className="icon-button hud-exit"
@@ -195,38 +198,41 @@ export function Hud() {
         </>
       )}
 
-      {promptVisible && (
-        <div className="prompt-actions">
-          <button type="button" className="prompt-pill" onClick={interact}>
-            <kbd>E</kbd>
-            <span>{prompt.label}</span>
-          </button>
-          {prompt.id === "computer" && (
-            <button type="button" className="prompt-pill" onClick={standUp}>
-              Stand up
+      {self?.security ? <>
+        <SecurityHud key={self.security.startedAt} visit={self.security} />
+      </> : <>
+        {promptVisible && (
+          <div className="prompt-actions">
+            <button type="button" className="prompt-pill" onClick={interact}>
+              <kbd>E</kbd>
+              <span>{prompt.label}</span>
             </button>
-          )}
-          {personalMount && prompt.id === "elevator" && (
-            <button type="button" className="prompt-pill" onClick={() => net.interact(`mount:${personalMount.kind}:${personalMount.ownerId}:dismount`)}>
-              Hop off {personalMountLabel(personalMount.ownerName, personalMount.kind)}
-            </button>
-          )}
-        </div>
-      )}
+            {prompt.id === "computer" && (
+              <button type="button" className="prompt-pill" onClick={standUp}>
+                Stand up
+              </button>
+            )}
+            {personalMount && prompt.id === "elevator" && (
+              <button type="button" className="prompt-pill" onClick={() => net.interact(`mount:${personalMount.kind}:${personalMount.ownerId}:dismount`)}>
+                Hop off {personalMountLabel(personalMount.ownerName, personalMount.kind)}
+              </button>
+            )}
+          </div>
+        )}
 
-      <Toasts />
-      <PaperPlaneHitFeedback />
-      <BlackoutHud />
-      <DanceOffHud blocked={modalOpen || view?.building.mode === "blackout"} />
-      {showHud && !modalOpen && !dancePlaying && <PaperPlaneHud />}
-      {showHud && !modalOpen && !paperPlaneMode && !dancePlaying && self && seatById(self.seatId, floor)?.kind !== "capsule" && <CarriedFood />}
-      {!dancePlaying && worldPanel !== "reception" && worldPanel !== "whiteboard" && <Joystick />}
-      {!dancePlaying && <TouchControls />}
-      <Elevator currentFloor={floor} />
+        <Toasts />
+        <PaperPlaneHitFeedback />
+        <BlackoutHud />
+        <DanceOffHud blocked={modalOpen || view?.building.mode === "blackout"} />
+        {showHud && !modalOpen && !dancePlaying && <PaperPlaneHud />}
+        {showHud && !modalOpen && !paperPlaneMode && !dancePlaying && self && seatById(self.seatId, floor)?.kind !== "capsule" && <CarriedFood />}
+        {!dancePlaying && worldPanel !== "reception" && worldPanel !== "whiteboard" && <Joystick />}
+        {!dancePlaying && <TouchControls />}
+        <Elevator currentFloor={floor} />
+        {worldPanel === PHOTO_BOOTH.id && <Suspense fallback={null}><PhotoBoothPanel /></Suspense>}
+        <EmoteWheel />
+      </>}
       <WorldPanel />
-      {worldPanel === PHOTO_BOOTH.id && <Suspense fallback={null}><PhotoBoothPanel /></Suspense>}
-      <EmoteWheel />
-
       <LoadingOverlay />
     </div>
   );

@@ -94,6 +94,26 @@ The dashboard updates every two seconds and shows:
   During Operation Blackout, choose **Queue for recovery** or **Send now**.
 - **Gather everyone at reception** for a demo, group photo or game start.
 
+### Call security
+
+In **Players**, choose **Call security** beside an online coworker. Pick 30 seconds,
+1 minute, 2 minutes (the default) or 5 minutes, then **Send guards**. Two guards
+leave the elevator, collect the player and escort them back. Only the escorted
+player's camera follows the guards. Coworkers on that floor can watch from
+where they stand and keep moving. **Release early** works even during pickup.
+
+The clock starts on arrival in a private security room. Walk with the usual
+controls. After a short introduction the camera zooms in on the desk computer
+for Mandatory Workplace Conduct Training. Press **Esc** to step away, then
+press **E** or select the monitor to resume the three questions. Passing earns
+a certificate for this visit. The timer returns the player to the reception
+elevator even if training is unfinished.
+
+The server ties the timeout and progress to the player’s profile. Reconnecting
+or leaving and rejoining with that profile keeps the original deadline. A visit
+withdraws the player from their current activity and excludes them from office
+moves, gatherings and hosted games until release.
+
 ## Deploy to Cloudflare
 
 ```bash

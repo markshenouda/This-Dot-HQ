@@ -1,3 +1,4 @@
+import type { TimeoutSeconds } from "./security";
 import type { FloorId } from "./constants";
 import type { DuelSettings } from "./duel";
 import type { GroupRcSummary, RcRaceResults } from "./rcRace";
@@ -44,6 +45,7 @@ export interface AdminPlayer {
   name: string;
   floor: FloorId;
   activity: string;
+  security?: { startedAt: number; escorting: boolean; endsAt: number; completed: number };
   status: "active" | "idle" | "away";
   joinedAt: number;
   lastActiveAt: number;
@@ -113,6 +115,8 @@ export type AdminSnapshot<V extends AdminView = AdminView> = {
 export type AdminAction =
   | HostBlackout
   | { action: "move"; from: FloorId; to: FloorId; playerId?: string }
+  | { action: "call-security"; playerId: string; seconds: TimeoutSeconds }
+  | { action: "release-security"; playerId: string; startedAt: number }
   | { action: "gather" }
   | { action: "announce"; text: string; priority?: boolean }
   | { action: "prepare-game"; game: HostedGameId; scored?: boolean; format?: CardEventFormat; duel?: DuelSettings }

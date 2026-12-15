@@ -17,6 +17,7 @@ import { DotBoard } from "./DotBoard";
 import { KitchenPanel } from "./KitchenPanel";
 import { CabinetDisplay } from "./EquipmentPanel";
 import { ServerPanel } from "./ServerPanel";
+import { TrainingTerminal } from "./SecurityHud";
 import { CloseIcon, DoorIcon, SparklesIcon } from "./icons";
 import "./reception.css";
 import { Whiteboard } from "./Whiteboard";
@@ -102,18 +103,19 @@ export function WorldPanel() {
   const copier = panel === "copier";
   const kitchen = isKitchenStation(panel);
   const titles = { computer: "Office computer", copier: "Copier · Paper Jam", vending: "Vending machine", fridge: "Break-room fridge", microwave: "Microwave", "server-console": "DOT-9 console", "rack-inspection": "Cabinet display" };
-  const server = panel === "server-console";
+  const conduct = panel === "conduct";
+  const consoleScreen = panel === "server-console" || conduct;
   const rack = panel === "rack-inspection" && inspected;
-  const monitor = computer || server || !!rack;
-  const crt = rack ? rackView(rack) : server ? (fitsMonitor ? DOT9_CRT : COMPACT_DOT9) : OFFICE_CRT;
-  const aligned = !!rack || server || (computer && fitsMonitor);
+  const monitor = computer || consoleScreen || !!rack;
+  const crt = rack ? rackView(rack) : consoleScreen ? (fitsMonitor ? DOT9_CRT : COMPACT_DOT9) : OFFICE_CRT;
+  const aligned = !!rack || consoleScreen || (computer && fitsMonitor);
   const copierAligned = copier && fitsCopier;
   const ready = monitor ? cameraReady : copierAligned ? copierCameraReady : true;
-  const player = computer ? view?.players.find((entry) => entry.id === selfId) : undefined;
+  const player = computer || conduct ? view?.players.find((entry) => entry.id === selfId) : undefined;
   return (
     <dialog
       ref={dialog}
-      className={`elevator-panel world-panel${monitor ? " computer-monitor" : ""}${server || rack ? " server-monitor" : ""}${copier ? " copier-panel" : ""}${aligned || copierAligned ? " is-aligned" : ""}${kitchen ? " kitchen-panel" : ""}`}
+      className={`elevator-panel world-panel${monitor ? " computer-monitor" : ""}${consoleScreen || rack ? " server-monitor" : ""}${copier ? " copier-panel" : ""}${aligned || copierAligned ? " is-aligned" : ""}${kitchen ? " kitchen-panel" : ""}`}
       style={aligned
         ? crt.layout
         : copierAligned
@@ -135,7 +137,9 @@ export function WorldPanel() {
           </button>
         </header>
       )}
-      {server ? (
+      {conduct ? (
+        ready && player?.security && <TrainingTerminal visit={player.security} name={player.name} close={() => close(null)} />
+      ) : panel === "server-console" ? (
         <ServerPanel close={() => close(null)} />
       ) : rack ? (
         <CabinetDisplay id={rack} close={() => close(null)} />

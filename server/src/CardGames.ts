@@ -1,4 +1,5 @@
 import { CARD_CATALOG, CARD_BY_ID, type CardFamily, type CardId } from "../../shared/cardCatalog";
+import type { SecurityVisit } from "../../shared/security";
 import type { FloorId } from "../../shared/constants";
 import { CARD_FLOOR } from "../../shared/world";
 import type { GamePerformance, RecordGame } from "./EventStandings";
@@ -690,7 +691,7 @@ export class CardGames {
   private lastEventResults: CardEventResults | null = null;
 
   constructor(
-    private officePlayers: () => ReadonlyMap<string, OfficePlayer & { floor: FloorId }>,
+    private officePlayers: () => ReadonlyMap<string, OfficePlayer & { floor: FloorId; security?: SecurityVisit }>,
     private notify: (id: string) => void,
     private warn: (id: string, message: string) => void,
     private recordGame: RecordGame,
@@ -757,7 +758,7 @@ export class CardGames {
   }
 
   startEvent(scored: boolean, format: CardEventFormat = "tables", now = Date.now()): boolean {
-    if (this.eventRunning || [...this.officePlayers().values()].filter((player) => player.connected).length < CARD_GAMES["dot-bluff"].minPlayers)
+    if (this.eventRunning || [...this.officePlayers().values()].filter((player) => player.connected && !player.security).length < CARD_GAMES["dot-bluff"].minPlayers)
       return false;
     const startsAt = now + (format === "long-table" ? LONG_TABLE_COUNTDOWN_MS : CARD_EVENT_COUNTDOWN_MS);
     const duration = format === "long-table" ? LONG_TABLE_DURATION_MS : CARD_EVENT_DURATION_MS;
@@ -776,7 +777,7 @@ export class CardGames {
   }
 
   startDuel(scored: boolean, settings: DuelSettings, now = Date.now()): boolean {
-    const entrants = shuffle([...this.officePlayers()].filter(([, p]) => p.connected))
+    const entrants = shuffle([...this.officePlayers()].filter(([, p]) => p.connected && !p.security))
       .map(([id,p]) => ({ id, name: p.name, profileId: this.profileFor(id), returnFloor: p.floor }));
     if (this.eventRunning || entrants.length < 2) return false;
     this.duel = createTournament(crypto.randomUUID(), entrants, settings, scored, now);
@@ -817,7 +818,7 @@ export class CardGames {
   }
 
   private seatEvent(event: ActiveCardEvent<EventTable>, now: number): void {
-    const online = shuffle([...this.officePlayers()].filter(([, player]) => player.connected));
+    const online = shuffle([...this.officePlayers()].filter(([, player]) => player.connected && !player.security));
     if (online.length < CARD_GAMES["dot-bluff"].minPlayers) {
       this.finishEvent("not-enough-players", now);
       return;

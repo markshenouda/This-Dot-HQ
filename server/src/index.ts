@@ -2,6 +2,7 @@ import { Tanner } from "./Tanner";
 import { shellGuest } from "./Blackout";
 import { filesystem } from "./DotFiles";
 import { redactConsoleText } from "../../shared/mainframe";
+import { isTimeoutSeconds } from "../../shared/security";
 import { EventEngine } from "./EventEngine";
 import { EMPLOYEES } from "./employees";
 import { createNewcomer } from "./newcomers";
@@ -724,6 +725,20 @@ export class EventServer implements DurableObject {
           "cancel-blackout":"Services restored. No results recorded.",
         } as Record<string,string>)[body.action];
         break;
+      case "call-security": {
+        if (typeof body.playerId !== "string" || !body.playerId || !isTimeoutSeconds(body.seconds))
+          return json({ error: "Choose a player and a valid timeout." }, 400);
+        if (!this.engine.callSecurity(body.playerId, body.seconds))
+          return json({ error: "That player is offline or already with security." }, 409);
+        message = "Security dispatched. The timeout starts at the elevator.";
+        break;
+      }
+      case "release-security": {
+        if (typeof body.playerId !== "string" || !this.engine.releaseSecurity(body.playerId, body.startedAt))
+          return json({ error: "That timeout is no longer active." }, 409);
+        message = "Released to reception.";
+        break;
+      }
       case "move": {
         if (!isFloorId(body.from) || !isFloorId(body.to) || body.from === body.to ||
           (body.playerId !== undefined && (typeof body.playerId !== "string" || !body.playerId))) {
@@ -900,7 +915,7 @@ export class EventServer implements DurableObject {
     // updates from simultaneous operators instead of flushing the whole office per command.
     const consoleInput = packet.type === "b1" || packet.type === "dot-os";
     const privateInput = consoleInput && this.engine.blackout.active;
-    const immediate = resultsChanged || outcome === "blackout-verified" || (consoleInput && !privateInput);
+    const immediate = outcome === "training-progress" || resultsChanged || outcome === "blackout-verified" || (consoleInput && !privateInput);
     this.changed(immediate, resultsChanged || (!gameInput && !privateInput));
   }
   async webSocketClose(socket: WebSocket, code: number, reason: string) {
