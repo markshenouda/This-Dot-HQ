@@ -783,6 +783,8 @@ test("Blackout music follows the host clock upstairs, mute controls and private 
 
 test("Operation Blackout isolates operators and verifies a complete hardware and software recovery", async ({page,browser},info) => {
   test.setTimeout(145_000);
+  // Only spend the event's one scored race when running against disposable Wrangler storage.
+  const scored = process.env.BLACKOUT_SCORED === "1";
   const peer = await browser.newPage();
   const host = await browser.newPage();
   const action = (data:object) => host.request.post("/api/admin/action",{data});
@@ -813,13 +815,17 @@ test("Operation Blackout isolates operators and verifies a complete hardware and
     expect((await action({action:"move",playerId:second,from:1,to:0})).ok()).toBe(true);
     await controls.getByLabel("Blackout mode").selectOption("race");
     const practice = controls.getByRole("checkbox");
-    if (!(await practice.isChecked())) await practice.check();
+    await practice.setChecked(!scored);
+    if (scored) await expect(controls).toContainText("wins a personal unicorn");
     // An existing host announcement can expire during the transition. Blackout must never send one.
     const priorNotice = (await state(page)).notice;
     await controls.getByRole("button",{name:"Trigger blackout"}).click();
     await expect.poll(async ()=>(await state(page)).blackout.phase).toBe("briefing");
     const start = await state(page);
     runId = start.blackout.runId;
+    expect(start.blackout.scored).toBe(scored);
+    const winner = start.players.find(p => p.id === first)!;
+    expect(winner.profileId).toBeTruthy();
     expect(start.players.find(p=>p.id===first)?.floor).toBe(1);
     expect([null, priorNotice]).toContainEqual(start.notice);
     expect(start.building.mode).toBe("blackout");
@@ -926,6 +932,7 @@ test("Operation Blackout isolates operators and verifies a complete hardware and
     await button("Resume intake").click();
     await button("Verify live").click();
     await expect(page.getByText("RECOVERY VERIFIED")).toBeVisible();
+    expect((await state(page)).personalMounts).toEqual(start.personalMounts);
     expect((await state(peer)).blackout.phase).toBe("running");
     expect((await state(peer)).blackout.results).toEqual([]);
     expect((await state(peer)).operator.time).toBeNull();
@@ -935,12 +942,30 @@ test("Operation Blackout isolates operators and verifies a complete hardware and
       await expect(tab.locator("dialog[open]")).toHaveCount(1);
       await expect(result).toContainText("Riley");
       await expect(result).toContainText("DNF");
-      await expect(result).toContainText("PRACTICE");
-      expect((await state(tab)).building.mode).toBe("normal");
-      expect((await state(tab)).blackout.results[0].coins).toBe(0);
+      await expect(result).toContainText(scored ? "SCORED" : "PRACTICE");
+      const final = await state(tab);
+      expect(final.building.mode).toBe("normal");
+      expect(final.blackout.results[0].coins).toBe(scored ? 121 : 0);
+      if (scored) {
+        await expect(result).toContainText("Riley restored the office first and won a personal unicorn");
+        expect(final.personalMounts.filter(m => m.source === "blackout")).toEqual([
+          expect.objectContaining({ kind: "unicorn", ownerId: winner.profileId, floor: BASEMENT_FLOOR }),
+        ]);
+        expect(final.eventStandings.find(s => s.id === winner.eventStandingId)?.trophies).toEqual(["unicorn"]);
+      } else {
+        await expect(result).not.toContainText("unicorn");
+        expect(final.personalMounts).toEqual(start.personalMounts);
+      }
     }
     runId = "";
     await page.screenshot({path:info.outputPath("results.png")});
+    if (scored) {
+      await close();
+      await expect(page.getByTitle("Riley’s unicorn · won in Operation Blackout")).toBeVisible();
+      await page.getByRole("button", { name: "Call your unicorn" }).click();
+      await page.getByRole("button", { name: /Hop on Riley’s unicorn/ }).click();
+      await expect.poll(async () => (await state(page)).personalMounts.find(m => m.ownerId === winner.profileId)?.riderId).toBe(first);
+    }
   } finally {
     if (runId) await action({action:"cancel-blackout",runId});
     await page.request.post("/api/leave");

@@ -508,8 +508,10 @@ and flags are a simulated subset. Neither the shell nor TannerCyber has host acc
    recovery wins, and the remaining players can continue. **Add 5 minutes** extends
    everyone's deadline. Individual hints are optional and carry no penalty.
 4. **End round** or timeout restores the office. The results appear on each
-   operator's active CRT or the next console they open.
-   **Cancel blackout** restores services without awarding coins. A host cannot start
+   operator's active CRT or the next console they open. In a scored race, the
+   first player to verify recovery earns a permanent personal unicorn alongside
+   their coins. Players who already own a unicorn keep their original one.
+   **Cancel blackout** restores services without awarding prizes. A host cannot start
    another hosted game, move players or gather the office while Blackout is active.
 
 The **Static Pressure** score starts with the clock. It builds when a player
@@ -547,14 +549,28 @@ and **Space**. Results combine item accuracy and a speed bonus.
 
 ## Office and controls
 
-The **office unicorn and Santa’s reindeer** start together near the elevator on secret
-**Floor 9 — Hump Day Disco**. They remain shared loaners that anyone can ride.
-Personal mounts won in Camel Crossing or a scored Dance-off
-appear beside their owner on the floor where they were won and stay there; they do not
-follow you between floors. They are yours permanently. After two minutes without a
-ride or recall, a personal mount hides to keep the office from getting crowded; its
-HUD card shows **Away** with a **Recall** button. Inside the elevator, press **9** on your
-keyboard to reach the disco. Only public floors appear on the panel and in the directory.
+Each ride is a permanent prize that only its owner can use.
+
+| Mount | How to earn it |
+| --- | --- |
+| 🐪 Camel | Reach the water cooler three times in one run of Camel Crossing. |
+| 🦄 Unicorn | Be the first to verify recovery in a scored Operation Blackout race. |
+| 🦌 Santa’s reindeer | Win a scored Dance-off on Floor 9. |
+
+Your mount appears beside you. Press **E** nearby or select **Hop on** to
+ride it. Use the normal movement controls and take the elevator with your
+mount, or choose **Hop off** to park it. Parked mounts stay on that floor
+until called. Hop off before starting other activities and put away food
+before mounting.
+
+After two minutes without a ride or call, your mount hides. Select **Recall**
+on its HUD card to bring it back to your floor. This also works if you left
+before the host ended a race. You keep any mounts you earned under earlier rules.
+
+### Floor 9 — Hump Day Disco
+
+Inside the elevator, press **9** on your keyboard to reach the secret disco.
+Only public floors appear on the panel and in the directory.
 An original funky disco loop plays for everyone on Floor 9, with the groove
 aligned to the shared server clock. It stops when you leave the floor or office,
 and pauses while the tab is hidden. Rejoining picks up the current beat. If the
@@ -569,21 +585,9 @@ Off-beat presses still animate; matching the cue on time earns points.
 Coworkers see the dancers and live leaderboard. The server awards points for
 accuracy; the winner wears a shared golden disco crown for two minutes, including
 when visiting other floors. A scored Dance-off also earns the winner a permanent
-personal unicorn. Leaving the floor or disconnecting forfeits the round.
+personal reindeer. Leaving the floor or disconnecting forfeits the round.
 
-Walk up to the unicorn or reindeer and press **E**, click its **Hop on** prompt, or use the
-mobile action button. Ride with the usual movement controls and choose **Hop off**
-to park it. One coworker per shared mount. The pastel-maned unicorn trots, and the
-reindeer prances with a red nose and a collar of gold bells. Each can take the
-elevator with its rider. Personal mounts pace on the floor where they appeared and
-are rideable only by that owner. Each HUD card shows the time left before that mount
-hides, or **Away** with a **Recall** button. Riding or recalling refreshes the
-two-minute timer; the mount is yours permanently. Win a scored Dance-off to earn a
-personal unicorn. Already-owned mounts, such as reindeer won before that event
-was retired, stay rideable. Hop off before using other activities, and put away
-any food before mounting. The shared unicorn and reindeer stay where they are
-parked and return to their own Floor 9 spots when their rider disconnects. A personal mount stays where
-it was left and does not follow you between floors.
+### Getting around
 
 Four floors offer project desks, reception, QA, the Swag Store, conference
 space, a lounge and a basement server room. Use the elevator to travel.
@@ -702,6 +706,11 @@ Use an empty local office for the rehearsal. The tests add guests, change peak
 attendance and use host controls. For a disposable database, build the client,
 then run `npm run dev:server -- --persist-to "$(mktemp -d)"` and
 `npm run dev:client` in separate terminals. Run these checks one at a time.
+
+To check the unicorn prize, run
+`BLACKOUT_SCORED=1 npx playwright test tests/mainframe.e2e.ts -g "Operation Blackout isolates operators"`
+with a fresh disposable database. This uses the event's one scored recovery
+race. The same test runs in practice mode by default.
 
 ```bash
 npm run test:e2e -- tests/crowd.e2e.ts

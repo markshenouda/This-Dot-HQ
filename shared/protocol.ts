@@ -8,7 +8,6 @@ import type { MainframeView } from "./mainframe";
 import type { BuildingStatus, DotCommand, DotOSView, DotReply } from "./dotOS";
 import type { CardEventResults, CardEventView, CardGameAction, CardGamesView } from "./cardGames";
 import type { GroupGolfAction, GroupGolfResults, GroupGolfView } from "./deskGolf";
-import type { CreatureId, CreatureState } from "./creatures";
 import type { PersonalMountAction, PersonalMountState } from "./personalMounts";
 import type { PaperPlaneImpact, PaperPlaneThrowPayload, PaperPlaneView } from "./paperPlanes";
 import type { DanceOffAction, DanceOffView } from "./danceOff";
@@ -27,7 +26,7 @@ export interface PlayerView {
   relocationId?: number;
   eventCoins: number;
   eventStandingId?: string;
-  /** Stable employee profile ID, used by personal camels and access checks. */
+  /** Stable employee profile ID, used by personal mounts and access checks. */
   profileId?: string;
   x: number;
   y: number;
@@ -48,7 +47,7 @@ export interface OfficeNotice {
   until: number;
 }
 
-export interface OfficeView extends Record<CreatureId, CreatureState> {
+export interface OfficeView {
   serverTime: number;
   players: PlayerView[];
   notice: OfficeNotice | null;

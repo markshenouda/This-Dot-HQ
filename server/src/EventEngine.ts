@@ -75,16 +75,17 @@ import { CardGames } from "./CardGames";
 import { CARD_EVENT_TITLE, LONG_TABLE_TITLE, cardEventTitle, type CardEventFormat } from "../../shared/cardGames";
 import { DUEL_TITLE, type DuelSettings } from "../../shared/duel";
 import { EVENT_GAMES } from "../../shared/eventStandings";
-import { CREATURE_IDS, CREATURES, createCreature, ridingCreature, type CreatureId } from "../../shared/creatures";
 import {
   CAMEL_CROSSING,
+  MOUNT_REWARDS,
   PERSONAL_MOUNT,
-  PERSONAL_MOUNT_MOVEMENT,
   PERSONAL_MOUNT_SADDLES,
+  PERSONAL_MOUNT_SOURCES,
   PERSONAL_MOUNTS,
   isPersonalMountKind,
   isPersonalMountSource,
   isPersonalMountVisible,
+  mountForRider,
   personalMountDirection,
   personalMountHome,
   personalMountKey,
@@ -93,7 +94,6 @@ import {
   safePersonalMountSpot,
   type PersonalMountAction,
   type PersonalMountKind,
-  type PersonalMountSource,
   type PersonalMountState,
 } from "../../shared/personalMounts";
 import { PaperPlanes } from "./PaperPlanes";
@@ -136,7 +136,6 @@ export interface EventTransport {
   send(id: string, type: string, payload: unknown): void;
   broadcast(type: string, payload: unknown): void;
 }
-const CREATURE_HOME_VERSION = 1;
 const PHONE_LINES = [
   "Try Cup Catch at the water cooler on Floor 1.",
   "Try basketball or Desk Golf in the lounge on Floor 3.",
@@ -197,7 +196,7 @@ export class EventEngine {
   private maintenance = new Maintenance(this.state, (id, text) => this.toast(this.client(id), text));
   private mainframe = createMainframe(Date.now());
   private dotOS = createDotOS(this.mainframe.sampledAt);
-  readonly blackout = new BlackoutRace();
+  readonly blackout = new BlackoutRace((profileId) => this.awardScoredMount(profileId, "blackout"));
   private cluster = createCluster(this.mainframe.sampledAt);
   readonly cards = new CardGames(
     () => this.state.players,
@@ -214,9 +213,9 @@ export class EventEngine {
     (impact) => this.broadcast("plane:impact", impact),
     (id, text) => this.toast(this.client(id), text),
   );
-  private danceOff = new DanceOff(this.state, (id, text) => this.toast(this.client(id), text), this.recordGame,
+  readonly danceOff = new DanceOff(this.state, (id, text) => this.toast(this.client(id), text), this.recordGame,
     () => this.eventStandings.takeArmed("dance-off"),
-    (id) => this.awardPersonalMount(id, "unicorn", "dance-off"));
+    (id) => this.awardScoredMount(this.profileIds.get(id), "dance-off"));
   private photoBooth = new PhotoBooth(
     this.state,
     (id, photo) => this.transport.send(id, "photo-booth:photo", photo),
@@ -442,8 +441,7 @@ export class EventEngine {
     const b = this.blackout.view;
     if (!player?.connected || player.floor !== BASEMENT_FLOOR || !presence?.root || !presence.atConsole ||
         !nearOperations(player.x, player.y, 0.4) || this.waitingGame || this.cards.seating || this.hostedActivity(id) ||
-        player.seatId || player.drinking || player.eatingUntil || ridingCreature(this.state, id) ||
-        this.personalMountFor(id) || b.runId !== runId || b.phase === "briefing") return;
+        player.seatId || player.drinking || player.eatingUntil || mountForRider(this.state, id) || b.runId !== runId || b.phase === "briefing") return;
     const entry = this.blackout.session(this.profileIds.get(id) ?? id);
     if (b.phase === "running" && (!entry || entry.time !== null || Date.now() >= b.endsAt)) return;
     const { operator, mainframe } = this.b1View(id);
@@ -462,7 +460,7 @@ export class EventEngine {
       else presence.b1Reply = error;
     };
     if (player.floor !== BASEMENT_FLOOR || this.waitingGame || this.hostedActivity(id) ||
-        player.seatId || player.drinking || player.eatingUntil || ridingCreature(this.state,id) || this.personalMountFor(id))
+        player.seatId || player.drinking || player.eatingUntil || mountForRider(this.state, id))
       return deny("Use the B1 console on foot.");
     if (this.blackout.view.phase === "briefing" || (payload?.runId ?? "") !== this.blackout.view.runId)
       return deny("Session changed. Reopen this console.");
@@ -592,7 +590,6 @@ export class EventEngine {
     this.danceOff.release(id);
     this.photoBooth.release(id);
     this.paperPlanes.release(id);
-    this.releaseCreature(id);
     this.releasePersonalMount(id);
     this.maintenance.release(id);
     // Keep card seats and private games during the existing reconnect grace period.
@@ -624,7 +621,6 @@ export class EventEngine {
     this.danceOff.release(id);
     this.photoBooth.release(id);
     this.paperPlanes.release(id, true);
-    this.releaseCreature(id);
     this.releasePersonalMount(id);
     this.maintenance.release(id);
     this.kitchen.release(id);
@@ -667,11 +663,9 @@ export class EventEngine {
       if (!payload?.input && (presence.atConsole || activity === "rack-inspection")) presence.b1Reply = "";
       if (presence.atConsole) this.advanceMachine(presence.lastSeenAt);
       if (this.waitingGame) return;
-      const riding = ridingCreature(this.state, id);
-      const personal = this.personalMountFor(id);
+      const personal = mountForRider(this.state, id);
       presence.activity = this.hostedActivity(id) ?? (
         this.danceOff.isDancing(id) ? "Dance-off" :
-        riding ? `Riding the ${riding}` :
         personal ? `Riding ${personalMountLabel(personal.ownerName, personal.kind)}` :
         activity === "computer" ? "Computer" :
         activity === "photo-booth" ? "Photo Booth" :
@@ -714,13 +708,10 @@ export class EventEngine {
       this.toast(client, "Finish the dance-off or leave the round before starting another activity.");
       return;
     }
-    const riding = ridingCreature(this.state, id);
-    const personalRiding = this.personalMountFor(id);
-    if ((riding || personalRiding) &&
+    const personalRiding = mountForRider(this.state, id);
+    if (personalRiding &&
       ["food", "maintenance", "cards", "computer", "board:write"].includes(type)) {
-      this.toast(client, personalRiding
-        ? `Hop off ${personalMountLabel(personalRiding.ownerName, personalRiding.kind)} before starting another activity.`
-        : `Hop off the ${riding} before starting another activity.`);
+      this.toast(client, `Hop off ${personalMountLabel(personalRiding.ownerName, personalRiding.kind)} before starting another activity.`);
       return;
     }
     switch (type) {
@@ -867,8 +858,6 @@ export class EventEngine {
         ...mount,
         ownerName: this.personalMountOwnerName(mount.ownerId, mount.ownerName),
       })),
-      unicorn: this.state.unicorn,
-      reindeer: this.state.reindeer,
       paperPlanes: this.paperPlanes.view,
       danceOff: this.danceOff.view,
       photoBooth: this.photoBooth.view,
@@ -1003,9 +992,6 @@ export class EventEngine {
       dotOS: this.dotOS,
       blackout: this.blackout.view, cluster:this.cluster, entries:this.blackout.entries,
       personalMounts: this.state.personalMounts,
-      unicorn: this.state.unicorn,
-      reindeer: this.state.reindeer,
-      creatureHomeVersion: CREATURE_HOME_VERSION,
       paperPlanes: this.paperPlanes.serialize(),
       danceOff: this.danceOff.serialize(),
       photoBooth: this.photoBooth.view,
@@ -1027,12 +1013,10 @@ export class EventEngine {
       lastBoardAt: this.lastBoardAt,
     };
   }
-  restore(saved: Omit<ReturnType<EventEngine["serialize"]>, CreatureId | "personalMounts" | "creatureHomeVersion" | "danceOff" | "photoBooth" | "hostedLobby" | "rcRace" | "shootout" | "swagSprint" | "golf" | "eventStandings" | "profileIds" | "blackout" | "cluster" | "entries" | "mainframe" | "dotOS"> &
-    Partial<Pick<OfficeView, CreatureId>> & {
+  restore(saved: Omit<ReturnType<EventEngine["serialize"]>, "personalMounts" | "danceOff" | "photoBooth" | "hostedLobby" | "rcRace" | "shootout" | "swagSprint" | "golf" | "eventStandings" | "profileIds" | "blackout" | "cluster" | "entries" | "mainframe" | "dotOS"> & {
     personalMounts?: Map<string, PersonalMountState> | PersonalMountState[];
     /** Legacy camel-only saves from before prestige mounts. */
     personalCamels?: Map<string, PersonalMountState> | PersonalMountState[];
-    creatureHomeVersion?: number;
     danceOff?: ReturnType<DanceOff["serialize"]>;
     photoBooth?: PhotoBooth["view"];
     hostedLobby?: HostedGameLobby | null;
@@ -1131,33 +1115,6 @@ export class EventEngine {
     this.lastEmoteAt = saved.lastEmoteAt;
     this.lastBoardAt = saved.lastBoardAt;
     const restoredRiders = new Set<string>();
-    const moveToDisco = (saved.creatureHomeVersion ?? 0) < CREATURE_HOME_VERSION;
-    for (const id of CREATURE_IDS) {
-      const creature = this.state[id] = saved[id] ?? createCreature(id);
-      // Move pre-disco parked mounts once, without interrupting active riders.
-      // The persisted version preserves any parking choices made afterward.
-      if (moveToDisco && !creature.riderId) {
-        this.state[id] = createCreature(id);
-        continue;
-      }
-      const rider = this.state.players.get(creature.riderId);
-      const radius = CREATURES[id].radius;
-      if (!isFloorId(creature.floor) || !Number.isFinite(creature.x) || !Number.isFinite(creature.y) ||
-        !isDirection(creature.dir) || typeof creature.riderId !== "string" ||
-        !isWalkable(creature.x, creature.y, radius, creature.floor) ||
-        (creature.riderId && (restoredRiders.has(creature.riderId) || !rider?.connected || rider.seatId ||
-          rider.usingComputer || rider.drinking || rider.eatingUntil || rider.food ||
-          !isFloorId(rider.floor) || !isWalkable(rider.x, rider.y, radius, rider.floor)))) {
-        this.state[id] = createCreature(id);
-      } else if (rider) {
-        // Rider and mount remain one position after hibernation; one rider may own only one mount.
-        restoredRiders.add(creature.riderId);
-        creature.floor = rider.floor;
-        creature.x = rider.x;
-        creature.y = rider.y;
-        creature.dir = rider.dir;
-      }
-    }
     this.state.personalMounts.clear();
     const savedMounts = saved.personalMounts instanceof Map
       ? [...saved.personalMounts.values()]
@@ -1170,21 +1127,20 @@ export class EventEngine {
       if (!savedMount || typeof savedMount.ownerId !== "string" || !savedMount.ownerId ||
         typeof savedMount.ownerName !== "string") continue;
       const kind = isPersonalMountKind(savedMount.kind) ? savedMount.kind : "camel";
-      // Legacy sources: reindeer mounts earned before the hunt was retired.
+      // Older saves predate Blackout prizes and the switch to reindeer for Dance-offs.
       const source = isPersonalMountSource(savedMount.source)
         ? savedMount.source
         : kind === "camel" ? "camel-crossing" : kind === "unicorn" ? "dance-off" : "scavenger-hunt";
-      const movement = PERSONAL_MOUNT_MOVEMENT[kind];
       const floor = isFloorId(savedMount.floor) ? savedMount.floor : GROUND_FLOOR;
       const savedHome = Number.isFinite(savedMount.homeX) && Number.isFinite(savedMount.homeZ) &&
-        isWalkable(savedMount.homeX, savedMount.homeZ, movement.radius, floor)
+        isWalkable(savedMount.homeX, savedMount.homeZ, PERSONAL_MOUNT.radius, floor)
         ? { homeX: savedMount.homeX, homeZ: savedMount.homeZ, wanderRadius: savedMount.wanderRadius }
         : personalMountHome(kind, floor, savedMount.ownerId);
       const rider = savedMount.riderId ? this.state.players.get(savedMount.riderId) : undefined;
       const validRider = Boolean(rider?.connected && !restoredRiders.has(savedMount.riderId) &&
         this.profileIds.get(savedMount.riderId) === savedMount.ownerId &&
         !rider.seatId && !rider.usingComputer && !rider.drinking && !rider.eatingUntil && !rider.food &&
-        isFloorId(rider.floor) && isWalkable(rider.x, rider.y, movement.radius, rider.floor));
+        isFloorId(rider.floor) && isWalkable(rider.x, rider.y, PERSONAL_MOUNT.radius, rider.floor));
       const mode = validRider ? "riding" : savedMount.mode === "called" && savedMount.callUntil > now ? "called" : "wander";
       const key = personalMountKey(kind, savedMount.ownerId);
       if (this.state.personalMounts.has(key)) continue;
@@ -1253,12 +1209,11 @@ export class EventEngine {
     const dtSeconds = Math.max(0.01, (now - prev.at) / 1000);
     const moved = distance(prev.x, prev.y, payload.x, payload.y);
     const allowed = MAX_NET_SPEED * Math.min(dtSeconds, 0.5) + 0.75;
-    const riding = ridingCreature(this.state, client.sessionId);
-    const personalRiding = this.personalMountFor(client.sessionId);
-    const radius = personalRiding ? PERSONAL_MOUNT_MOVEMENT[personalRiding.kind].radius : riding ? CREATURES[riding].radius : PLAYER_RADIUS;
+    const personalRiding = mountForRider(this.state, client.sessionId);
+    const radius = personalRiding ? PERSONAL_MOUNT.radius : PLAYER_RADIUS;
     // Mounts are wider than a coworker; validate the full short movement segment
     // so a delayed packet cannot jump it through a desk or partition.
-    const steps = (riding || personalRiding) ? Math.max(1, Math.ceil(moved / (radius * 0.6))) : 1;
+    const steps = personalRiding ? Math.max(1, Math.ceil(moved / (radius * 0.6))) : 1;
     let clearPath = true;
     if (moved <= allowed) {
       for (let step = 1; step <= steps; step++) {
@@ -1291,7 +1246,6 @@ export class EventEngine {
     player.y = payload.y;
     player.dir = payload.dir;
     player.moving = payload.moving === true;
-    this.syncCreatureToRider(client.sessionId, player);
     this.lastMove.set(client.sessionId, {
       x: payload.x,
       y: payload.y,
@@ -1310,114 +1264,6 @@ export class EventEngine {
     this.broadcast("emote", { id: client.sessionId, emote: payload.emote });
   }
 
-  private syncCreatureToRider(riderId: string, player: PlayerState) {
-    const id = ridingCreature(this.state, riderId);
-    if (!id) return;
-    const creature = this.state[id];
-    creature.floor = player.floor;
-    creature.x = player.x;
-    creature.y = player.y;
-    creature.dir = player.dir;
-  }
-
-  private mountCreature(client: Client, player: PlayerState, id: CreatureId) {
-    const creature = this.state[id];
-    const config = CREATURES[id];
-    const riding = ridingCreature(this.state, client.sessionId);
-    if (riding === id) return;
-    if (riding) {
-      this.toast(client, `Hop off the ${riding} before hopping on the ${id}.`);
-      return;
-    }
-    if (creature.riderId) {
-      this.toast(client, `A coworker is riding the ${id}. Wait until they hop off.`);
-      return;
-    }
-    if (player.floor !== creature.floor || distance(player.x, player.y, creature.x, creature.y) > config.interactRadius) {
-      this.toast(client, `Walk closer to the ${id} to hop on.`);
-      return;
-    }
-    if (player.seatId || player.usingComputer || player.drinking || player.eatingUntil || player.food) {
-      this.toast(client, "Stand up and finish or put down your food before hopping on.");
-      return;
-    }
-    if (!isWalkable(creature.x, creature.y, config.radius, creature.floor)) return;
-    const approachSteps = Math.max(1, Math.ceil(distance(player.x, player.y, creature.x, creature.y) / 0.2));
-    for (let step = 1; step <= approachSteps; step++) {
-      const t = step / approachSteps;
-      if (!isWalkable(player.x + (creature.x - player.x) * t, player.y + (creature.y - player.y) * t, PLAYER_RADIUS, player.floor)) {
-        this.toast(client, `Walk around to the ${id}'s side to hop on.`);
-        return;
-      }
-    }
-    this.maintenance.release(client.sessionId);
-    creature.riderId = client.sessionId;
-    player.x = creature.x;
-    player.y = creature.y;
-    player.dir = creature.dir;
-    player.moving = false;
-    this.lastMove.set(client.sessionId, { x: player.x, y: player.y, at: Date.now() });
-    const presence = this.presence.get(client.sessionId);
-    if (presence) presence.activity = `Riding the ${id}`;
-    client.send("correction", { floor: player.floor, x: player.x, y: player.y });
-    this.toast(client, "All aboard! Ride with your usual movement controls. Hop off when you're ready.", "success");
-  }
-
-  private dismountCreature(client: Client, player: PlayerState, id: CreatureId) {
-    const creature = this.state[id];
-    if (creature.riderId !== client.sessionId) return;
-    const heading = creature.dir === "up" ? Math.PI : creature.dir === "left" ? -Math.PI / 2 : creature.dir === "right" ? Math.PI / 2 : 0;
-    let landing: { x: number; y: number } | undefined;
-    for (const offset of [1.05, 0.9, 1.3]) {
-      for (let step = 0; step < 16; step++) {
-        const angle = heading + Math.PI / 2 + step * Math.PI / 8;
-        const x = creature.x + Math.sin(angle) * offset;
-        const y = creature.y + Math.cos(angle) * offset;
-        // The landing and approach must both be clear; never hop through a wall.
-        const clearOfOtherMounts = CREATURE_IDS.every((otherId) => otherId === id ||
-          this.state[otherId].floor !== creature.floor ||
-          distance(x, y, this.state[otherId].x, this.state[otherId].y) >= CREATURES[otherId].radius + PLAYER_RADIUS);
-        if (clearOfOtherMounts && [0.25, 0.5, 0.75, 1].every((t) =>
-          isWalkable(creature.x + (x - creature.x) * t, creature.y + (y - creature.y) * t, PLAYER_RADIUS, creature.floor))) {
-          landing = { x, y };
-          break;
-        }
-      }
-      if (landing) break;
-    }
-    if (!landing) {
-      this.toast(client, "Ride into a little more open space to hop off safely.");
-      return;
-    }
-    creature.riderId = "";
-    player.x = landing.x;
-    player.y = landing.y;
-    player.moving = false;
-    this.lastMove.set(client.sessionId, { ...landing, at: Date.now() });
-    const presence = this.presence.get(client.sessionId);
-    if (presence) presence.activity = "Exploring";
-    client.send("correction", { floor: player.floor, ...landing });
-  }
-
-  /** Return this rider's mount to its home on the disco floor. */
-  private releaseCreature(riderId: string) {
-    const id = ridingCreature(this.state, riderId);
-    if (!id) return;
-    this.state[id] = createCreature(id);
-    const player = this.state.players.get(riderId);
-    if (player) player.moving = false;
-    const presence = this.presence.get(riderId);
-    if (presence) presence.activity = "Exploring";
-  }
-
-  private personalMountFor(riderId: string): PersonalMountState | undefined {
-    if (!riderId) return undefined;
-    for (const mount of this.state.personalMounts.values()) {
-      if (mount.riderId === riderId) return mount;
-    }
-    return undefined;
-  }
-
   private personalMountForOwner(ownerId: string | undefined, kind: PersonalMountKind): PersonalMountState | undefined {
     return ownerId ? this.state.personalMounts.get(personalMountKey(kind, ownerId)) : undefined;
   }
@@ -1431,11 +1277,11 @@ export class EventEngine {
 
   /** Park a mount beside a disconnected or relocated rider. */
   private releasePersonalMount(riderId: string): void {
-    const mount = this.personalMountFor(riderId);
+    const mount = mountForRider(this.state, riderId);
     if (!mount) return;
     const player = this.state.players.get(riderId);
     const now = Date.now();
-    const spot = safePersonalMountSpot(mount.kind, mount.floor, player?.x ?? mount.x, player?.y ?? mount.y);
+    const spot = safePersonalMountSpot(mount.floor, player?.x ?? mount.x, player?.y ?? mount.y);
     mount.riderId = "";
     mount.mode = "wander";
     mount.homeX = spot.homeX;
@@ -1460,51 +1306,53 @@ export class EventEngine {
   private standingsWithTrophies() {
     const standings = this.eventStandings.view;
     if (!this.state.personalMounts.size) return standings;
-    const byOwner = new Map<string, PersonalMountKind[]>();
+    const byStanding = new Map<string, PersonalMountKind[]>();
     for (const mount of this.state.personalMounts.values()) {
-      const trophies = byOwner.get(mount.ownerId) ?? [];
+      const standingId = this.eventStandings.profile(mount.ownerId)?.id;
+      if (!standingId) continue;
+      const trophies = byStanding.get(standingId) ?? [];
       if (!trophies.includes(mount.kind)) trophies.push(mount.kind);
-      byOwner.set(mount.ownerId, trophies);
+      byStanding.set(standingId, trophies);
     }
-    const owners = JSON.stringify([...byOwner]);
+    const owners = JSON.stringify([...byStanding]);
     const cache = this.trophyCache;
     if (cache?.standings === standings && cache.owners === owners) return cache.rows;
     const rows = standings.map((standing) => {
-      const trophies = byOwner.get(standing.id);
+      const trophies = byStanding.get(standing.id);
       return trophies ? { ...standing, trophies } : standing;
     });
     this.trophyCache = { standings, owners, rows };
     return rows;
   }
 
-  /** Create a personal mount beside its owner. Returns null when they already own that kind. */
+  /** A race winner may have left before settlement. Their mount starts away until recalled. */
   private spawnPersonalMount(
-    sessionId: string,
-    kind: PersonalMountKind,
-    source: PersonalMountSource,
+    ownerId: string,
+    source: keyof typeof MOUNT_REWARDS,
+    player?: PlayerState,
   ): PersonalMountState | null {
-    const ownerId = this.profileIds.get(sessionId);
-    const player = this.state.players.get(sessionId);
-    if (!ownerId || !player) return null;
+    const kind = MOUNT_REWARDS[source];
+    const ownerName = player?.name ?? this.eventStandings.profile(ownerId)?.name;
     const key = personalMountKey(kind, ownerId);
-    if (this.state.personalMounts.has(key)) return null;
+    if (!ownerName || this.state.personalMounts.has(key)) return null;
     const now = Date.now();
-    const home = personalMountHome(kind, player.floor, ownerId);
-    const near = safePersonalMountSpot(kind, player.floor, player.x, player.y, 0.8);
-    const saddle = player.appearance
+    const floor = player?.floor ?? GROUND_FLOOR;
+    const home = personalMountHome(kind, floor, ownerId);
+    const near = player ? safePersonalMountSpot(floor, player.x, player.y, 0.8) : home;
+    const saddle = player?.appearance
       ? (OUTFIT_COLORS[player.appearance.outfit]?.color ?? PERSONAL_MOUNT_SADDLES[kind])
       : PERSONAL_MOUNT_SADDLES[kind];
     const mount: PersonalMountState = {
       kind,
       source,
       ownerId,
-      ownerName: player.name,
+      ownerName,
       saddle,
       awardedAt: now,
-      activeUntil: now + PERSONAL_MOUNT.activeMs,
-      floor: player.floor,
+      activeUntil: player ? now + PERSONAL_MOUNT.activeMs : 0,
+      floor,
       riderId: "",
-      mode: "called",
+      mode: player ? "called" : "wander",
       homeX: near.homeX,
       homeZ: near.homeZ,
       wanderRadius: near.wanderRadius,
@@ -1512,8 +1360,8 @@ export class EventEngine {
       x: home.homeX,
       y: home.homeZ,
       dir: "down",
-      calledAt: now,
-      callUntil: now + 2_800,
+      calledAt: player ? now : 0,
+      callUntil: player ? now + 2_800 : 0,
       callFromX: home.homeX,
       callFromZ: home.homeZ,
       callToX: near.homeX,
@@ -1524,23 +1372,19 @@ export class EventEngine {
     return mount;
   }
 
-  /** Award a scored-game trophy. Only the server grants unicorns and reindeer. */
-  private awardPersonalMount(
-    sessionId: string,
-    kind: PersonalMountKind,
-    source: PersonalMountSource,
-  ): boolean {
-    const player = this.state.players.get(sessionId);
-    const mount = this.spawnPersonalMount(sessionId, kind, source);
-    if (!mount || !player) return false;
-    const label = personalMountLabel(player.name, kind);
-    const text = kind === "unicorn"
-      ? `${player.name} wins the scored Dance-off and earns a unicorn of their own!`
-      : kind === "reindeer"
-        ? `${player.name} wins a reindeer of their own!`
-        : `${player.name} won a camel! Say hi to ${label}.`;
-    this.broadcast("toast", { text, tone: "success" });
-    this.toast(this.client(sessionId), `Your ${kind} is on the way. Call or ride it within two minutes.`, "success");
+  private awardScoredMount(ownerId: string | undefined, source: "blackout" | "dance-off"): boolean {
+    if (!ownerId) return false;
+    const [sessionId, player] = [...this.state.players].find(([id, p]) =>
+      p.connected && this.profileIds.get(id) === ownerId) ?? [];
+    const mount = this.spawnPersonalMount(ownerId, source, player);
+    if (!mount) return false;
+    this.broadcast("toast", {
+      text: source === "dance-off"
+        ? `${mount.ownerName} wins the Dance-off, the crown for two minutes and a ${mount.kind} to keep!`
+        : `${mount.ownerName} wins ${PERSONAL_MOUNT_SOURCES[source]} and earns a ${mount.kind} of their own!`,
+      tone: "success",
+    });
+    if (sessionId) this.toast(this.client(sessionId), `Your ${mount.kind} is on the way. You can recall it anytime.`, "success");
     return true;
   }
 
@@ -1575,7 +1419,7 @@ export class EventEngine {
       this.toast(client, "Reach the water cooler three times in one run to win a camel.", "warn");
       return;
     }
-    if (!this.spawnPersonalMount(client.sessionId, "camel", "camel-crossing")) return;
+    if (!this.spawnPersonalMount(ownerId, "camel-crossing", player)) return;
     this.broadcast("toast", {
       text: `${player.name} won a camel! Say hi to ${personalMountLabel(player.name, "camel")}.`,
       tone: "success",
@@ -1605,7 +1449,7 @@ export class EventEngine {
     const sameFloor = wasVisible && mount.floor === player.floor;
     const fromX = sameFloor ? previous.x : ELEVATOR.landingX;
     const fromZ = sameFloor ? previous.y : ELEVATOR.z;
-    const spot = safePersonalMountSpot(kind, player.floor, player.x, player.y, 0.8);
+    const spot = safePersonalMountSpot(player.floor, player.x, player.y, 0.8);
     const travel = Math.hypot(spot.homeX - fromX, spot.homeZ - fromZ);
     mount.floor = player.floor;
     mount.mode = "called";
@@ -1650,9 +1494,9 @@ export class EventEngine {
       this.toast(client, `${label} is already out for a ride.`, "info");
       return;
     }
-    const riding = ridingCreature(this.state, client.sessionId);
+    const riding = mountForRider(this.state, client.sessionId);
     if (riding) {
-      this.toast(client, `Hop off the ${riding} before hopping on your ${kind}.`);
+      this.toast(client, `Hop off your ${riding.kind} before hopping on your ${kind}.`);
       return;
     }
     if (player.floor !== mount.floor) {
@@ -1663,18 +1507,17 @@ export class EventEngine {
       this.toast(client, "Stand up and finish or put down your food before hopping on.");
       return;
     }
-    const movement = PERSONAL_MOUNT_MOVEMENT[kind];
     const now = Date.now();
     if (!isPersonalMountVisible(mount, now)) {
       this.toast(client, `${label} is away. Recall it from the HUD card.`, "info");
       return;
     }
     const pose = personalMountPose(mount, now);
-    if (distance(player.x, player.y, pose.x, pose.y) > movement.interactRadius) {
+    if (distance(player.x, player.y, pose.x, pose.y) > PERSONAL_MOUNT.interactRadius) {
       this.toast(client, `Walk closer to your ${kind} to hop on.`, "info");
       return;
     }
-    if (!isWalkable(pose.x, pose.y, movement.radius, mount.floor)) return;
+    if (!isWalkable(pose.x, pose.y, PERSONAL_MOUNT.radius, mount.floor)) return;
     const approachSteps = Math.max(1, Math.ceil(distance(player.x, player.y, pose.x, pose.y) / 0.2));
     for (let step = 1; step <= approachSteps; step++) {
       const t = step / approachSteps;
@@ -1722,15 +1565,12 @@ export class EventEngine {
         const angle = heading + Math.PI / 2 + step * Math.PI / 8;
         const x = mountX + Math.sin(angle) * offset;
         const y = mountY + Math.cos(angle) * offset;
-        const clearOfMounts = CREATURE_IDS.every((otherId) =>
-          this.state[otherId].floor !== player.floor ||
-          distance(x, y, this.state[otherId].x, this.state[otherId].y) >= CREATURES[otherId].radius + PLAYER_RADIUS);
         const clearOfPersonal = [...this.state.personalMounts.values()].every((other) => {
-          if (other === mount || other.floor !== player.floor) return true;
+          if (other === mount || other.floor !== player.floor || !isPersonalMountVisible(other, now)) return true;
           const pose = personalMountPose(other, now);
-          return distance(x, y, pose.x, pose.y) >= PERSONAL_MOUNT_MOVEMENT[other.kind].radius + PLAYER_RADIUS;
+          return distance(x, y, pose.x, pose.y) >= PERSONAL_MOUNT.radius + PLAYER_RADIUS;
         });
-        if (clearOfMounts && clearOfPersonal && [0.25, 0.5, 0.75, 1].every((t) =>
+        if (clearOfPersonal && [0.25, 0.5, 0.75, 1].every((t) =>
           isWalkable(mountX + (x - mountX) * t, mountY + (y - mountY) * t, PLAYER_RADIUS, player.floor))) {
           landing = { x, y };
           break;
@@ -1742,7 +1582,7 @@ export class EventEngine {
       this.toast(client, "Ride into a little more open space to hop off safely.", "info");
       return;
     }
-    const spot = safePersonalMountSpot(kind, player.floor, mountX, mountY);
+    const spot = safePersonalMountSpot(player.floor, mountX, mountY);
     mount.riderId = "";
     mount.mode = "wander";
     mount.floor = player.floor;
@@ -1789,22 +1629,9 @@ export class EventEngine {
       else this.dismountPersonalMount(client, player, "camel", legacyCamel[1]);
       return;
     }
-    for (const id of CREATURE_IDS) {
-      if (payload.stationId === `${id}:mount`) {
-        this.mountCreature(client, player, id);
-        return;
-      }
-      if (payload.stationId === `${id}:dismount`) {
-        this.dismountCreature(client, player, id);
-        return;
-      }
-    }
-    const riding = ridingCreature(this.state, client.sessionId);
-    const personalRiding = this.personalMountFor(client.sessionId);
-    if (riding || personalRiding) {
-      this.toast(client, personalRiding
-        ? `Hop off ${personalMountLabel(personalRiding.ownerName, personalRiding.kind)} before starting another activity.`
-        : `Hop off the ${riding} before starting another activity.`);
+    const personalRiding = mountForRider(this.state, client.sessionId);
+    if (personalRiding) {
+      this.toast(client, `Hop off ${personalMountLabel(personalRiding.ownerName, personalRiding.kind)} before starting another activity.`);
       return;
     }
     if (player.seatId) {
@@ -1996,9 +1823,8 @@ export class EventEngine {
       this.toast(client, "Step closer to the elevator.", "warn");
       return;
     }
-    const riding = ridingCreature(this.state, client.sessionId);
-    const personalRiding = this.personalMountFor(client.sessionId);
-    const radius = personalRiding ? PERSONAL_MOUNT_MOVEMENT[personalRiding.kind].radius : riding ? CREATURES[riding].radius : PLAYER_RADIUS;
+    const personalRiding = mountForRider(this.state, client.sessionId);
+    const radius = personalRiding ? PERSONAL_MOUNT.radius : PLAYER_RADIUS;
     if (!isWalkable(ELEVATOR.landingX, ELEVATOR.z, radius, payload.to))
       return;
 
@@ -2021,7 +1847,6 @@ export class EventEngine {
     player.y = ELEVATOR.z;
     player.dir = "left";
     player.moving = false;
-    this.syncCreatureToRider(client.sessionId, player);
     if (personalRiding) personalRiding.floor = trip.destination;
     this.lastMove.set(client.sessionId, {
       x: player.x,
@@ -2056,7 +1881,6 @@ export class EventEngine {
     this.paperPlanes.release(id);
     this.danceOff.release(id);
     this.photoBooth.release(id);
-    this.releaseCreature(id);
     this.releasePersonalMount(id);
     this.kitchen.release(id);
     this.maintenance.release(id);

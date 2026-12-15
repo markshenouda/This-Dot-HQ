@@ -5,6 +5,14 @@ import type { BodyShape } from "@shared/avatar";
 type Material = THREE.MeshStandardMaterial;
 type HandGesture = "heart" | "thumbsup" | "shrug" | "raised";
 
+// Name, offset, length and spread of each finger on the open hand.
+const OPEN_FINGERS = [
+  ["index", 0.039, 0.075, 0.12],
+  ["middle", 0.013, 0.083, 0.035],
+  ["ring", -0.013, 0.073, -0.045],
+  ["pinky", -0.039, 0.056, -0.15],
+] as const;
+
 // Widths relative to the original model. The shoulder and hem can vary
 // independently without changing the joint heights used by seats and mounts.
 export const BODY_PROPORTIONS = {
@@ -113,29 +121,37 @@ export function createAvatarParts(track?: (geometry: THREE.BufferGeometry, mater
     thumb.name = "thumb";
     const fingers = new THREE.Group();
     hand.add(fingers);
-    const fingerGeometry = new RoundedBoxGeometry(0.022, 0.075, 0.031, 2, 0.011);
+    const fingerLength = 0.075;
+    const fingerGeometry = new RoundedBoxGeometry(0.022, fingerLength, 0.031, 2, 0.011);
     track?.(fingerGeometry, material);
-    for (const [name, x, length, spread] of [
-      ["index", 0.039, 0.075, 0.12],
-      ["middle", 0.013, 0.083, 0.035],
-      ["ring", -0.013, 0.073, -0.045],
-      ["pinky", -0.039, 0.056, -0.15],
-    ] as const) {
+    for (const [name, x] of OPEN_FINGERS) {
       const finger = new THREE.Mesh(fingerGeometry, material);
       finger.name = name;
-      finger.position.set(x, -length / 2, 0.004);
-      finger.scale.y = length / 0.075;
-      finger.rotation.set(-0.1, 0, spread);
+      finger.position.set(x, 0, 0.004);
+      finger.rotation.x = -0.1;
       fingers.add(finger);
     }
 
+    let stacked: boolean | undefined;
     let lastLift = -1;
     function poseHand(gesture?: HandGesture) {
+      const stack = gesture === "thumbsup";
+      if (stack !== stacked) {
+        stacked = stack;
+        // Curl all four fingers to the same length and remove the open hand's fan.
+        for (const [i, finger] of fingers.children.entries()) {
+          const [, , openLength, spread] = OPEN_FINGERS[i];
+          const length = stack ? fingerLength : openLength;
+          finger.position.y = -length / 2;
+          finger.scale.y = length / fingerLength;
+          finger.rotation.z = stack ? 0 : spread;
+        }
+      }
       if (gesture) {
         // Pose the wrists in body space, independent of elbow and shoulder angles.
         hand.quaternion.multiplyQuaternions(arm.quaternion, elbow.quaternion).invert();
-        palm.scale.z = 1;
-        fingers.visible = gesture !== "thumbsup";
+        palm.scale.set(1, 1, 1);
+        fingers.visible = true;
         fingers.position.set(0, -0.036, 0);
         fingers.scale.set(1, 1, 1);
         fingers.rotation.set(0, 0, 0);
@@ -149,9 +165,14 @@ export function createAvatarParts(track?: (geometry: THREE.BufferGeometry, mater
           thumb.rotation.z = 0.86;
           thumb.scale.y = 1.48;
         } else if (gesture === "thumbsup") {
-          thumb.position.set(-0.034, 0.064, 0.007);
-          thumb.rotation.z = 0.22;
-          thumb.scale.set(1.3, 1.42, 1.1);
+          // Show the fist in profile, with four curled fingers stacked below the thumb.
+          palm.scale.x = 1.45;
+          fingers.rotation.set(-0.25, 0, Math.PI / 2, "ZYX");
+          fingers.position.set(-0.075, 0, 0.02);
+          fingers.scale.z = 1.9;
+          thumb.position.set(0.007, 0.069, 0.015);
+          thumb.rotation.z = -0.1;
+          thumb.scale.set(1.6, 1.64, 1.32);
         } else {
           if (gesture === "raised") hand.rotateZ(side * (Math.PI - 0.12));
           else {
@@ -175,7 +196,7 @@ export function createAvatarParts(track?: (geometry: THREE.BufferGeometry, mater
       fingers.position.set(0, knuckles ? -0.048 : -0.036, 0);
       fingers.rotation.set(0, 0, 0);
       fingers.scale.set(1, open, 1);
-      palm.scale.z = THREE.MathUtils.lerp(1.38, 1, open);
+      palm.scale.set(1, 1, THREE.MathUtils.lerp(1.38, 1, open));
       thumb.scale.set(1, 1, 1);
       thumb.position.set(0.035 + 0.022 * open, 0.009 - 0.032 * open, 0.04 - 0.021 * open);
       thumb.rotation.z = 0.77 * open;

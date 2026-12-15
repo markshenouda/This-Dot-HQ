@@ -92,8 +92,8 @@ export const EMPLOYEES: readonly EmployeeProfile[] = [
   }, { hairStyle: "short", outfitStyle: "sweater", detailColor: "cream" }),
   employee("elliott", "Elliott", "02", {
     skin: "fair", hairColor: "brown", hairStyle: "quiff", outfit: "blue",
-    outfitStyle: "buttonDown", detailColor: "white", facialHair: "beard",
-  }, { hairStyle: "short", outfitStyle: "sweater", detailColor: "cream" }),
+    bodyShape: "c", outfitStyle: "buttonDown", detailColor: "white", facialHair: "beard",
+  }, { bodyShape: "a", hairStyle: "short", outfitStyle: "sweater", detailColor: "cream" }),
   employee("william", "William", "09", {
     skin: "beige", hairColor: "black", hairStyle: "quiff", outfit: "coral",
     outfitStyle: "graphicTee", detailColor: "white",
@@ -118,8 +118,8 @@ export const EMPLOYEES: readonly EmployeeProfile[] = [
   employee("brandon", "Brandon", "01", {
     skin: "fair", hairColor: "brown", hairStyle: "quiff", outfit: "black",
     glasses: true, facialHair: "beard",
-    outfitStyle: "polo", detailColor: "black",
-  }, { hairStyle: "side", outfitStyle: "tee", detailColor: "cream" }),
+    bodyShape: "c", outfitStyle: "polo", detailColor: "black",
+  }, { bodyShape: "a", hairStyle: "side", outfitStyle: "tee", detailColor: "cream" }),
   employee("coston", "Coston", "09", {
     skin: "ivory", hairColor: "darkBrown", hairStyle: "quiff", outfit: "white",
     outfitStyle: "stripedTee", detailColor: "black",
@@ -136,6 +136,6 @@ export const EMPLOYEES: readonly EmployeeProfile[] = [
   // Daniel's birthday day was supplied directly by the event organizer.
   employee("daniel", "Daniel", "25", {
     skin: "tan", hairColor: "black", hairStyle: "closeShave", outfit: "gray",
-    outfitStyle: "jacket", detailColor: "black", facialHair: "goatee",
-  }, { hairStyle: "buzz", detailColor: "cream" }),
+    bodyShape: "c", outfitStyle: "jacket", detailColor: "black", facialHair: "goatee",
+  }, { bodyShape: "a", hairStyle: "buzz", detailColor: "cream" }),
 ];

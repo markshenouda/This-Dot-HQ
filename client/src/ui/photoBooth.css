@@ -75,9 +75,7 @@
 }
 
 .photo-station-live {
-  position: absolute;
-  top: clamp(17px, 3.5cqw, 41px);
-  left: clamp(17px, 3.5cqw, 41px);
+  margin-right: auto;
   padding: 5px 8px;
   border-radius: 3px;
   background: #241a1cee;
@@ -115,6 +113,7 @@
 
 .photo-station-dock {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: none;
   gap: 8px;
   padding: 10px clamp(14px, 3vw, 38px) max(14px, env(safe-area-inset-bottom));
@@ -126,11 +125,11 @@
 .photo-station-choices,
 .photo-station-notice { width: min(100%, 1200px); margin: 0 auto; }
 .photo-station-controls { display: flex; justify-content: space-between; align-items: center; gap: 8px 18px; }
-.photo-station-info { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; min-width: 0; }
+.photo-station-info { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; }
 .photo-station-queue { display: flex; gap: 8px; align-items: baseline; font-size: 12px; font-weight: 650; white-space: nowrap; }
 .photo-station-queue > span:last-child { color: var(--gold); font: 12px monospace; }
-.photo-station-roster { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; min-width: 0; }
-.photo-station-roster li { min-width: 0; padding: 4px 7px; border: 1px solid var(--line); border-radius: 4px; background: #223029; font-size: 11px; overflow-wrap: anywhere; }
+.photo-station-roster { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: thin; }
+.photo-station-roster li { flex: none; white-space: nowrap; padding: 4px 7px; border: 1px solid var(--line); border-radius: 4px; background: #223029; font-size: 11px; }
 .photo-station-roster li.is-photographer { border-color: #d8b98c52; }
 .photo-station-roster small { font-size: inherit; color: var(--ink-dim); }
 .photo-station-roster .is-photographer small:last-child { color: var(--gold); }
@@ -146,6 +145,10 @@
 .photo-station-actions button { white-space: nowrap; }
 .photo-station-actions .text-button { min-height: 44px; padding: 0 6px; }
 
+@media (min-width: 960px) and (min-height: 620px) {
+  .photo-station-roster { flex-wrap: wrap; max-height: 58px; overflow-y: auto; }
+}
+
 @media (max-width: 990px) {
   .app-root .photo-station-choices button { flex-direction: column; gap: 3px; font-size: 11px; }
 }
@@ -157,6 +160,7 @@
 @media (max-width: 590px) {
   .photo-station-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .photo-station-controls { flex-wrap: wrap; }
+  .photo-station-info { flex-basis: 100%; }
   .photo-station-actions { justify-content: flex-start; }
 }
 
@@ -182,6 +186,7 @@
   .photo-station-choices { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .photo-station-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .photo-station-controls { flex-wrap: wrap; }
+  .photo-station-info { flex-basis: 100%; }
   .photo-station-notice:empty { display: none; }
 }
 

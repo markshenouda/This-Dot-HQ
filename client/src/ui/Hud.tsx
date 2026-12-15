@@ -22,8 +22,7 @@ import { CarriedFood } from "./KitchenPanel";
 import { LogoutIcon, MutedIcon, SoundIcon } from "./icons";
 import { PresetPortrait } from "./Portrait";
 import { net } from "../game/net";
-import { ridingCreature } from "@shared/creatures";
-import { personalMountLabel } from "@shared/personalMounts";
+import { mountForRider, personalMountLabel } from "@shared/personalMounts";
 import { MountHud } from "./MountHud";
 import { PaperPlaneHud, PaperPlaneHitFeedback } from "./PaperPlaneHud";
 import { DanceOffHud } from "./DanceOffHud";
@@ -61,8 +60,7 @@ export function Hud() {
   const muted = useSyncExternalStore(subscribeAudioMuted, audioMuted, audioMuted);
 
   const self = view?.players.find((player) => player.id === selfId);
-  const mount = ridingCreature(view, selfId);
-  const personalMount = view?.personalMounts?.find((mount) => mount.riderId === selfId);
+  const personalMount = mountForRider(view, selfId);
   const dancePlaying = view?.danceOff?.phase === "dancing" && Boolean(view.danceOff.participants.some((player) => player.id === selfId && !player.forfeited));
   const floor = self?.floor ?? GROUND_FLOOR;
   const location = `${floorLabel(floor)} · ${OFFICE_LEVELS[floor].name}`;
@@ -215,12 +213,7 @@ export function Hud() {
               Stand up
             </button>
           )}
-          {mount && prompt.id !== `${mount}:dismount` && (
-            <button type="button" className="prompt-pill" onClick={() => net.interact(`${mount}:dismount`)}>
-              Hop off the {mount}
-            </button>
-          )}
-          {personalMount && prompt.id !== `mount:${personalMount.kind}:${personalMount.ownerId}:dismount` && (
+          {personalMount && prompt.id === "elevator" && (
             <button type="button" className="prompt-pill" onClick={() => net.interact(`mount:${personalMount.kind}:${personalMount.ownerId}:dismount`)}>
               Hop off {personalMountLabel(personalMount.ownerName, personalMount.kind)}
             </button>

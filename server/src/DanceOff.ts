@@ -1,5 +1,5 @@
 import { DISCO_FLOOR } from "../../shared/constants";
-import { ridingCreature } from "../../shared/creatures";
+import { mountForRider } from "../../shared/personalMounts";
 import {
   DANCE_DIRECTIONS, DANCE_OFF, createDanceNotes,
   type DanceOffAction, type DanceOffParticipant, type DanceOffView,
@@ -33,7 +33,7 @@ export class DanceOff {
     private readonly toast: (id: string, text: string) => void,
     private readonly recordGame: RecordGame,
     private readonly scoreRound: () => boolean,
-    private readonly onWinner: (id: string) => void,
+    private readonly awardReindeer: (id: string) => boolean,
   ) {}
 
   get view(): DanceOffView {
@@ -61,7 +61,7 @@ export class DanceOff {
       return;
     }
     if (action.action !== "start" && action.action !== "join") return;
-    if (player.seatId || player.usingComputer || player.drinking || player.eatingUntil || player.food || ridingCreature(this.state, id)) {
+    if (player.seatId || player.usingComputer || player.drinking || player.eatingUntil || player.food || mountForRider(this.state, id)) {
       this.toast(id, "Stand up, hop off your ride, and put away your food to join the dance-off.");
       return;
     }
@@ -141,7 +141,7 @@ export class DanceOff {
       for (const dancer of this.dancers.values()) {
         const player = this.state.players.get(dancer.id);
         if (!player?.connected || player.floor !== DISCO_FLOOR || player.seatId || player.usingComputer ||
-          player.drinking || player.eatingUntil || player.food || ridingCreature(this.state, dancer.id)) this.release(dancer.id, now);
+          player.drinking || player.eatingUntil || player.food || mountForRider(this.state, dancer.id)) this.release(dancer.id, now);
       }
       // release() can settle the round while this loop is running. Do not finish
       // a second time or replace the results deadline it just established.
@@ -196,12 +196,13 @@ export class DanceOff {
     } else this.round.scored = false;
     if (winner) {
       this.round.crown = { playerId: winner.id, expiresAt: now + DANCE_OFF.crownMs };
+      // A new mount already announces the winner to the whole office.
+      if (this.round.scored) this.round.reindeerAwarded = this.awardReindeer(winner.id);
+      if (this.round.reindeerAwarded) return;
       for (const [id, player] of this.state.players) {
         if (player.connected && player.floor === DISCO_FLOOR)
           this.toast(id, `${winner.name} wins the dance-off! The disco crown is theirs for two minutes.`);
       }
-      // Scored rounds also mint the winner's permanent unicorn trophy.
-      if (this.round.scored) this.onWinner(winner.id);
     }
   }
 

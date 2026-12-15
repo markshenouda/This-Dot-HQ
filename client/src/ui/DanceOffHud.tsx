@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DISCO_FLOOR } from "@shared/constants";
 import { DANCE_DIRECTIONS, DANCE_MOVES, DANCE_OFF, type DanceDirection, type DanceOffParticipant } from "@shared/danceOff";
-import { ridingCreature } from "@shared/creatures";
+import { mountForRider } from "@shared/personalMounts";
 import { net } from "../game/net";
 import { bus } from "../game/bus";
 import { useGame } from "../store";
@@ -136,7 +136,7 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
   }, [playing, blocked, hit]);
 
   if (!self || !onFloor || !round || blocked) return null;
-  const mount = ridingCreature(live, selfId);
+  const mount = mountForRider(live, selfId);
   const canJoin = !self.seatId && !mount && !self.food && !self.drinking && self.eatingUntil <= now;
   const busyReason = mount ? "Hop off your ride to dance." : self.seatId ? "Stand up to join the dance floor." : "Finish or put away your food and drink to dance.";
   const dancers = round.participants.filter((player) => !player.forfeited);
@@ -159,7 +159,8 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
     <header className="dance-heading"><div><span className="dance-eyebrow">{round.scored ? "SCORED DANCE-OFF" : "PRACTICE DANCE-OFF"}</span><h2>The floor is yours</h2></div>
       <span className="dance-countdown" aria-label={`Starts in ${seconds(round.startsAt - now)} seconds`}>{seconds(round.startsAt - now)}<small>seconds</small></span>
     </header>
-    <p>Each arrow performs a different dance move. Match the beat to win a crown for 2 minutes. Scored rounds also award a personal unicorn to the winner.</p>
+    <p>Each arrow performs a different dance move. Match the beat to win the disco crown for 2 minutes.
+      {round.scored && " The winner also earns a reindeer to keep."}</p>
     <div className="dance-join-row"><span role="status">{dancers.length} {dancers.length === 1 ? "dancer" : "dancers"} ready{joined ? " · You're in!" : " · Everyone here can join"}</span>
       {joined ? <button type="button" className="dance-secondary" onClick={() => net.danceOff({ action: "leave" })}>Leave round</button> :
         <button type="button" className="dance-primary" disabled={!canJoin || !net.connected} onClick={start}>Join dance-off</button>}
@@ -173,7 +174,8 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
     return <section className="dance-lobby dance-results" aria-label="Dance-off results">
       <header className="dance-heading"><div><span className="dance-eyebrow">{round.scored ? "SCORED ROUND RESULTS" : "DANCE-OFF RESULTS"}</span>
         <h2 role="status">{winner ? `♛ ${winner.name} takes the crown!` : "One more groove?"}</h2></div></header>
-      <p>{winner ? `The disco crown is theirs for 2 minutes. Everyone can see it!${round.scored ? " This scored win also earns a unicorn trophy for a first-time winner." : ""}` : "No scored steps this round. The crown is waiting for its next dancer."}</p>
+      <p>{winner ? "The disco crown is theirs for 2 minutes." : "No scored steps this round. The crown is waiting for its next dancer."}
+        {round.reindeerAwarded && " They also won a personal reindeer!"}</p>
       <Leaderboard participants={round.participants} selfId={selfId} winnerId={round.winnerId} />
       <span className="dance-note">Next round available in {seconds(round.resultsUntil - now)}s</span>
     </section>;

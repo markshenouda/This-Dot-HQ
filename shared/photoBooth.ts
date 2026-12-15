@@ -4,7 +4,7 @@ import type { PresetId } from "./constants";
 export const PHOTO_BOOTH = {
   id: "photo-booth",
   floor: 2,
-  capacity: 6,
+  capacity: 20,
   x: -10.21,
   z: 6.1,
   width: 2.7,

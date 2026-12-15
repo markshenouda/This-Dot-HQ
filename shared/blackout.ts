@@ -15,6 +15,8 @@ export interface Blackout {
   startedAt: number;
   endsAt: number;
   results: BlackoutResult[];
+  /** True only when the winner received a new personal unicorn. */
+  unicornAwarded?: boolean;
   scenario?: Scenario;
   report?: IncidentReport;
 }

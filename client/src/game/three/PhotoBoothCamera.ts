@@ -5,7 +5,34 @@ import { Avatar3D } from "./Avatar3D";
 import { lookForPlayer } from "./avatarConfigs";
 
 export const BOOTH_IMAGE = { width: 720, height: 396 };
-const FRONT_ROW_SIZE = 3;
+const ASPECT = BOOTH_IMAGE.width / BOOTH_IMAGE.height;
+
+/** Keep queue order from front to back. The print reads these same rows from the top. */
+function portraitLayout(subjects: PhotoBoothSubject[]) {
+  const count = subjects.length;
+  if (count <= 6) {
+    const rows = count <= 3 ? [subjects] : [subjects.slice(0, 3), subjects.slice(3)];
+    const center = count === 0 ? 1.40 : count > 3 ? 1.72 : 1.49;
+    const halfHeight = count === 0 ? 1.42 : count > 3 ? 0.79 : count === 3 ? 0.68 : 0.56;
+    return { rows, center, halfHeight, spacing: 0.80, rise: 0.47, team: false };
+  }
+
+  // Balance the outside rows so the middle row fills the gaps (7 / 6 / 7 at capacity).
+  const rowCount = count <= 10 ? 2 : 3;
+  const front = Math.round(count / rowCount);
+  const rows = rowCount === 2
+    ? [subjects.slice(0, front), subjects.slice(front)]
+    : [subjects.slice(0, front), subjects.slice(front, -front), subjects.slice(-front)];
+  const columns = Math.max(...rows.map(row => row.length));
+  const spacing = columns === 7 ? 0.635 : columns === 6 ? 0.69 : 0.72;
+  // Leave room for raised hands at the edges and above the last row.
+  const halfWidth = (columns - 1) * spacing / 2 + (rows[0].length === rows[1].length ? 0.62 : 0.52);
+  const halfHeight = Math.max(halfWidth / ASPECT, rowCount === 3 ? 1.10 : 0.92);
+  const rise = rowCount === 3 ? Math.min(0.635, halfHeight / 2 - 0.03) : 0.57;
+  const center = rowCount === 3 ? 1.565 + rise : 1.78;
+  return { rows, center, halfHeight, spacing, rise, team: true };
+}
+
 interface PortraitAvatar {
   avatar: Avatar3D;
   look: string;
@@ -95,7 +122,7 @@ export class PhotoBoothCamera {
     const entering = this.signature === null && animate;
     this.signature = signature;
     cancelAnimationFrame(this.frame);
-    this.poseGroup(subjects, animate);
+    const layout = this.poseGroup(subjects, animate);
 
     const startedAt = performance.now();
     const glide = (now: number) => {
@@ -108,7 +135,7 @@ export class PhotoBoothCamera {
         if (amount === 1) entry.motion = undefined;
         else moving = true;
       }
-      this.draw(canvas, subjects.length, 1 - (1 - time) ** 3);
+      this.draw(canvas, layout, 1 - (1 - time) ** 3);
       if (time < 1 || moving) this.frame = requestAnimationFrame(glide);
     };
     glide(startedAt);
@@ -120,13 +147,13 @@ export class PhotoBoothCamera {
     portrait.width = width;
     portrait.height = height;
     // Every copy uses the final pose, even if a gesture just started locally.
-    this.poseGroup(photo.subjects, false);
-    this.draw(portrait, photo.subjects.length);
+    const layout = this.poseGroup(photo.subjects, false);
+    this.draw(portrait, layout);
 
     const print = document.createElement("canvas");
     const border = 22;
     print.width = width + border * 2;
-    print.height = height + 122;
+    print.height = height + (layout.rows.length === 3 ? 143 : 122);
     const ctx = print.getContext("2d");
     if (!ctx) throw new Error("Photo export is unavailable.");
     ctx.fillStyle = "#fbefda";
@@ -135,30 +162,28 @@ export class PhotoBoothCamera {
     ctx.strokeStyle = "#ac796d";
     ctx.strokeRect(border - 0.5, border - 0.5, width + 1, height + 1);
 
-    const names = photo.subjects.map(({ name }) => name);
-    const frontRow = names.slice(0, FRONT_ROW_SIZE);
-    const backRow = names.slice(FRONT_ROW_SIZE);
-    const rows = backRow.length ? [backRow, frontRow] : [frontRow];
+    const rows = layout.rows.slice().reverse();
     ctx.fillStyle = "#492d32";
     ctx.textAlign = "center";
-    ctx.font = "bold 24px Georgia, serif";
+    ctx.font = layout.team ? "bold 20px Georgia, serif" : "bold 24px Georgia, serif";
     rows.forEach((row, index) => {
       const y = height + (rows.length === 1 ? 64 : 53 + index * 24);
-      ctx.fillText(row.join("   ·   "), print.width / 2, y, width - 24);
+      const names = row.map(({ name }) => name);
+      const label = names.join("   ·   ");
+      const compact = ctx.measureText(label).width > width - 24;
+      ctx.fillText(compact ? names.join(" · ") : label, print.width / 2, y, width - 24);
     });
     ctx.font = "14px monospace";
-    ctx.fillText(`THIS DOT HQ  /  ${photoDate(photo.capturedAt).toUpperCase()}`, print.width / 2, height + 102);
+    ctx.fillText(`THIS DOT HQ  /  ${photoDate(photo.capturedAt).toUpperCase()}`, print.width / 2, print.height - 20);
     return print.toDataURL("image/png");
   }
 
-  private draw(canvas: HTMLCanvasElement, count: number, arrived = 1): void {
+  private draw(canvas: HTMLCanvasElement, layout: ReturnType<typeof portraitLayout>, arrived = 1): void {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Photo preview is unavailable.");
-    const empty = count === 0;
-    const group = count > FRONT_ROW_SIZE;
-    const center = empty ? 1.40 : group ? 1.72 : 1.49;
-    const halfHeight = empty ? 1.42 : group ? 0.79 : count === FRONT_ROW_SIZE ? 0.68 : 0.56;
-    const halfWidth = halfHeight * BOOTH_IMAGE.width / BOOTH_IMAGE.height;
+    const { center, halfHeight } = layout;
+    const empty = !layout.rows[0].length;
+    const halfWidth = halfHeight * ASPECT;
     this.camera.left = -halfWidth;
     this.camera.right = halfWidth;
     this.camera.top = halfHeight;
@@ -171,7 +196,7 @@ export class PhotoBoothCamera {
     ctx.drawImage(this.renderer.domElement, 0, 0);
   }
 
-  private poseGroup(subjects: PhotoBoothSubject[], animate: boolean): void {
+  private poseGroup(subjects: PhotoBoothSubject[], animate: boolean) {
     const ids = new Set(subjects.map(({ id }) => id));
     for (const [id, { avatar }] of this.avatars) {
       if (ids.has(id)) continue;
@@ -179,35 +204,45 @@ export class PhotoBoothCamera {
       this.avatars.delete(id);
     }
 
-    const frontCount = Math.min(FRONT_ROW_SIZE, subjects.length);
-    const rearCount = subjects.length - frontCount;
+    const layout = portraitLayout(subjects);
+    const { rows, team, spacing, rise } = layout;
+    this.interior.scale.set(team ? 1.6 : 1, team ? 1.4 : 1, 1);
+    const stagger = rows[0].length === rows[1]?.length ? 0.11 : 0;
+    for (const [r, row] of rows.entries()) {
+      const depth = team ? (rows.length - 1 - r) - 0.32 : 0.40 - r * 0.75;
+      for (const [i, subject] of row.entries()) {
+        const avatar = this.poseAvatar(subject, animate);
+        const offset = i - (row.length - 1) / 2;
+        const x = offset * spacing + (r % 2 ? stagger : -stagger);
+        // Alternate depth so adjacent sleeves don't intersect. Turn the ends toward the lens.
+        const sleeveOffset = team ? (i % 2 ? 0.125 : -0.125) : 0;
+        avatar.root.position.set(x, r * rise, depth + sleeveOffset);
+        avatar.root.rotation.y = team ? -offset * 0.04 : 0;
+      }
+    }
+    return layout;
+  }
 
-    subjects.forEach((subject, index) => {
-      const look = JSON.stringify([subject.preset, subject.appearance]);
-      let entry = this.avatars.get(subject.id);
-      if (!entry || entry.look !== look) {
-        entry?.avatar.destroy();
-        const avatar = new Avatar3D({ look: lookForPlayer(subject.preset, subject.appearance), name: subject.name });
-        this.scene.add(avatar.root);
-        entry = { avatar, look, pose: "relaxed" };
-        this.avatars.set(subject.id, entry);
-      }
-      const rear = index >= frontCount;
-      const place = rear ? index - frontCount : index;
-      const rowCount = rear ? rearCount : frontCount;
-      const stagger = rearCount === 3 ? (rear ? 0.11 : -0.11) : 0;
-      const x = (place - (rowCount - 1) / 2) * 0.80 + stagger;
-      entry.avatar.root.position.set(x, rear ? 0.47 : 0, rear ? -0.35 : 0.40);
-      entry.avatar.poseForPhoto(subject.reaction);
-      if (entry.pose !== subject.pose) {
-        entry.pose = subject.pose;
-        entry.motion = { start: performance.now(), move: entry.avatar.preparePhotoPose(subject.pose) };
-      }
-      if (!animate && entry.motion) {
-        entry.motion.move(1);
-        entry.motion = undefined;
-      }
-    });
+  private poseAvatar(subject: PhotoBoothSubject, animate: boolean): Avatar3D {
+    const look = JSON.stringify([subject.preset, subject.appearance]);
+    let entry = this.avatars.get(subject.id);
+    if (!entry || entry.look !== look) {
+      entry?.avatar.destroy();
+      const avatar = new Avatar3D({ look: lookForPlayer(subject.preset, subject.appearance), name: subject.name });
+      this.scene.add(avatar.root);
+      entry = { avatar, look, pose: "relaxed" };
+      this.avatars.set(subject.id, entry);
+    }
+    entry.avatar.poseForPhoto(subject.reaction);
+    if (entry.pose !== subject.pose) {
+      entry.pose = subject.pose;
+      entry.motion = { start: performance.now(), move: entry.avatar.preparePhotoPose(subject.pose) };
+    }
+    if (!animate && entry.motion) {
+      entry.motion.move(1);
+      entry.motion = undefined;
+    }
+    return entry.avatar;
   }
 
   dispose(): void {

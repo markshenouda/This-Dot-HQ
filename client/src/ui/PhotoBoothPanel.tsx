@@ -148,6 +148,7 @@ export function PhotoBoothPanel() {
     }}>
       <header className="photo-station-header">
         <h2 id="photo-station-title">Photo Booth</h2>
+        {self && cameraReady && !showingPrint && <span className="photo-station-live">Live</span>}
         <button type="button" className="secondary-button photo-station-exit" aria-label="Exit Photo Booth" onClick={close}>
           <CloseIcon size={16} /><span>Step out</span>
         </button>
@@ -158,7 +159,6 @@ export function PhotoBoothPanel() {
           <canvas ref={preview} width={BOOTH_IMAGE.width} height={BOOTH_IMAGE.height} role="img"
             aria-label={self ? "Live group portrait preview" : "Inside the Photo Booth"} />
           {cameraReady && <span className="photo-station-corners" aria-hidden="true" />}
-          {self && cameraReady && <span className="photo-station-live">Live</span>}
           {!cameraReady && <p className="photo-station-unavailable" role="status">Camera unavailable on this device</p>}
           {self && capturing && <div className="photo-station-countdown" aria-label="Shutter countdown">
             <strong>{seconds || "Smile!"}</strong>

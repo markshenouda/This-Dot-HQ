@@ -1,23 +1,32 @@
 import { type Direction, type FloorId } from "./constants";
-import { CAMEL, type CamelState } from "./camel";
-import { CREATURES, type MountKind } from "./creatures";
 import { ELEVATOR, isWalkable } from "./world";
 
 /**
- * Personal mounts are permanent per employee and belong to one owner. Camels
- * are won in Camel Crossing; unicorns and reindeer are prestige trophies from
- * scored office games. Shared company mounts remain a separate collection.
+ * All mounts are permanent, owner-only game prizes.
  *
  * Idle position is derived from the shared server clock instead of streamed
  * every tick. That keeps a crowded floor cheap on the wire and lets every
  * client animate the same walk smoothly.
  */
 export const PERSONAL_MOUNT_IDS = ["camel", "unicorn", "reindeer"] as const;
-export type PersonalMountKind = MountKind;
-/** "scavenger-hunt" is a legacy award path kept so already-owned reindeer restore. */
-export type PersonalMountSource = "camel-crossing" | "dance-off" | "scavenger-hunt";
+export type PersonalMountKind = (typeof PERSONAL_MOUNT_IDS)[number];
+export const MOUNT_REWARDS = {
+  "camel-crossing": "camel",
+  blackout: "unicorn",
+  "dance-off": "reindeer",
+} as const satisfies Record<string, PersonalMountKind>;
+export const PERSONAL_MOUNT_SOURCES = {
+  "camel-crossing": "Camel Crossing",
+  "dance-off": "the scored Dance-off",
+  blackout: "Operation Blackout",
+  // Kept so previously earned reindeer restore.
+  "scavenger-hunt": "the retired Scavenger Hunt",
+} as const;
+export type PersonalMountSource = keyof typeof PERSONAL_MOUNT_SOURCES;
 
-export interface PersonalMountState extends CamelState {
+export interface PersonalMountState {
+  floor: FloorId;
+  riderId: string;
   kind: PersonalMountKind;
   source: PersonalMountSource;
   /** Epoch ms when an idle mount hides. Ownership is permanent; recall revives it. */
@@ -60,6 +69,8 @@ export type PersonalMountAction =
   | { action: "call"; kind: PersonalMountKind };
 
 export const PERSONAL_MOUNT = {
+  radius: 0.55,
+  speed: 3.4,
   /** Time an idle mount stays visible before hiding. Riding or recalling resets it. */
   activeMs: 120_000,
   callCooldownMs: 15_000,
@@ -84,20 +95,17 @@ export const PERSONAL_MOUNTS = {
   camel: {
     name: "camel",
     icon: "🐪",
-    source: "Camel Crossing",
     hint: "Cross the office to the cooler three times in Camel Crossing.",
   },
   unicorn: {
     name: "unicorn",
     icon: "🦄",
-    source: "the scored Dance-off",
-    hint: "Win a scored Dance-off on Floor 9.",
+    hint: "Win a scored Operation Blackout recovery race.",
   },
   reindeer: {
     name: "reindeer",
     icon: "🦌",
-    source: "the retired Scavenger Hunt",
-    hint: "A retired trophy — it can no longer be earned.",
+    hint: "Win a scored Dance-off on Floor 9.",
   },
 } as const;
 
@@ -107,23 +115,23 @@ export const PERSONAL_MOUNT_SADDLES: Record<PersonalMountKind, number> = {
   reindeer: 0x215646,
 };
 
-/** The shared movement and interaction numbers for each personal mount kind. */
-export const PERSONAL_MOUNT_MOVEMENT: Record<PersonalMountKind, {
-  radius: number;
-  speed: number;
-  interactRadius: number;
-}> = {
-  camel: CAMEL,
-  unicorn: CREATURES.unicorn,
-  reindeer: CREATURES.reindeer,
-};
+/** The server stores mounts by owner and kind, while clients receive a list. */
+export function mountForRider(
+  office: { personalMounts: PersonalMountState[] | Map<string, PersonalMountState> } | null | undefined,
+  riderId: string | null,
+): PersonalMountState | undefined {
+  if (!office?.personalMounts || !riderId) return;
+  for (const mount of office.personalMounts.values()) {
+    if (mount.riderId === riderId) return mount;
+  }
+}
 
 export function isPersonalMountKind(value: unknown): value is PersonalMountKind {
   return typeof value === "string" && (PERSONAL_MOUNT_IDS as readonly string[]).includes(value);
 }
 
 export function isPersonalMountSource(value: unknown): value is PersonalMountSource {
-  return value === "camel-crossing" || value === "dance-off" || value === "scavenger-hunt";
+  return typeof value === "string" && Object.hasOwn(PERSONAL_MOUNT_SOURCES, value);
 }
 
 export function personalMountKey(kind: PersonalMountKind, ownerId: string): string {
@@ -153,8 +161,8 @@ function directionForAngle(angle: number): Direction {
   return cos > 0 ? "down" : "up";
 }
 
-function orbitIsClear(kind: PersonalMountKind, x: number, z: number, radius: number, floor: FloorId): boolean {
-  const { radius: mountRadius } = PERSONAL_MOUNT_MOVEMENT[kind];
+function orbitIsClear(x: number, z: number, radius: number, floor: FloorId): boolean {
+  const { radius: mountRadius } = PERSONAL_MOUNT;
   if (!isWalkable(x, z, mountRadius, floor)) return false;
   for (let step = 0; step < 8; step++) {
     const angle = step * Math.PI / 4;
@@ -171,13 +179,12 @@ function orbitIsClear(kind: PersonalMountKind, x: number, z: number, radius: num
  * office; they simply pace a safe patch.
  */
 export function safePersonalMountSpot(
-  kind: PersonalMountKind,
   floor: FloorId,
   x: number,
   z: number,
   preferredRadius: number = PERSONAL_MOUNT.wanderRadius,
 ): { homeX: number; homeZ: number; wanderRadius: number } {
-  const { radius: mountRadius } = PERSONAL_MOUNT_MOVEMENT[kind];
+  const { radius: mountRadius } = PERSONAL_MOUNT;
   const candidates: Array<[number, number]> = [[x, z]];
   for (const distance of [0.45, 0.8, 1.2, 1.6, 2.0]) {
     for (let step = 0; step < 8; step++) {
@@ -188,7 +195,7 @@ export function safePersonalMountSpot(
   for (const [cx, cz] of candidates) {
     if (!isWalkable(cx, cz, mountRadius, floor)) continue;
     for (const radius of [preferredRadius, 0.9, 0.7, 0.5, 0.4, 0.28, 0.16, 0]) {
-      if (radius === 0 || orbitIsClear(kind, cx, cz, radius, floor)) {
+      if (radius === 0 || orbitIsClear(cx, cz, radius, floor)) {
         return { homeX: cx, homeZ: cz, wanderRadius: radius };
       }
     }
@@ -209,7 +216,6 @@ export function personalMountHome(
   for (const character of `${kind}:${ownerId}`) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619) >>> 0;
   const angle = (hash % 12) / 12 * Math.PI * 2;
   return safePersonalMountSpot(
-    kind,
     floor,
     ELEVATOR.landingX - 1.0 + Math.cos(angle) * 0.55,
     ELEVATOR.z + Math.sin(angle) * 1.0,

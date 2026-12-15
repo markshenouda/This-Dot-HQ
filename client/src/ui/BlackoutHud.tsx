@@ -93,7 +93,8 @@ export function BlackoutReport({ b, onReturn }: { b: Blackout; onReturn: () => v
       <h2>Operation Blackout</h2>
       {b.results.some((r) => r.place === 1) ? (
         <p>
-          {b.results[0].name} restored the office first.{b.scored && " Winner bonus +1 coin included."}
+          {b.results[0].name} restored the office first{b.unicornAwarded && " and won a personal unicorn"}.
+          {b.scored && " Their total includes a 1-coin bonus."}
         </p>
       ) : (
         <p>No verified recoveries this round.</p>

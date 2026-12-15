@@ -58,7 +58,7 @@ Updated 15 December 2026. This is a shared 3D office for one private team event.
 
 | Game and location | What you do | Round and result |
 | --- | --- | --- |
-| **Dance-off** · press 9 inside the elevator | Start or join on foot with empty hands. Match 24 cues at 116 BPM with arrows or touch. Shuffle, dip, point and spin are visible to coworkers. | About 10 seconds to join and 25 to dance. Perfect 100, good 60, miss 0. Live scores, hits and combos. Leaving forfeits. A winner wears the crown for 2 minutes. A scored win also grants a permanent unicorn. |
+| **Dance-off** · press 9 inside the elevator | Start or join on foot with empty hands. Match 24 cues at 116 BPM with arrows or touch. Shuffle, dip, point and spin are visible to coworkers. | About 10 seconds to join and 25 to dance. Perfect 100, good 60, miss 0. Live scores, hits and combos. Leaving forfeits. A winner wears the crown for 2 minutes. A scored win also grants a permanent reindeer. |
 
 ## Competition
 
@@ -100,10 +100,10 @@ The other four formats are RC, Shootout, Swag and Golf above. They can launch wi
 | Floor 1 details | DOT-01 at reception greets visitors, offers game tips, opens People and reacts to waves, hearts and dances. Two phones give random game hints. The floor also has a break room, 11 computer chairs, copier and cooler. Drinking has a shared animation and an 8-second cooldown. |
 | Break-room kitchen | Vend crisps, cookies or trail mix. Take pasta, curry or rice from the fridge. Return cold food or heat it for 6 seconds. Cancel, collect, carry one item and eat standing or seated with F or the button. Visible doors, trays, timers and chimes. Food is reserved and clears if abandoned. |
 | Floor 2 details | Team room, 5 computer chairs, water cooler, demo desk status, QA lab, Swag Store and a physical group photo booth. |
-| Group Photo Booth | Queue for 1–6 avatars. The first person operates the shutter. Each person can combine 8 facial expressions with 8 poses and see the group preview change live, even during the 4-second countdown. Everyone gets a copy in their File Cabinet and can download it or pose for a retake. |
+| Group Photo Booth | Queue for 1–20 avatars. A full team stands in three staggered rows of 7, 6 and 7. The first person operates the shutter. Each person can combine 8 facial expressions with 8 poses and see the group preview change live, even during the 4-second countdown. Everyone gets a copy in their File Cabinet and can download it or pose for a retake. |
 | Floor 3 details | Demo-room message, conference-room jokes, lounge gossip, shared card table, sports and The Dots trophy case. It displays stored winners. I found no current control that publishes new awards. |
 | Basement and disco | B1 has 14 labeled racks, fault indicators, cooling, power cabinet, spare shelf, workbench and console. Floor 9 has lounge seating, a DJ booth, illuminated tiles, beams, a mirror ball and synchronized music. |
-| Mounts | Borrow the Floor 9 unicorn or reindeer, one rider each. Ride, park or take the elevator. Personal camel and unicorn trophies are owner-only. Unridden mounts wander and hide after 2 minutes. Call or recall to your current floor with a 15-second cooldown. Earlier personal reindeer still work. |
+| Mounts | Earn a camel in Camel Crossing, a unicorn in a scored Operation Blackout recovery race or Santa’s reindeer in a scored Dance-off. Only the owner can ride, park or take a mount in the elevator. Idle mounts hide after 2 minutes. Call or recall to your current floor with a 15-second cooldown. Earlier prizes stay rideable. |
 | Sound and accessibility | M or the speaker toggles remembered game mute. The game synthesizes radio, disco, kitchen and paper-plane sounds. Touch layouts, keyboard controls, focus handling, live status messages and reduced-motion support vary by activity. |
 
 ## This Dot OS

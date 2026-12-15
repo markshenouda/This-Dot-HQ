@@ -508,6 +508,31 @@ test("a refreshed employee look keeps personal clothing choices until reset", as
   await expect(shape).toBeChecked();
 });
 
+test("Shape C presets update untouched looks and respect a saved shape until reset", async ({ page }) => {
+  await page.goto("/");
+  for (const id of ["elliott", "brandon", "daniel"]) {
+    const profile = EMPLOYEES.find(employee => employee.id === id)!;
+    // Cover a first visit, a legacy draft, and a deliberate switch from A to B.
+    if (id !== "elliott") {
+      await page.evaluate(({ id, appearance }) => {
+        const previous = { ...appearance, bodyShape: "a" };
+        const saved = id === "brandon" ? { appearance: previous }
+          : { appearance: { ...previous, bodyShape: "b" }, presetAppearance: previous };
+        localStorage.setItem(`clockedIn.employee.${id}`, JSON.stringify(saved));
+      }, { id, appearance: profile.appearance });
+    }
+    await page.getByRole("textbox", { name: "Access code" }).fill(profile.firstName + profile.birthdayDay);
+    await page.getByRole("button", { name: "Enter office", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "Your first name" })).toHaveValue(profile.firstName);
+    if (id === "daniel") {
+      await expect(page.getByRole("radio", { name: "Shape B" })).toBeChecked();
+      await page.getByRole("button", { name: "Reset my look" }).click();
+    }
+    await expect(page.getByRole("radio", { name: "Shape C" })).toBeChecked();
+    await page.getByRole("button", { name: "Back" }).click();
+  }
+});
+
 test("a custom avatar is visible to coworkers in the shared event", async ({ page, browser }) => {
   const name = "CustomCoworker";
   await page.goto("/");

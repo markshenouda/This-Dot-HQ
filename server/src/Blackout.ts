@@ -59,6 +59,8 @@ function privateSession(actor: Operator, now: number): Session {
 }
 
 export class BlackoutRace {
+  constructor(private readonly awardUnicorn?: (profileId: string) => boolean) {}
+
   view = idle();
   entries = new Map<string, Session>();
   get active() {
@@ -208,11 +210,14 @@ export class BlackoutRace {
       detail: s.time ? "Recovery verified" : "Unfinished · " + s.progress + "/6",
     }));
     const awards = record("blackout", b.runId, now, b.scored, rows);
+    const winner = rows[0];
+    const unicornAwarded = awards.scored && winner?.place === 1 && this.awardUnicorn?.(winner.profileId);
     this.view = {
       ...b,
       phase: "results",
       endsAt: now,
       scored: awards.scored,
+      unicornAwarded,
       results: rows.map((r, i) => ({
         name: r.name,
         time: r.score,

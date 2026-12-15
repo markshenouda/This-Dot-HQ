@@ -1,5 +1,5 @@
 import { OFFICE_FLOOR_IDS, isFloorId, type FloorId } from "../../shared/constants";
-import { ridingCreature } from "../../shared/creatures";
+import { mountForRider } from "../../shared/personalMounts";
 import { OFFICE, OFFICE_LEVELS, seatById, wallSegments, type PropDef } from "../../shared/world";
 import {
   PAPER_PLANE, planePosition,
@@ -122,7 +122,7 @@ export class PaperPlanes {
     const d = payload.direction, length = Math.hypot(d.x, d.y, d.z);
     if (!Number.isFinite(length) || length < 0.001 || length > 2 || Math.abs(d.y / length) > 0.9) return;
     if (now - (this.lastThrow.get(ownerId) ?? -Infinity) < PAPER_PLANE.cooldownMs) return;
-    if (player.seatId || player.usingComputer || player.drinking || player.eatingUntil || player.food || ridingCreature(this.state, ownerId)) {
+    if (player.seatId || player.usingComputer || player.drinking || player.eatingUntil || player.food || mountForRider(this.state, ownerId)) {
       this.toast(ownerId, "Stand up, hop off your ride, and put away your food before throwing a paper plane.");
       return;
     }
@@ -214,7 +214,7 @@ export class PaperPlanes {
     for (const [id, player] of this.state.players) {
       if (id === plane.ownerId || !player.connected || player.floor !== plane.floor) continue;
       const seat = seatById(player.seatId, player.floor);
-      const offset = ridingCreature(this.state, id) ? 0.70 : seat ? -seat.drop : 0;
+      const offset = mountForRider(this.state, id) ? 0.70 : seat ? -seat.drop : 0;
       choose(playerContact(a, b, player.x, player.y, 0.25 + offset, 1.85 + offset), id);
     }
     return contact;

@@ -4,6 +4,31 @@ import { PHOTO_BOOTH, type GroupPhoto } from "../../shared/photoBooth";
 import { PhotoBooth } from "./PhotoBooth";
 import { OfficeState, PlayerState } from "./state";
 
+test("the booth admits 20, delivers a team photo to everyone and reopens a vacated spot", () => {
+  const office = new OfficeState();
+  const copies = new Map<string, GroupPhoto>();
+  const warnings: string[] = [];
+  const booth = new PhotoBooth(office, (id, photo) => copies.set(id, photo), id => warnings.push(id));
+  const guests = Array.from({ length: 21 }, (_, i) => `Guest${i + 1}`);
+  for (const id of guests) {
+    office.players.set(id, Object.assign(new PlayerState(), {
+      name: id, connected: true, floor: PHOTO_BOOTH.floor, x: PHOTO_BOOTH.queueX, y: PHOTO_BOOTH.queueZ,
+    }));
+    booth.handle(id, { action: "join" }, 1000);
+  }
+  const team = guests.slice(0, 20);
+  assert.deepEqual(booth.view.members.map(member => member.id), team);
+  assert.deepEqual(warnings, [guests[20]]);
+  booth.handle(guests[0], { action: "capture" }, 1100);
+  booth.tick(1100 + PHOTO_BOOTH.countdownMs);
+  assert.deepEqual([...copies.keys()], team);
+  for (const photo of copies.values()) assert.deepEqual(photo.subjects.map(subject => subject.id), team);
+
+  booth.handle(guests[0], { action: "leave" }, 6000);
+  booth.handle(guests[20], { action: "join" }, 6001);
+  assert.deepEqual(booth.view.members.map(member => member.id), guests.slice(1));
+});
+
 test("the shutter records each member's last valid expression and pose independently", () => {
   const office = new OfficeState();
   const copies = new Map<string, GroupPhoto>();

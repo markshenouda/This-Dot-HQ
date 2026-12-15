@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   PERSONAL_MOUNT,
+  PERSONAL_MOUNT_SOURCES,
   PERSONAL_MOUNTS,
   isPersonalMountVisible,
   personalMountLabel,
@@ -45,7 +46,7 @@ function MountCard({ mount, selfId, now }: { mount: PersonalMountState; selfId: 
   const copy = PERSONAL_MOUNTS[mount.kind];
   return (
     <div className="mount-companion" aria-label={`Your ${mount.kind}`}>
-      <span className="mount-companion-name" title={`${label} · won in ${copy.source}`}>
+      <span className="mount-companion-name" title={`${label} · won in ${PERSONAL_MOUNT_SOURCES[mount.source]}`}>
         <span aria-hidden="true">{copy.icon}</span> {label}
       </span>
       {riding ? (

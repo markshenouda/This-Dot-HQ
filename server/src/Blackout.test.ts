@@ -7,7 +7,11 @@ import { BLACKOUT_MS, elapsed, type Control, type DeviceLabel } from "../../shar
 import { eventRoundCoins, formatEventScore } from "../../shared/eventStandings";
 
 function round(scored = true) {
-  const race = new BlackoutRace();
+  const winners: string[] = [];
+  const race = new BlackoutRace((profileId) => {
+    winners.push(profileId);
+    return true;
+  });
   const board = new EventStandings();
   const record: RecordGame = (game, id, time, score, rows) =>
     board.record(
@@ -23,7 +27,7 @@ function round(scored = true) {
   assert.equal(race.enter({ id: "a", name: "A" }), undefined);
   assert.equal(host("start-blackout"), true);
   const enter = (id: string) => race.enter({ id, name: id })!;
-  return { race, board, host, record, enter };
+  return { race, board, host, record, enter, winners };
 }
 function command(s: Session, line: string, now = 5000) {
   return execute(s.cluster, s.os, s.machine, updateSession(s, now), s, { cwd: "/work", line }, now, s.hints);
@@ -105,8 +109,8 @@ test("a reboot does not repair a bad deployment and sustained retries trip the w
   assert.equal(command(s, "verify-live", 151000).verified, false);
 });
 
-test("a 100-player field has independent clocks, a single winner bonus and one settlement", () => {
-  const { race, board, host, enter } = round();
+test("a 100-player field has independent clocks, a single winner bonus and one unicorn", () => {
+  const { race, board, host, enter, winners } = round();
   const players = Array.from({ length: 100 }, (_, i) => enter("P" + i));
   for (const p of players) updateSession(p, 905000);
   for (const p of players.slice(0, 3)) restore(p);
@@ -119,8 +123,11 @@ test("a 100-player field has independent clocks, a single winner bonus and one s
   race.verify(players[0], 1305000);
   assert.equal(race.view.results.length, 0);
   assert.equal(race.active, true);
+  assert.deepEqual(winners, []);
   assert.equal(host("end-blackout", 1405000), true);
   assert.equal(host("end-blackout", 1405100), false);
+  assert.deepEqual(winners, ["P0"]);
+  assert.equal(race.view.unicornAwarded, true);
   assert.equal(race.view.results.length, 100);
   assert.deepEqual(
     race.view.results.slice(0, 4).map((r) => r.coins),
@@ -136,8 +143,8 @@ test("a 100-player field has independent clocks, a single winner bonus and one s
   assert.equal(race.entries.size, 0);
 });
 
-test("practice, deadline, cancellation and stale controls never grant extra coins", () => {
-  const { race, host, record, enter, board } = round(false);
+test("practice, deadline, cancellation and stale controls never grant extra prizes", () => {
+  const { race, host, record, enter, board, winners } = round(false);
   const p = enter("P");
   restore(p);
   race.verify(p, 71000);
@@ -147,10 +154,26 @@ test("practice, deadline, cancellation and stale controls never grant extra coin
   race.finish(race.deadline, record);
   assert.equal(race.view.results[0].time, 66000);
   assert.equal(board.profile("P")?.prizeCoins, 0);
+  assert.deepEqual(winners, []);
   assert.equal(board.canScore("blackout"), true);
   assert.equal(host("start-blackout"), false);
   const another = round();
-  assert.equal(another.host("cancel-blackout"), true);
+  another.race.verify(another.enter("winner"), 9000);
+  assert.equal(another.host("cancel-blackout", 10000), true);
+  assert.deepEqual(another.winners, []);
   assert.equal(another.race.active, false);
   assert.equal(another.board.canScore("blackout"), true);
+});
+
+test("the deadline awards a unicorn only for a scored, verified recovery", () => {
+  const unfinished = round();
+  unfinished.enter("unfinished");
+  unfinished.race.finish(unfinished.race.deadline, unfinished.record);
+  assert.deepEqual(unfinished.winners, []);
+  assert.equal(unfinished.board.canScore("blackout"), true);
+
+  const complete = round();
+  complete.race.verify(complete.enter("first"), 9000);
+  complete.race.finish(complete.race.deadline, complete.record);
+  assert.deepEqual(complete.winners, ["first"]);
 });

@@ -3,7 +3,7 @@ import { BODY_PROPORTIONS, createAvatarParts, fitLimb, type PlayerArm } from "./
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { isHolidaySweater, isHolidayTop, type HolidayTop } from "@shared/avatar";
 import type { Direction, EmoteId } from "@shared/constants";
-import type { MountKind } from "@shared/creatures";
+import type { PersonalMountKind as MountKind } from "@shared/personalMounts";
 import { DANCE_OFF, type DanceDirection } from "@shared/danceOff";
 import type { PhotoPose, PhotoReaction } from "@shared/photoBooth";
 import { EMOTE_EMOJI } from "../emotes";
@@ -115,7 +115,7 @@ const PHOTO_ARMS: Record<PhotoPose, PhotoArm> = {
   wave:     [-2.59, 0.56, -1.22, 0.64],
   handsUp:  [-2.77, 0.43, -1.41, 0.43],
   heart:    [-0.66, 0.12, -0.89, 1.74],
-  thumbsup: [-0.5, 0.26, 0, 1.9],
+  thumbsup: [-0.65, 0.46, -1.04, 1.84],
   laugh:    [-0.42, 0.28, -0.35, 1.4],
   shrug:    [-0.22, 0.27, 0.13, 1.95],
   flex:     [-1.18, 0.33, -0.1, 1.63],

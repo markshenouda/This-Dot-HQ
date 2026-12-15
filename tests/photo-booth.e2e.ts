@@ -34,8 +34,10 @@ test("group members can mix poses and expressions and see one another's choices"
   const peer = await browser.newPage({ reducedMotion: "reduce" });
   try {
     expect((await request.post("/api/admin/login", { data: { password: "DotHQ-Event-2026!" } })).ok()).toBe(true);
-    const hostId = await joinBooth(page, request, "Ana");
-    const peerId = await joinBooth(peer, request, "Mo");
+    // Long names fill the roster even on a two-person phone preview.
+    const hostId = await joinBooth(page, request, "Alexandria");
+    const peerId = await joinBooth(peer, request, "Christopher");
+    await expect(page.getByLabel("2 of 20 places filled")).toBeVisible();
     const face = page.getByRole("group", { name: "Expression" });
     const pose = page.getByRole("group", { name: "Pose" });
     await expect(face.getByRole("button")).toHaveCount(8);
@@ -57,6 +59,7 @@ test("group members can mix poses and expressions and see one another's choices"
     await expect.poll(async () => await preview(page) === await preview(peer)).toBe(true);
     for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 740 }, { width: 844, height: 390 }]) {
       await page.setViewportSize(viewport);
+      await expect(page.getByRole("img", { name: "Live group portrait preview" })).toBeInViewport({ ratio: 1 });
       await expect(pose.getByRole("button", { name: "Flex" })).toBeInViewport({ ratio: 1 });
       await expect(page.getByRole("button", { name: "Take photo" })).toBeInViewport({ ratio: 1 });
     }
@@ -70,6 +73,52 @@ test("group members can mix poses and expressions and see one another's choices"
     await page.request.post("/api/leave");
     await request.post("/api/admin/logout");
   }
+});
+
+test("team photos fit up to 20 players and print the 7–6–7 preview", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/lab.html?game=cup-catch&seed=3");
+  const result = await page.evaluate(async () => {
+    const { PhotoBoothCamera, BOOTH_IMAGE } = await import("/src/game/three/PhotoBoothCamera.ts");
+    const camera = new PhotoBoothCamera();
+    const canvas = Object.assign(document.createElement("canvas"), BOOTH_IMAGE);
+    const subjects = Array.from({ length: 20 }, (_, i) => ({
+      id: String(i), name: `Guest${i + 1}`, preset: "custom", appearance: null, reaction: "smile", pose: "handsUp",
+    }));
+    try {
+      camera.preview(canvas, subjects.slice(0, 6));
+      const small = canvas.toDataURL();
+      const clipped: string[] = [];
+      const rows = new Map<number, number>();
+      for (let count = 7; count <= subjects.length; count++) {
+        const group = subjects.slice(0, count);
+        camera.preview(canvas, group);
+        rows.clear();
+        for (const subject of group) {
+          const avatar = camera.scene.getObjectByName("avatar-" + subject.name);
+          const y = avatar.position.y;
+          rows.set(y, (rows.get(y) ?? 0) + 1);
+          for (const name of ["head", "left-hand", "right-hand"]) {
+            const part = avatar.getObjectByName(name);
+            const point = part.getWorldPosition(part.position.clone()).project(camera.camera);
+            if (Math.abs(point.x) >= 1 || Math.abs(point.y) >= 1) clipped.push(`${count}: ${subject.name} ${name}`);
+          }
+        }
+      }
+      const preview = canvas.toDataURL();
+      const print = new Image();
+      print.src = camera.capture({ id: "team", capturedAt: 1000, subjects });
+      await print.decode();
+      const border = (print.width - canvas.width) / 2;
+      canvas.getContext("2d")!.drawImage(print, -border, -border);
+      const matches = canvas.toDataURL() === preview;
+      camera.preview(canvas, subjects.slice(0, 6));
+      return { clipped, rows: [...rows.values()], matches, restored: canvas.toDataURL() === small };
+    } finally {
+      camera.dispose();
+    }
+  });
+  expect(result).toEqual({ clipped: [], rows: [7, 6, 7], matches: true, restored: true });
 });
 
 test("raised hands stay above and in front of the elbows in the booth", async ({ page }) => {
@@ -103,6 +152,43 @@ test("raised hands stay above and in front of the elbows in the booth", async ({
     const label = [arm.preset, arm.pose, arm.side].join(" ");
     expect(arm.height, label).toBeGreaterThan(0.2);
     expect(arm.depth, label).toBeGreaterThan(0);
+  }
+});
+
+test("thumbs up shows the thumb above and beside four evenly aligned fingers", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/lab.html?game=cup-catch&seed=3");
+  const { digits, reach } = await page.evaluate(async () => {
+    const { PhotoBoothCamera, BOOTH_IMAGE } = await import("/src/game/three/PhotoBoothCamera.ts");
+    const camera = new PhotoBoothCamera();
+    const canvas = Object.assign(document.createElement("canvas"), BOOTH_IMAGE);
+    try {
+      camera.preview(canvas, [{ id: "1", name: "Ana", preset: "custom", appearance: null, reaction: "smile", pose: "thumbsup" }]);
+      const hand = camera.scene.getObjectByName("left-hand");
+      const point = hand.position.clone();
+      const digits: { name: string; x: number; y: number; tipX: number; tipY: number }[] = [];
+      hand.traverseVisible(part => {
+        if (!["thumb", "index", "middle", "ring", "pinky"].includes(part.name)) return;
+        const { x, y } = part.getWorldPosition(point);
+        const tip = part.localToWorld(point.set(0, -part.geometry.parameters.height / 2, 0));
+        digits.push({ name: part.name, x, y, tipX: tip.x, tipY: tip.y });
+      });
+      const reach = hand.parent.getWorldPosition(point).x - hand.getWorldPosition(point).x;
+      return { digits: digits.sort((a, b) => b.y - a.y), reach };
+    } finally {
+      camera.dispose();
+    }
+  });
+  expect(reach).toBeGreaterThan(0.15);
+  expect(digits.map(digit => digit.name)).toEqual(["thumb", "index", "middle", "ring", "pinky"]);
+  const [thumb, ...fingers] = digits;
+  const spacing = fingers[0].y - fingers[1].y;
+  for (const [i, finger] of fingers.entries()) {
+    expect(thumb.x - finger.x).toBeGreaterThan(0.03);
+    expect(finger.x).toBeCloseTo(fingers[0].x, 6);
+    expect(finger.tipX).toBeCloseTo(fingers[0].tipX, 6);
+    expect(finger.tipY).toBeCloseTo(finger.y, 6);
+    expect(finger.y).toBeCloseTo(fingers[0].y - i * spacing, 6);
   }
 });
 

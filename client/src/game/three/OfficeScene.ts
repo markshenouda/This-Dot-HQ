@@ -55,9 +55,9 @@ import { Camel3D } from "./Camel3D";
 import { Unicorn3D } from "./Unicorn3D";
 import { Reindeer3D } from "./Reindeer3D";
 import type { Mount3D } from "./Mount3D";
-import { CREATURE_IDS, CREATURES, ridingCreature, type CreatureId, type MountKind } from "@shared/creatures";
 import {
-  PERSONAL_MOUNT_MOVEMENT,
+  PERSONAL_MOUNT,
+  mountForRider,
   isPersonalMountVisible,
   personalMountKey,
   personalMountLabel,
@@ -80,7 +80,6 @@ import { buildOffice, type ComputerScreen, type CopierScreen, type OfficeBuild }
 import { drawBoardNotes, type OfficeMaterials } from "./officeAssets";
 import { loadStartupAssets, STARTUP_STEPS, type StartupProgress } from "../startupAssets";
 
-const MOUNT_MODELS = { unicorn: Unicorn3D, reindeer: Reindeer3D } satisfies Record<CreatureId, new () => Mount3D>;
 /** Keep a busy floor affordable by rendering the nearest personal mounts, owner first. */
 const MAX_PERSONAL_MOUNTS_PER_FLOOR = 10;
 
@@ -214,10 +213,8 @@ export class OfficeScene {
   private readonly signNdc = new THREE.Vector3();
   private readonly playerNdc = new THREE.Vector3();
   private local: Avatar3D | null = null;
-  private readonly creatures = new Map<CreatureId, { model: Mount3D; label: CSS2DObject }>();
   private readonly personalMounts = new Map<string, { model: Mount3D; label: CSS2DObject }>();
-  private localRiding: CreatureId | null = null;
-  private localPersonalMount: { kind: PersonalMountKind; ownerId: string } | null = null;
+  private localMount?: PersonalMountState;
   private localDancing = false;
   private predictedDanceMove: DanceMove | null = null;
   private danceDockHeight = 0;
@@ -404,8 +401,6 @@ export class OfficeScene {
 
     this.local?.destroy();
     this.local = null;
-    for (const { model } of this.creatures.values()) model.destroy();
-    this.creatures.clear();
     for (const { model } of this.personalMounts.values()) model.destroy();
     this.personalMounts.clear();
     for (const entry of this.remotes.values()) entry.avatar.destroy();
@@ -523,13 +518,11 @@ export class OfficeScene {
     const kitchen = net.latest?.kitchen;
     if (kitchen) this.currentOffice?.kitchen?.update(kitchen, dt, time, Math.hypot(this.localX - 8.3, this.localZ + 6.8) < 5, net.serverNow());
     this.currentOffice?.disco?.update(net.serverNow());
-    this.updateCreatures(dt, time);
     this.updateLocal(dt, time);
     this.updateRemotes(dt, time);
     if (this.local) this.currentOffice?.receptionist?.update(dt, time,
       this.localX, this.localZ, state.worldPanel === "reception", emergency ? outageMs : null);
     this.updatePersonalMounts(dt, time);
-    this.positionCreatures();
     this.positionPersonalMounts();
     this.updatePaperPlanes(dt, time);
     this.updatePrompt(time);
@@ -698,7 +691,7 @@ export class OfficeScene {
       entry.avatar.setDrinking(player.drinking);
       entry.avatar.setUsingComputer(player.usingComputer);
       entry.avatar.setFood(player.food, player.eatingUntil);
-      entry.avatar.setRiding(this.mountKindFor(player.id));
+      entry.avatar.setRiding(mountForRider(view, player.id)?.kind ?? null);
       entry.dancing = player.connected && player.floor === DISCO_FLOOR && dancers.has(player.id);
       const danceMove = dance?.participants.find((participant) => participant.id === player.id)?.lastMove;
       entry.avatar.setDiscoDance(entry.dancing ? dance!.startsAt : null, serverTime, danceMove);
@@ -744,12 +737,7 @@ export class OfficeScene {
       this.cameraDistance = GAME_DISTANCE;
     }
     const eating = Boolean(self.eatingUntil);
-    const riding = ridingCreature(view, selfId);
-    const personalMount = (view.personalMounts ?? []).find((mount) => mount.riderId === selfId);
-    const mountKind: MountKind | null = riding ?? personalMount?.kind ?? null;
-    const personalKey = personalMount ? personalMountKey(personalMount.kind, personalMount.ownerId) : null;
-    const localPersonalKey = this.localPersonalMount
-      ? personalMountKey(this.localPersonalMount.kind, this.localPersonalMount.ownerId) : null;
+    const mount = mountForRider(view, selfId);
     const dancing = self.connected && self.floor === DISCO_FLOOR && dancers.has(selfId);
     // While a prediction is pending, keep showing it instead of the still-stale
     // authoritative seat. Once the server answers, this collapses to the real
@@ -758,8 +746,7 @@ export class OfficeScene {
       ? (this.seatPrediction.seated ? this.seatPrediction.id : "")
       : self.seatId;
     const poseChanged = effectiveSeatId !== this.localSeatId || self.drinking !== this.localDrinking || eating !== this.localEating ||
-      mountKind !== (this.localRiding ?? this.localPersonalMount?.kind ?? null) ||
-      personalKey !== localPersonalKey || dancing !== this.localDancing;
+      mount?.kind !== this.localMount?.kind || mount?.ownerId !== this.localMount?.ownerId || dancing !== this.localDancing;
     if (fresh || reconnected || floorChanged || relocated || (poseChanged && !this.seatPrediction)) {
       this.localX = this.lastSentX = self.x;
       this.localZ = this.lastSentZ = self.y;
@@ -782,11 +769,10 @@ export class OfficeScene {
     this.localSeatId = effectiveSeatId;
     this.localDrinking = self.drinking;
     this.localEating = eating;
-    this.localRiding = riding;
-    this.localPersonalMount = personalMount ? { kind: personalMount.kind, ownerId: personalMount.ownerId } : null;
+    this.localMount = mount;
     if (!dancing || !this.localDancing) this.predictedDanceMove = null;
     this.localDancing = dancing;
-    this.local.setRiding(mountKind);
+    this.local.setRiding(mount?.kind ?? null);
     this.local.setDiscoDance(dancing ? dance!.startsAt : null, serverTime,
       this.predictedDanceMove ?? dance?.participants.find((participant) => participant.id === selfId)?.lastMove);
     this.local.setDiscoCrown(selfId === crownId, serverTime);
@@ -807,41 +793,6 @@ export class OfficeScene {
     for (const entry of this.remotes.values()) entry.avatar.setDiscoClock(serverTime);
   }
 
-  private mountKindFor(playerId: string): MountKind | null {
-    const shared = ridingCreature(net.latest, playerId);
-    if (shared) return shared;
-    return net.latest?.personalMounts?.find((mount) => mount.riderId === playerId)?.kind ?? null;
-  }
-
-  private get localMountKind(): MountKind | null {
-    return this.localRiding ?? this.localPersonalMount?.kind ?? null;
-  }
-
-  private localPersonalMountState(): PersonalMountState | undefined {
-    if (!this.localPersonalMount) return undefined;
-    const key = personalMountKey(this.localPersonalMount.kind, this.localPersonalMount.ownerId);
-    return net.latest?.personalMounts?.find((mount) =>
-      personalMountKey(mount.kind, mount.ownerId) === key);
-  }
-
-  private localMountName(): string {
-    if (this.localRiding) return `the ${this.localRiding}`;
-    const mount = this.localPersonalMountState();
-    return mount ? personalMountLabel(mount.ownerName, mount.kind) : "your mount";
-  }
-
-  private mountedSpeed(): number {
-    if (this.localRiding) return CREATURES[this.localRiding].speed;
-    if (this.localPersonalMount) return PERSONAL_MOUNT_MOVEMENT[this.localPersonalMount.kind].speed;
-    return PLAYER_SPEED;
-  }
-
-  private mountedRadius(): number {
-    if (this.localRiding) return CREATURES[this.localRiding].radius;
-    if (this.localPersonalMount) return PERSONAL_MOUNT_MOVEMENT[this.localPersonalMount.kind].radius;
-    return PLAYER_RADIUS;
-  }
-
   private clearPlayers(): void {
     this.local?.destroy();
     this.local = null;
@@ -851,13 +802,11 @@ export class OfficeScene {
     this.selectComputerScreen(undefined);
     this.localDrinking = false;
     this.localEating = false;
-    this.localRiding = null;
-    this.localPersonalMount = null;
+    this.localMount = undefined;
     this.localDancing = false;
     this.predictedDanceMove = null;
     this.danceDockHeight = 0;
     if (useGame.getState().paperPlaneMode) useGame.getState().setPaperPlaneMode(false);
-    for (const { model } of this.creatures.values()) model.root.visible = false;
     this.updateBoard([]);
     for (const entry of this.remotes.values()) entry.avatar.destroy();
     this.remotes.clear();
@@ -869,48 +818,6 @@ export class OfficeScene {
     if (this.localComputerScreen) this.localComputerScreen.mesh.material = this.materials.desktop;
     this.renderer.domElement.style.cursor = "";
     this.localComputerScreen = screen;
-  }
-
-  private updateCreatures(dt: number, time: number): void {
-    for (const id of CREATURE_IDS) {
-      const creature = net.latest?.[id];
-      let entry = this.creatures.get(id);
-      if (!creature || useGame.getState().screen !== "game" || creature.floor !== this.floor) {
-        if (entry) entry.model.root.visible = false;
-        continue;
-      }
-      if (!entry) {
-        const model = new MOUNT_MODELS[id]();
-        const element = document.createElement("div");
-        element.className = "scene-name";
-        element.textContent = CREATURES[id].label;
-        const label = new CSS2DObject(element);
-        label.position.set(0, model.labelHeight, 0);
-        model.root.add(label);
-        this.scene.add(model.root);
-        entry = { model, label };
-        this.creatures.set(id, entry);
-      }
-      entry.model.root.visible = true;
-      entry.label.visible = !creature.riderId;
-      const moving = creature.riderId === net.selfId ? this.localMoving :
-        Boolean(this.remotes.get(creature.riderId)?.moving);
-      entry.model.tick(dt, time, moving);
-      this.avatarForSession(creature.riderId)?.setRideMotion(entry.model.riderBob, entry.model.riderRoll);
-    }
-  }
-
-  private positionCreatures(): void {
-    for (const [id, { model }] of this.creatures) {
-      const creature = net.latest?.[id];
-      if (!model.root.visible || !creature) continue;
-      const rider = this.avatarForSession(creature.riderId);
-      model.setPosition(rider?.x ?? creature.x, rider?.z ?? creature.y);
-      model.setAngle(rider?.facingAngle ?? angleForDirection(creature.dir));
-      // Activity cameras hide passing coworkers in their play area. Keep the
-      // mount and rider together instead of showing a mysteriously empty saddle.
-      if (rider) model.root.visible = rider.root.visible;
-    }
   }
 
   private updatePersonalMounts(dt: number, time: number): void {
@@ -946,8 +853,7 @@ export class OfficeScene {
           const label = new CSS2DObject(element);
           label.position.set(0, model.labelHeight, 0);
           model.root.add(label);
-          // Personal mounts can be numerous. Keep their silhouettes but leave
-          // the shadow map to the shared mounts and the rider's own mount.
+          // Keep the shadow map affordable on crowded floors.
           model.root.traverse((child) => {
             if (child instanceof THREE.Mesh) child.castShadow = false;
           });
@@ -997,7 +903,7 @@ export class OfficeScene {
   private updatePaperPlanes(dt: number, time: number): void {
     const state = useGame.getState();
     const self = net.latest?.players.find((player) => player.id === net.selfId);
-    if (state.paperPlaneMode && (!net.connected || !self?.connected || this.localSeatId || this.localMountKind || this.localDancing ||
+    if (state.paperPlaneMode && (!net.connected || !self?.connected || this.localSeatId || this.localMount || this.localDancing ||
       this.localDrinking || this.localEating || self.food || state.worldPanel || state.elevatorOpen || state.emoteWheel || state.rosterOpen)) {
       state.setPaperPlaneMode(false);
     }
@@ -1015,7 +921,7 @@ export class OfficeScene {
     if (state.screen !== "game" || !this.local || !net.connected || this.localDancing || state.worldPanel ||
       state.elevatorOpen || state.emoteWheel || state.rosterOpen) return;
     const self = net.latest?.players.find((player) => player.id === net.selfId);
-    if (!self?.connected || this.localSeatId || this.localMountKind || this.localDrinking || this.localEating || self.food) {
+    if (!self?.connected || this.localSeatId || this.localMount || this.localDrinking || this.localEating || self.food) {
       state.addToast("Stand up with empty hands to fold a paper airplane.");
       return;
     }
@@ -1030,7 +936,7 @@ export class OfficeScene {
     const self = view?.players.find((player) => player.id === net.selfId);
     const target = view?.players.find((player) => player.id === targetId);
     if (!self?.connected || !target?.connected || targetId === net.selfId || target.floor !== this.floor) return;
-    if (this.localSeatId || this.localMountKind || this.localDrinking || this.localEating || self.food) return;
+    if (this.localSeatId || this.localMount || this.localDrinking || this.localEating || self.food) return;
     const dx = target.x - self.x;
     const dz = target.y - self.y;
     const range = Math.hypot(dx, dz);
@@ -1039,7 +945,7 @@ export class OfficeScene {
       return;
     }
     const seat = seatById(target.seatId, target.floor);
-    const targetHeight = 1.3 - (seat ? seat.drop ?? 0.26 : 0) + (ridingCreature(view, targetId) ? 0.70 : 0);
+    const targetHeight = 1.3 - (seat ? seat.drop ?? 0.26 : 0) + (mountForRider(view, targetId) ? 0.70 : 0);
     const height = targetHeight - PAPER_PLANE.eyeHeight;
     const speedSquared = PAPER_PLANE.speed ** 2;
     const discriminant = speedSquared ** 2 - PAPER_PLANE.gravity * (PAPER_PLANE.gravity * range ** 2 + 2 * height * speedSquared);
@@ -1108,13 +1014,13 @@ export class OfficeScene {
       if (len > 0.001) {
         const nx = moveX / len;
         const nz = moveZ / len;
-        const speed = this.mountedSpeed();
+        const speed = this.localMount ? PERSONAL_MOUNT.speed : PLAYER_SPEED;
         const next = slideMove(
           this.localX,
           this.localZ,
           this.localX + nx * speed * dt,
           this.localZ + nz * speed * dt,
-          this.mountedRadius(),
+          this.localMount ? PERSONAL_MOUNT.radius : PLAYER_RADIUS,
           this.floor,
         );
         this.localX = next.x;
@@ -1262,20 +1168,18 @@ export class OfficeScene {
   private interactionChoice(): InteractionChoice | null {
     const view = net.latest;
     const outage = view?.building.mode === "blackout";
-    if (this.localMountKind) {
+    if (this.localMount) {
+      const { kind, ownerId, ownerName } = this.localMount;
+      const name = personalMountLabel(ownerName, kind);
       const station = nearestStation(this.localX, this.localZ, this.floor);
       if (station?.station.id === "elevator") {
-        return { id: "elevator", kind: "station", label: `Take the elevator with ${this.localMountName()}`, icon: "elevator", network: false };
+        return { id: "elevator", kind: "station", label: `Take the elevator with ${name}`, icon: "elevator", network: false };
       }
-      const personal = this.localPersonalMount;
-      const id = personal
-        ? `mount:${personal.kind}:${personal.ownerId}:dismount`
-        : `${this.localRiding}:dismount`;
       return {
-        id,
+        id: `mount:${kind}:${ownerId}:dismount`,
         kind: "station",
-        label: `Hop off ${this.localMountName()}`,
-        icon: personal?.kind ?? this.localRiding!,
+        label: `Hop off ${name}`,
+        icon: kind,
         network: true,
       };
     }
@@ -1303,18 +1207,6 @@ export class OfficeScene {
         }
       : null;
     if (stationChoice?.id === "elevator") return stationChoice;
-    let nearestCreature: { id: CreatureId; distance: number; occupied: boolean } | null = null;
-    for (const id of CREATURE_IDS) {
-      const creature = view?.[id];
-      if (!creature || creature.floor !== this.floor) continue;
-      const gap = distance(this.localX, this.localZ, creature.x, creature.y);
-      const occupied = Boolean(creature.riderId);
-      if (gap <= CREATURES[id].interactRadius && (!nearestCreature ||
-        (nearestCreature.occupied && !occupied) ||
-        (nearestCreature.occupied === occupied && gap < nearestCreature.distance))) {
-        nearestCreature = { id, distance: gap, occupied };
-      }
-    }
     const self = view?.players.find((player) => player.id === net.selfId);
     let nearestPersonal: { kind: PersonalMountKind; ownerId: string; name: string; distance: number } | null = null;
     if (self?.profileId) {
@@ -1324,14 +1216,13 @@ export class OfficeScene {
           !isPersonalMountVisible(mount, now)) continue;
         const pose = personalMountPose(mount, now);
         const gap = distance(this.localX, this.localZ, pose.x, pose.y);
-        if (gap <= PERSONAL_MOUNT_MOVEMENT[mount.kind].interactRadius &&
+        if (gap <= PERSONAL_MOUNT.interactRadius &&
           (!nearestPersonal || gap < nearestPersonal.distance)) {
           nearestPersonal = { kind: mount.kind, ownerId: mount.ownerId, name: mount.ownerName, distance: gap };
         }
       }
     }
-    if (nearestPersonal && nearestPersonal.distance <= Math.min(station?.distance ?? Infinity, seat?.distance ?? Infinity) &&
-      (!nearestCreature || nearestPersonal.distance <= nearestCreature.distance)) {
+    if (nearestPersonal && nearestPersonal.distance <= Math.min(station?.distance ?? Infinity, seat?.distance ?? Infinity)) {
       return {
         id: `mount:${nearestPersonal.kind}:${nearestPersonal.ownerId}:mount`,
         kind: "station",
@@ -1339,12 +1230,6 @@ export class OfficeScene {
         icon: nearestPersonal.kind,
         network: true,
       };
-    }
-    if (nearestCreature && nearestCreature.distance <= Math.min(station?.distance ?? Infinity, seat?.distance ?? Infinity)) {
-      const id = nearestCreature.id;
-      const riderId = view?.[id]?.riderId;
-      const rider = view?.players.find((player) => player.id === riderId);
-      return { id: `${id}:mount`, kind: "station", label: rider ? `${rider.name} is riding the ${id}` : `Hop on the office ${id}`, icon: id, network: true };
     }
     const target = stationChoice;
     const atCubicleEntrance = seat?.seat.computer && seat.distance <= 0.94 &&
@@ -1707,7 +1592,7 @@ export class OfficeScene {
     if (!state.firstPerson || this.floor !== BASEMENT_FLOOR || !this.local) return false;
     if (state.elevatorOpen || state.worldPanel || state.scoreboard || state.emoteWheel || state.rosterOpen || state.paperPlaneMode) return false;
     if (this.localSeatId || this.localDrinking || this.localEating || this.localDancing) return false;
-    if (this.localMountKind) return false;
+    if (this.localMount) return false;
     if (this.basketball || this.golf || this.stationActivity || this.cardTable) return false;
     return true;
   }
@@ -1798,7 +1683,6 @@ export class OfficeScene {
       // view clear even when the host has gathered the whole office at the desk.
       if (this.local) this.local.root.visible = false;
       for (const { avatar } of this.remotes.values()) avatar.root.visible = false;
-      for (const { model } of this.creatures.values()) model.root.visible = false;
       for (const { model } of this.personalMounts.values()) model.root.visible = false;
       this.labelRenderer.domElement.style.visibility = "hidden";
       this.currentOffice.receptionist.frameCamera(this.camera);
@@ -1856,7 +1740,7 @@ export class OfficeScene {
     const target = new THREE.Vector3();
 
     if (inGame) {
-      target.set(this.localX, this.localMountKind ? 1.85 : this.localSeatId ? 1.03 : 1.22, this.localZ);
+      target.set(this.localX, this.localMount ? 1.85 : this.localSeatId ? 1.03 : 1.22, this.localZ);
     } else {
       const t = this.previewTime;
       target.set(0.25, 1.18, 2.35 + Math.sin(t * 0.07) * 0.25);
@@ -2215,7 +2099,7 @@ export class OfficeScene {
     this.offs.push(
       bus.on("correction", (payload: CorrectionPayload) => {
         if (!this.local || this.localSeatId || this.localDrinking || this.floor !== payload.floor) return;
-        if (distance(this.localX, this.localZ, payload.x, payload.y) > (this.localMountKind ? 0.025 : 0.7)) {
+        if (distance(this.localX, this.localZ, payload.x, payload.y) > (this.localMount ? 0.025 : 0.7)) {
           this.localX = payload.x;
           this.localZ = payload.y;
           this.local.setPosition(payload.x, payload.y);

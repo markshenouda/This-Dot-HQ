@@ -49,6 +49,7 @@ export interface DanceOffView {
   participants: DanceOffParticipant[];
   notes: DanceNote[];
   winnerId: string | null;
+  reindeerAwarded?: boolean;
   crown: DiscoCrown | null;
 }
 export type DanceOffAction =

@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { inputState } from "../game/input";
 import { useGame } from "../store";
 import { net } from "../game/net";
-import { ridingCreature } from "@shared/creatures";
+import { mountForRider, personalMountLabel } from "@shared/personalMounts";
 
 export function Joystick() {
   const touch = useGame((state) => state.touchMode);
@@ -122,14 +122,18 @@ export function TouchControls() {
     state.elevatorOpen || state.worldPanel || state.emoteWheel || state.rosterOpen || state.paperPlaneMode || state.scoreboard));
   const interact = useGame((state) => state.interact);
   const standUp = useGame((state) => state.standUp);
-  const mount = useGame((state) => ridingCreature(state.view, state.selfId));
+  const mount = useGame((state) => mountForRider(state.view, state.selfId));
 
   if (!touch || blocked || !prompt) return null;
 
   return (
     <div className="touch-controls">
       {prompt.id === "computer" && <button type="button" className="touch-prompt" onClick={standUp}>Stand up</button>}
-      {mount && prompt.id !== `${mount}:dismount` && <button type="button" className="touch-prompt" onClick={() => net.interact(`${mount}:dismount`)}>Hop off the {mount}</button>}
+      {mount && prompt.id === "elevator" && (
+        <button type="button" className="touch-prompt" onClick={() => net.interact(`mount:${mount.kind}:${mount.ownerId}:dismount`)}>
+          Hop off {personalMountLabel(mount.ownerName, mount.kind)}
+        </button>
+      )}
       <button type="button" className="touch-prompt touch-action" onClick={interact}>{prompt.label}</button>
     </div>
   );

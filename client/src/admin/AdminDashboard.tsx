@@ -312,7 +312,8 @@ export default function AdminDashboard() {
             <h2>Operation Blackout</h2>
             <p>{!outage ? <>
               Triggering ends unfinished games without scoring and closes game lobbies.{" "}
-              {scenario === "race" ? "Players take the lift to private B1 rooms. " : ""}
+              {scenario === "race" && "Players take the lift to private B1 rooms. "}
+              {scenario === "race" && !used && !blackoutPractice && "The first verified recovery wins a personal unicorn. "}
               Brief everyone before starting the {minutes}-minute clock.
             </> : round.phase === "briefing" ?
               "Emergency power is on. Brief the team and share the B1 password verbally. Start the clock when you’re ready to unlock the consoles."
@@ -333,7 +334,7 @@ export default function AdminDashboard() {
                   <button disabled={busy} onClick={() => void runAction({action:"end-blackout",runId:round.runId})}>End round</button>
                 </>}
               <button className="admin-secondary" disabled={busy} onClick={() => {
-                if (window.confirm("Cancel Blackout and discard all times without awarding coins?"))
+                if (window.confirm("Cancel Blackout and discard all times without awarding prizes?"))
                   void runAction({action:"cancel-blackout",runId:round.runId});
               }}>Cancel blackout</button>
             </> : <>
@@ -354,7 +355,7 @@ export default function AdminDashboard() {
             <span>{o.time !== null ? elapsed(o.time) : o.progress + "/6"}</span></div>)}</div>}
         {round.report && <p>Team score <strong>{round.report.total}/100</strong> · {round.report.summary}</p>}
         {round.phase === "results" && !round.report && <div className="bo-tracker">{round.results.map((r,i) =>
-          <div key={i}><strong>{r.place ?? "—"} · {r.name}</strong><span>{r.time ? elapsed(r.time) : "Unfinished"}</span>
+          <div key={i}><strong>{r.place ?? "—"} · {r.name}{r.place === 1 && round.unicornAwarded && " 🦄"}</strong><span>{r.time ? elapsed(r.time) : "Unfinished"}</span>
             <span>{r.progress}/6</span><span>+{r.coins} coins</span></div>)}</div>}
         {message}
       </section>
@@ -571,7 +572,7 @@ export default function AdminDashboard() {
         <div className="admin-panel-head">
           <div>
             <h2 id="event-standings-title">Event leaderboard</h2>
-            <p>Ranked by prize coins from scored rounds. Hosted games switch to practice once their scored rounds are complete. Scored Dance-offs award personal trophy mounts.</p>
+            <p>Ranked by prize coins from scored rounds. Hosted games switch to practice once their scored rounds are complete. Scored winners earn a unicorn in Operation Blackout or a reindeer in the Dance-off.</p>
           </div>
         </div>
         <EventLeaderboard standings={stats.eventStandings ?? []} />
