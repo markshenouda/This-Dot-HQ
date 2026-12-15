@@ -44,7 +44,7 @@ import type {
   OfficeView,
   PlayerView,
 } from "@shared/protocol";
-import { useGame, waitingForHost, type Prompt } from "../../store";
+import { selectSelf, useGame, waitingForHost, type Prompt } from "../../store";
 import { bus, type HoldPhase } from "../bus";
 import { canAlignMonitor, COMPACT_DOT9, DOT9_CRT, OFFICE_CRT, rackView, type MonitorFrame } from "../computerView";
 import { canAlignCopier, COPIER_SCREEN_WIDTH, copierWidthInPixels } from "../copierView";
@@ -457,6 +457,10 @@ export class OfficeScene {
 
     this.syncPlayers();
     if (!this.running) return;
+    const synced = useGame.getState();
+    // The cabin covers both the server round trip and preparation of the destination scene.
+    if (synced.elevatorTrip?.to === this.floor && selectSelf(synced)?.floor === this.floor)
+      useGame.setState({ elevatorOpen: false, elevatorTrip: null });
     this.syncDiscoClocks(net.serverNow());
     this.discoAudio.update();
     const view = net.latest, state = useGame.getState();
@@ -633,7 +637,7 @@ export class OfficeScene {
       } catch (error) {
         console.error("[office3d] failed to load floor", self.floor, error);
         this.running = false;
-        useGame.setState({ bootPhase: "error", gameReady: false });
+        useGame.setState({ bootPhase: "error", gameReady: false, elevatorOpen: false, elevatorTrip: null });
         return;
       }
     }
@@ -688,6 +692,7 @@ export class OfficeScene {
         entry.avatar.setSeated(seat?.angle ?? null, seat?.drop);
         entry.avatar.setPosition(player.x, player.y);
       }
+      entry.avatar.setDotPin(player.dotPin);
       entry.avatar.setDrinking(player.drinking);
       entry.avatar.setUsingComputer(player.usingComputer);
       entry.avatar.setFood(player.food, player.eatingUntil);
@@ -759,10 +764,6 @@ export class OfficeScene {
       this.selectComputerScreen(seat?.computerDeskId
         ? this.currentOffice?.computerScreens.get(seat.computerDeskId) : undefined);
       this.local.setDrinking(self.drinking);
-      // Do not clear movement on arrival: the server can send the floor
-      // change a few frames after the elevator dialog closes, and clearing
-      // here would swallow a key the player already pressed. Keys are
-      // cleared when the elevator opens and while seated anyway.
       if (effectiveSeatId || self.drinking || eating || dancing !== this.localDancing) this.keys.clear();
       this.lastPromptAt = 0;
     }
@@ -776,6 +777,7 @@ export class OfficeScene {
     this.local.setDiscoDance(dancing ? dance!.startsAt : null, serverTime,
       this.predictedDanceMove ?? dance?.participants.find((participant) => participant.id === selfId)?.lastMove);
     this.local.setDiscoCrown(selfId === crownId, serverTime);
+    this.local.setDotPin(self.dotPin);
     this.local.setUsingComputer(self.usingComputer);
     this.local.setFood(self.food, self.eatingUntil);
     if (isCardTableSeat(self.seatId) && (fresh || floorChanged || poseChanged)) {
@@ -904,7 +906,7 @@ export class OfficeScene {
     const state = useGame.getState();
     const self = net.latest?.players.find((player) => player.id === net.selfId);
     if (state.paperPlaneMode && (!net.connected || !self?.connected || this.localSeatId || this.localMount || this.localDancing ||
-      this.localDrinking || this.localEating || self.food || state.worldPanel || state.elevatorOpen || state.emoteWheel || state.rosterOpen)) {
+      this.localDrinking || this.localEating || self.food || state.worldPanel || state.elevatorOpen || state.emoteWheel)) {
       state.setPaperPlaneMode(false);
     }
     const armed = useGame.getState().paperPlaneMode;
@@ -919,7 +921,7 @@ export class OfficeScene {
     if (state.paperPlaneMode) { state.setPaperPlaneMode(false); return; }
     if (net.latest?.building.mode === "blackout") return;
     if (state.screen !== "game" || !this.local || !net.connected || this.localDancing || state.worldPanel ||
-      state.elevatorOpen || state.emoteWheel || state.rosterOpen) return;
+      state.elevatorOpen || state.emoteWheel) return;
     const self = net.latest?.players.find((player) => player.id === net.selfId);
     if (!self?.connected || this.localSeatId || this.localMount || this.localDrinking || this.localEating || self.food) {
       state.addToast("Stand up with empty hands to fold a paper airplane.");
@@ -931,7 +933,7 @@ export class OfficeScene {
   private throwPaperPlaneAt(targetId: string): void {
     const state = useGame.getState();
     if (!state.paperPlaneMode || !net.connected || this.localDancing || performance.now() < state.paperPlaneReadyAt ||
-      state.worldPanel || state.elevatorOpen || state.emoteWheel || state.rosterOpen) return;
+      state.worldPanel || state.elevatorOpen || state.emoteWheel) return;
     const view = net.latest;
     const self = view?.players.find((player) => player.id === net.selfId);
     const target = view?.players.find((player) => player.id === targetId);
@@ -984,7 +986,7 @@ export class OfficeScene {
 
     const blocked =
       !net.connected || this.localSeatId !== "" || this.localDrinking || this.localEating || this.localDancing ||
-      Boolean(state.emoteWheel || state.rosterOpen || state.elevatorOpen || state.worldPanel || state.scoreboard);
+      Boolean(state.emoteWheel || state.elevatorOpen || state.worldPanel || state.scoreboard);
 
     let forwardInput = 0;
     let rightInput = 0;
@@ -1103,7 +1105,6 @@ export class OfficeScene {
       !this.local ||
 
       state.emoteWheel ||
-      state.rosterOpen ||
       state.elevatorOpen ||
       state.worldPanel ||
       state.paperPlaneMode ||
@@ -1143,8 +1144,7 @@ export class OfficeScene {
   private updateSigns(dt: number): void {
     const state = useGame.getState();
     const interactive = state.screen === "game" &&
-      !state.worldPanel && !state.emoteWheel &&
-      !state.rosterOpen && !state.elevatorOpen && Boolean(this.local);
+      !state.worldPanel && !state.emoteWheel && !state.elevatorOpen && Boolean(this.local);
     const player = interactive && this.local
       ? this.playerNdc.set(this.localX, 1.05, this.localZ).project(this.camera)
       : null;
@@ -1366,7 +1366,6 @@ export class OfficeScene {
       !this.local ||
 
       state.emoteWheel ||
-      state.rosterOpen ||
       state.elevatorOpen ||
       state.worldPanel || state.scoreboard ||
       state.paperPlaneMode ||
@@ -1590,7 +1589,7 @@ export class OfficeScene {
   private firstPersonActive(): boolean {
     const state = useGame.getState();
     if (!state.firstPerson || this.floor !== BASEMENT_FLOOR || !this.local) return false;
-    if (state.elevatorOpen || state.worldPanel || state.scoreboard || state.emoteWheel || state.rosterOpen || state.paperPlaneMode) return false;
+    if (state.elevatorOpen || state.worldPanel || state.scoreboard || state.emoteWheel || state.paperPlaneMode) return false;
     if (this.localSeatId || this.localDrinking || this.localEating || this.localDancing) return false;
     if (this.localMount) return false;
     if (this.basketball || this.golf || this.stationActivity || this.cardTable) return false;
@@ -1602,7 +1601,7 @@ export class OfficeScene {
     const fpActive = this.firstPersonActive();
     if (!fpActive) this.disableFpLight();
     const danceStage = this.localDancing && this.danceDockHeight > 0 &&
-      !state.worldPanel && !state.elevatorOpen && !state.emoteWheel && !state.rosterOpen;
+      !state.worldPanel && !state.elevatorOpen && !state.emoteWheel;
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
     const dockHeight = danceStage ? Math.min(this.danceDockHeight, Math.max(0, height - 150)) : 0;
@@ -2201,7 +2200,7 @@ export class OfficeScene {
     if (key === "v" && !event.repeat) {
       const state = useGame.getState();
       const canUseView = state.screen === "game" && !state.worldPanel && !state.elevatorOpen &&
-        !state.emoteWheel && !state.rosterOpen && !state.scoreboard &&
+        !state.emoteWheel && !state.scoreboard &&
         !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement);
       if (this.floor === BASEMENT_FLOOR && canUseView) {
         event.preventDefault();
@@ -2211,7 +2210,7 @@ export class OfficeScene {
     }
     if (key === "f" && !event.repeat) {
       const state = useGame.getState();
-      if (state.screen === "game" && !state.worldPanel && !state.elevatorOpen && !state.emoteWheel && !state.rosterOpen &&
+      if (state.screen === "game" && !state.worldPanel && !state.elevatorOpen && !state.emoteWheel &&
         !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement)) {
         net.food({ action: "eat" });
       }

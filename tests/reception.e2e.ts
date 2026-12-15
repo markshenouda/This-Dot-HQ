@@ -11,32 +11,33 @@ async function joinAtDesk(page: Page) {
   await page.getByRole("button", { name: "Enter the office" }).click();
   await expect(page.locator(".scene-name.is-local")).toHaveText("Riley");
   await expect(page.locator(".loading-screen")).toHaveCount(0);
-  const x = await playerX(page);
+  const { x } = await playerPosition(page);
   // All event spawn points are on this aisle, on either side of the robot.
-  if (x < 0.3 || x > 2) await walkAcrossDesk(page, x < 0.3 ? "d" : "a", 1);
+  if (x < 0.3 || x > 2) await walkTo(page, x < 0.3 ? "d" : "a", 1);
   await expect(page.getByRole("button", { name: /Meet DOT-01/ })).toBeVisible();
 }
 
-async function playerX(page: Page) {
+async function playerPosition(page: Page) {
   return page.evaluate(() => {
     const net = (window as any).__officeNet;
-    return net.latest.players.find((player: { id: string }) => player.id === net.selfId).x as number;
+    const { x, y } = net.latest.players.find((player: { id: string }) => player.id === net.selfId);
+    return { x, z: y } as { x: number; z: number };
   });
 }
 
-async function walkAcrossDesk(page: Page, key: string, target: number) {
+async function walkTo(page: Page, key: "a" | "d" | "w", target: number) {
   await page.keyboard.down(key);
   try {
     await expect.poll(async () => {
-      const x = await playerX(page);
-      return key === "d" ? x >= target : x <= target;
+      const { x, z } = await playerPosition(page);
+      return key === "w" ? z <= target : key === "d" ? x >= target : x <= target;
     }, { intervals: [25], timeout: 6000 }).toBe(true);
   } finally {
     await page.keyboard.up(key);
   }
 }
 
-test("a visitor can wave to DOT-01, get game tips and use the phone separately", async ({ page }, info) => {
+test("a visitor can wave to DOT-01 and get game tips", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   // Observe the live WebGL scene through Three's inspector hook.
@@ -74,29 +75,40 @@ test("a visitor can wave to DOT-01, get game tips and use the phone separately",
   if (process.env.RECEPTION_PREVIEW) await page.screenshot({ path: info.outputPath("avatar-wave.png") });
   await page.keyboard.press("e");
   const greeting = page.getByRole("dialog", { name: "DOT-01 at reception" });
-  await expect(greeting).toContainText("Welcome, Riley!");
+  await expect(greeting).toContainText("Welcome, Riley! Need a game tip?");
+  await expect(greeting.getByRole("button", { name: "Find coworkers" })).toHaveCount(0);
   await expect(page.locator(".scene-name.is-local")).toBeHidden();
   if (process.env.RECEPTION_PREVIEW) await page.screenshot({ path: info.outputPath("greeting.png") });
   await greeting.getByRole("button", { name: "Game tip" }).click();
   await expect(greeting).toContainText("Coffee Corner");
   await greeting.getByRole("button", { name: "Next tip" }).click();
   await expect(greeting).toContainText("Swag Store");
+  await greeting.getByRole("button", { name: "Next tip" }).click();
+  await expect(greeting).toContainText("Desk Golf");
+  await greeting.getByRole("button", { name: "Next tip" }).click();
+  await expect(greeting).toContainText("The Dots outside the demo room on Floor 3");
   await page.keyboard.press("Escape");
   await expect(greeting).toHaveCount(0);
   await expect(page.locator(".scene-name.is-local")).toBeVisible();
   await page.getByRole("button", { name: /Meet DOT-01/ }).click();
-  await expect(greeting).toContainText("Welcome, Riley!");
-  await greeting.getByRole("button", { name: "Find coworkers" }).click();
-  await expect(greeting).toHaveCount(0);
-  const directory = page.getByLabel("People in the office");
-  await expect(directory).toContainText("Riley");
-  await expect(directory).not.toContainText("DOT-01");
-  await directory.getByRole("button", { name: "Close directory" }).click();
-  await walkAcrossDesk(page, "d", 2.7);
-  await page.getByRole("button", { name: /Answer the reception phone/ }).click();
-  await expect(page.locator(".toast").filter({ hasText: /Cup Catch|Desk Golf|Sticker Flick/ })).toBeVisible();
+  await expect(greeting.getByRole("button", { name: "Game tip" })).toBeVisible();
+  await greeting.getByRole("button", { name: "Close greeting" }).click();
   await expect(greeting).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test("the reception and desk phones have no interaction prompts", async ({ page }) => {
+  await joinAtDesk(page);
+  await walkTo(page, "d", 2.7);
+  await page.keyboard.press("e");
+  const greeting = page.getByRole("dialog", { name: "DOT-01 at reception" });
+  await expect(greeting).toBeVisible();
+  await greeting.getByRole("button", { name: "Close greeting" }).click();
+  await expect(page.getByRole("button", { name: /Answer the reception phone/ })).toHaveCount(0);
+
+  await walkTo(page, "a", -3.3);
+  await walkTo(page, "w", 4.9);
+  await expect(page.getByRole("button", { name: /Answer the desk phone/ })).toHaveCount(0);
 });
 
 test.describe("touch reception", () => {
@@ -107,11 +119,14 @@ test.describe("touch reception", () => {
     const greeting = page.getByRole("dialog", { name: "DOT-01 at reception" });
     await expect(greeting).toContainText("Welcome, Riley!");
     await expect(page.locator(".scene-name.is-local")).toBeHidden();
+    await expect(greeting.getByRole("button")).toHaveCount(2);
     for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 844, height: 390 }]) {
       await page.setViewportSize(viewport);
       for (const button of await greeting.getByRole("button").all()) await expect(button).toBeInViewport({ ratio: 1 });
       if (process.env.RECEPTION_PREVIEW) await page.screenshot({ path: info.outputPath(`greeting-${viewport.width}.png`) });
     }
+    await greeting.getByRole("button", { name: "Game tip" }).tap();
+    await expect(greeting).toContainText("Coffee Corner");
     await greeting.getByRole("button", { name: "Close greeting" }).tap();
     await expect(greeting).toHaveCount(0);
     await expect(page.locator(".scene-name.is-local")).toBeVisible();

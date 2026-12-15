@@ -6,7 +6,7 @@ import type {
   PlayerView,
   ToastTone,
 } from "@shared/protocol";
-import { GROUND_FLOOR, type FloorId } from "@shared/constants";
+import { BASEMENT_FLOOR, GROUND_FLOOR, type FloorId } from "@shared/constants";
 import { isKitchenStation, type KitchenStation } from "@shared/food";
 import { BASKETBALL, SHOOTOUT_ID } from "@shared/basketball";
 import { isGameStation, isSoloGame, SOLO_GAMES, type SoloGameId } from "@shared/soloGames";
@@ -81,8 +81,9 @@ interface GameState {
   paperPlaneHitAt: number;
   paperPlaneNotice: string;
   emoteWheel: boolean;
-  rosterOpen: boolean;
   elevatorOpen: boolean;
+  elevatorTrip: { to: FloorId; sessionVersion: number } | null;
+  elevatorError: string | null;
   /** Eye-level walking mode, currently limited to B1. */
   firstPerson: boolean;
   worldPanel: WorldPanel | null;
@@ -107,12 +108,11 @@ interface GameState {
   setPrompt: (prompt: Prompt | null) => void;
   setPaperPlaneMode: (active: boolean) => void;
   toggleEmoteWheel: (open?: boolean) => void;
-  toggleRoster: (open?: boolean) => void;
   setElevatorOpen: (open: boolean) => void;
   setFirstPerson: (open: boolean) => void;
   setWorldPanel: (panel: WorldPanel | null) => void;
   setScoreboard: (panel: GameState["scoreboard"]) => void;
-  takeElevator: (floor: FloorId) => void;
+  takeElevator: (floor: FloorId, password?: string) => void;
   addToast: (text: string, tone?: ToastTone) => void;
   dismissError: () => void;
 }
@@ -153,6 +153,8 @@ const initialPaperPlanes = {
   paperPlaneNotice: "",
 };
 
+const closedElevator = { elevatorOpen: false, elevatorTrip: null, elevatorError: null };
+
 const poweredOff = {
   gameReady: false,
   bootPhase: "off" as const,
@@ -175,9 +177,7 @@ export const useGame = create<GameState>((set, get) => ({
   prompt: null,
   ...initialPaperPlanes,
   emoteWheel: false,
-
-  rosterOpen: false,
-  elevatorOpen: false,
+  ...closedElevator,
   firstPerson: false,
   worldPanel: null,
   scoreboard: null,
@@ -232,9 +232,7 @@ export const useGame = create<GameState>((set, get) => ({
         selfId: net.selfId,
         prompt: null,
         emoteWheel: false,
-
-        rosterOpen: false,
-        elevatorOpen: false,
+        ...closedElevator,
         firstPerson: false,
         worldPanel: hostedPanel(net.latest),
         scoreboard: null,
@@ -260,9 +258,7 @@ export const useGame = create<GameState>((set, get) => ({
       prompt: null,
       ...initialPaperPlanes,
       emoteWheel: false,
-
-      rosterOpen: false,
-      elevatorOpen: false,
+      ...closedElevator,
       firstPerson: false,
       worldPanel: null,
       scoreboard: null,
@@ -300,9 +296,10 @@ export const useGame = create<GameState>((set, get) => ({
   toggleEmoteWheel: (open) =>
     set((state) => ({ emoteWheel: open ?? !state.emoteWheel })),
 
-  toggleRoster: (open) =>
-    set((state) => ({ rosterOpen: open ?? !state.rosterOpen })),
-  setElevatorOpen: (open) => set({ elevatorOpen: open, prompt: null }),
+  setElevatorOpen: (open) => {
+    if (get().elevatorTrip) return;
+    set({ elevatorOpen: open, elevatorError: null, prompt: null });
+  },
   setFirstPerson: (open) => set({ firstPerson: open, prompt: null }),
   standUp: () => bus.emit("stand", undefined),
   setScoreboard: (scoreboard) => set({ scoreboard }),
@@ -319,12 +316,16 @@ export const useGame = create<GameState>((set, get) => ({
     set({ worldPanel: panel, computerViewReady: false, copierViewReady: false, prompt: null,
       ...(isKitchenStation(panel) && net.latest && { view: net.latest }) });
   },
-  takeElevator: (floor) => {
-    if (!get().elevatorOpen) return;
+  takeElevator: (floor, password) => {
+    if (!get().elevatorOpen || get().elevatorTrip) return;
     const self = net.latest?.players.find((player) => player.id === net.selfId);
-    set({ elevatorOpen: false, prompt: null });
-    if (self && self.floor !== floor)
-      net.takeElevator({ from: self.floor, to: floor });
+    if (!net.connected || !self?.connected) {
+      set({ elevatorError: "Reconnecting. Try again in a moment." });
+      return;
+    }
+    if (self.floor === floor) return;
+    set({ elevatorTrip: { to: floor, sessionVersion: net.sessionVersion }, elevatorError: null });
+    net.takeElevator({ from: self.floor, to: floor, password });
   },
 
   addToast: (text, tone = "info") => {
@@ -445,6 +446,8 @@ function applySnapshot() {
     (gameFloor !== null && (!self?.connected || self.floor !== gameFloor));
   const resetControls = moved || cardEventStarted || hosted !== (isHostedPanel(panel) ? panel : null) ||
     (outage && isGameStation(panel));
+  const trip = state.elevatorTrip;
+  const interruptedTrip = trip && trip.sessionVersion !== net.sessionVersion && self?.floor !== trip.to;
   if (resetControls) net.activity(hosted);
   useGame.setState({
     view,
@@ -454,11 +457,11 @@ function applySnapshot() {
     ...(view.blackout.phase === "results" && state.view?.blackout.phase === "running" &&
       { blackoutReport: view.blackout.runId }),
     ...(closePanel && { worldPanel: null }),
+    ...(interruptedTrip && { elevatorTrip: null, elevatorError: "The elevator trip was interrupted. Try again." }),
     ...(resetControls && {
       worldPanel: hosted,
-      elevatorOpen: false,
+      ...closedElevator,
       firstPerson: false,
-      rosterOpen: false,
       emoteWheel: false,
       computerViewReady: false,
       copierViewReady: false,
@@ -474,8 +477,9 @@ function scheduleSnapshot(view: OfficeView) {
   pendingSnapshot = view;
   const elapsed = performance.now() - lastSnapshotAt;
   const wait = Math.max(0, 190 - elapsed);
-  const previous = useGame.getState().view;
-  if (wait === 0 || view.hostedLobby?.id !== previous?.hostedLobby?.id ||
+  const { view: previous, elevatorTrip } = useGame.getState();
+  const arriving = elevatorTrip && view.players.some((player) => player.id === net.selfId && player.floor === elevatorTrip.to);
+  if (wait === 0 || arriving || view.hostedLobby?.id !== previous?.hostedLobby?.id ||
       hostedPanel(view) !== hostedPanel(previous) || view.building.mode !== previous?.building.mode) {
     if (snapshotTimer !== undefined) {
       window.clearTimeout(snapshotTimer);
@@ -496,6 +500,16 @@ bus.on("motion", (view) => {
   if (pendingSnapshot || paperPlaneMode || isKitchenStation(worldPanel)) scheduleSnapshot(view);
 });
 bus.on("cards:state", (cards) => useGame.setState({ cards }));
+
+function rejectElevatorTrip(error: string) {
+  if (useGame.getState().elevatorTrip) useGame.setState({ elevatorTrip: null, elevatorError: error });
+}
+
+bus.on("elevator:rejected", ({ error }) => rejectElevatorTrip(error));
+bus.on("b1:access", (response) => {
+  if (response.target === "elevator" && !response.ok && useGame.getState().elevatorTrip?.to === BASEMENT_FLOOR)
+    rejectElevatorTrip(response.error ?? "Access denied.");
+});
 
 bus.on("welcome", (payload) => {
   useGame.setState({ selfId: payload.selfId });
@@ -522,9 +536,7 @@ bus.on("left", ({ code }) => {
     prompt: null,
     ...initialPaperPlanes,
     emoteWheel: false,
-
-    rosterOpen: false,
-    elevatorOpen: false,
+    ...closedElevator,
     firstPerson: false,
     worldPanel: null,
     scoreboard: null,

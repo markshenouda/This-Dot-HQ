@@ -8,6 +8,8 @@ import { BASKETBALL } from "@shared/basketball";
 import { CUP_CATCH } from "@shared/cupCatch";
 import { COFFEE_CORNER, DESK_GOLF, SOLO_GAMES } from "@shared/soloGames";
 import { loadCardArtwork } from "./cardArtwork";
+import { DOT_BADGES, type DotId } from "@shared/dots";
+import { dotArtwork } from "../dotArtwork";
 import { OFFICE_CRT } from "../computerView";
 import { COPIER_SCREEN_HEIGHT, COPIER_SCREEN_WIDTH } from "../copierView";
 import { makeBasementFloor, makeLinoFloor, makeRugTexture, type OfficeMaterials } from "./officeAssets";
@@ -1298,15 +1300,43 @@ function buildTv(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void
   box(g, 1.02, 0.55, 0.02, mats.screenTexture, 0, 0.95, 0.055, false);
 }
 
+// Paint all the pins on one transparent face so the display takes one texture
+// and draw call. Loading starts when the player visits this floor.
+function pinFace(pins: DotId[], columns: number): THREE.MeshBasicMaterial {
+  const canvas = document.createElement("canvas");
+  const cell = 192;
+  canvas.width = columns * cell;
+  canvas.height = Math.ceil(pins.length / columns) * cell;
+  const ctx = canvas.getContext("2d")!;
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  const material = new THREE.MeshBasicMaterial({ map, toneMapped: false, transparent: true, depthWrite: false });
+  ctx.shadowColor = "#07130fcc";
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetY = 6;
+  let disposed = false;
+  material.addEventListener("dispose", () => { disposed = true; });
+  pins.forEach((id, i) => {
+    const image = new Image();
+    image.onload = () => {
+      if (disposed) return;
+      ctx.drawImage(image, (i % columns) * cell + 10, Math.floor(i / columns) * cell + 10, cell - 20, cell - 20);
+      map.needsUpdate = true;
+    };
+    image.src = dotArtwork(id);
+  });
+  return material;
+}
+
 function buildDot(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
   const g = new THREE.Group();
   g.position.set(prop.x, prop.y ?? 0.8, prop.z);
   group.add(g);
-  cyl(g, 0.12, 0.15, 0.07, mats.black, 0, 0.035, 0, true, 16);
-  cyl(g, 0.035, 0.035, 0.2, mats.gold, 0, 0.17, 0, true, 12);
-  cyl(g, 0.11, 0.06, 0.14, mats.gold, 0, 0.33, 0, true, 16);
-  const star = addMesh(g, new THREE.CircleGeometry(0.09, 5), mats.gold, 0, 0.46, 0.01, false);
-  star.rotation.z = Math.PI / 2;
+  rounded(g, 0.36, 0.045, 0.22, 0.012, mats.woodDark, 0, 0.0225);
+  rounded(g, 0.38, 0.38, 0.04, 0.018, mats.gold, 0, 0.218, 0, true, -0.32);
+  box(g, 0.35, 0.35, 0.012, mats.fabricTeal, 0, 0.226, 0.024, false, -0.32);
+  addMesh(g, new THREE.PlaneGeometry(0.35, 0.35), pinFace(["top-dot"], 1), 0, 0.23, 0.035, false, -0.32);
 }
 
 function buildCup(
@@ -1579,25 +1609,31 @@ function buildWorkbench(group: THREE.Group, prop: PropDef, mats: OfficeMaterials
   }
 }
 
-function buildTrophyCase(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
-  const display = new THREE.Group();
-  display.position.set(prop.x, 0, prop.z);
-  group.add(display);
+function buildDotBoard(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
   const w = prop.w ?? 2.65;
   const d = prop.d ?? 0.52;
-  box(display, w, 1.64, 0.045, mats.woodDark, 0, 0.85, -d / 2 + 0.024);
-  for (const x of [-w / 2 + 0.025, w / 2 - 0.025]) {
-    box(display, 0.05, 1.64, d, mats.woodDark, x, 0.85, 0);
+  const base = new THREE.Group();
+  base.position.set(prop.x, 0, prop.z);
+  group.add(base);
+  rounded(base, w, 0.13, d, 0.025, mats.woodDark, 0, 0.065);
+  box(base, w - 0.06, 0.025, d - 0.04, mats.gold, 0, 0.14);
+  for (const x of [-1, 1]) {
+    box(base, 0.12, 0.23, 0.22, mats.wood, x, 0.23, 0.09);
   }
-  for (const y of [0.14, 0.78, 1.61]) {
-    box(display, w, 0.06, d, mats.wood, 0, y, 0);
+  const frame = new THREE.Group();
+  base.add(frame);
+  frame.position.y = 0.99;
+  frame.rotation.x = -0.21;
+  rounded(frame, w, 1.45, 0.14, 0.03, mats.wood, 0, 0);
+  box(frame, w - 0.1, 1.33, 0.022, mats.gold, 0, 0, 0.074);
+  box(frame, w - 0.15, 1.28, 0.025, mats.fabricTeal, 0, 0, 0.08, false);
+  for (const x of [-1.19, 1.19]) {
+    for (const y of [-0.58, 0.58]) {
+      sphere(frame, 0.032, mats.gold, x, y, 0.09);
+    }
   }
-  for (const [i, x] of [-0.78, 0, 0.78].entries()) {
-    buildDot(display, { id: `award-${i}`, kind: "dot", x, z: 0.045, y: 0.81 }, mats);
-    box(display, 0.17, 0.045, 0.012, mats.gold, x, 0.795, d / 2 + 0.012, false);
-  }
-  buildSwagItem(display, mats, "mug", -0.65, 0.17, 0);
-  buildSwagItem(display, mats, "stickers", 0.48, 0.17, 0.07);
+  const pins = DOT_BADGES.slice(0, 10).map((dot) => dot.id);
+  addMesh(frame, new THREE.PlaneGeometry(2.44, 0.976), pinFace(pins, 5), 0, 0, 0.104, false);
 }
 
 function buildBasketball(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): void {
@@ -2043,8 +2079,8 @@ function buildProp(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): vo
     case "swag-display":
       buildWorkbench(group, prop, mats);
       break;
-    case "trophy-case":
-      buildTrophyCase(group, prop, mats);
+    case "dot-board":
+      buildDotBoard(group, prop, mats);
       break;
     case "basketball":
       buildBasketball(group, prop, mats);

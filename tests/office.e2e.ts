@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import * as THREE from "three";
 import { EMPLOYEES } from "../server/src/employees";
+import { BASEMENT_FLOOR } from "../shared/constants";
 import { ACTIVITY_MOUNTS } from "../shared/soloGames";
 import { SWAG_CATALOG, SWAG_SPRINT } from "../shared/swagSprint";
 
@@ -33,17 +34,6 @@ async function walkToCoordinate(page: Page, floor: number, key: string, axis: "x
     return player?.floor === floor && (increasing ? player[axis] >= limit : player[axis] <= limit);
   }, { floor, axis, limit, increasing });
   await holdUntil(page, key, () => expect.poll(reachedCoordinate, { timeout: 8_000, intervals: [30] }).toBe(true));
-}
-
-async function openDirectoryAtReception(page: Page) {
-  await page.bringToFront();
-  const x = await page.evaluate(async () => {
-    const { net } = await import("/src/game/net.ts");
-    return net.latest.players.find((player: { id: string }) => player.id === net.selfId).x;
-  });
-  if (x < 0.3 || x > 2) await walkToCoordinate(page, 1, x < 0.3 ? "d" : "a", "x", 1, x < 0.3);
-  await page.getByRole("button", { name: /Meet DOT-01/ }).click();
-  await page.getByRole("button", { name: "Find coworkers" }).click();
 }
 
 test("a visitor can join, emote without chat and exit through the confirmation", async ({ page }) => {
@@ -105,11 +95,6 @@ test("the shared event has no workday, paid jobs, or payday", async ({ page }) =
   await expect(page.getByRole("meter", { name: "Energy" })).toHaveCount(0);
   await expect(page.locator(".clock-display, .scene-task-icon, .payday-card")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Projects", exact: true })).toHaveCount(0);
-
-  await openDirectoryAtReception(page);
-  await expect(page.locator(".roster-row").filter({ hasText: "OfficeVisitor" })).toContainText("Floor 1");
-  await expect(page.locator(".roster-earned, .roster-jobs, .mini-energy")).toHaveCount(0);
-  await page.getByRole("button", { name: "Close directory" }).click();
 
   await walkToCoordinate(page, 1, "d", "x", 8.8, true);
   await expect(page.getByRole("button", { name: /Recover the failing build/ })).toHaveCount(0);
@@ -599,16 +584,13 @@ test("a custom avatar is visible to coworkers in the shared event", async ({ pag
       const { net } = await import("/src/game/net.ts");
       return net.latest?.players.find((player: { name: string }) => player.name === "CustomCoworker")?.appearance;
     });
-    expect(appearance).toMatchObject({ bodyShape: "c", outfitStyle: "jacket", bottoms: "skirt", bottomColor: "sand",
+    expect(appearance).toMatchObject({ bodyShape: "c", outfit: "coral", outfitStyle: "jacket", bottoms: "skirt", bottomColor: "sand",
       shoes: "cream", accessory: "headphones", earrings: true, mustache: true });
     await page.bringToFront();
     await page.keyboard.press("q");
     await page.getByRole("button", { name: "Wave", exact: true }).click();
     await expect(page.locator(".scene-layer .scene-emote")).toHaveText("👋");
     await expect(coworker.locator(".scene-layer .scene-emote")).toHaveText("👋");
-    await openDirectoryAtReception(coworker);
-    const row = coworker.locator(".roster-row").filter({ hasText: name });
-    await expect(row.locator(".roster-avatar")).toHaveCSS("--avatar-color", "#d96761");
   } finally {
     await coworker.request.post("/api/leave");
     await coworker.close();
@@ -644,6 +626,10 @@ test("the elevator moves one coworker between the office floors and server room"
     await guest.getByRole("button", { name: "Enter the office" }).click();
     const traveler = guest.locator(".scene-name:not(.is-local)").filter({ hasText: "FloorTraveler" });
     await expect(traveler).toHaveText("FloorTraveler");
+    const travelerFloor = () => guest.evaluate(async () => {
+      const { net } = await import("/src/game/net.ts");
+      return net.latest?.players.find((player: { name: string }) => player.name === "FloorTraveler")?.floor;
+    });
 
     const elevator = page.getByRole("button", { name: /Use the elevator/ });
     await walkToPrompt(["d"], "Use the elevator");
@@ -655,8 +641,7 @@ test("the elevator moves one coworker between the office floors and server room"
     await expect(page.locator(".floor-status")).toHaveText("2F Team Rooms");
     await expect(traveler).toHaveCount(0);
     await expect(guest.locator(".floor-status")).toHaveText("1F Reception");
-    await openDirectoryAtReception(guest);
-    await expect(guest.locator(".roster-row").filter({ hasText: "FloorTraveler" })).toContainText("Floor 2");
+    await expect.poll(travelerFloor).toBe(2);
 
     await page.bringToFront();
     await elevator.click();
@@ -672,7 +657,7 @@ test("the elevator moves one coworker between the office floors and server room"
     await dialog.getByLabel("B1 password").fill("admin1234");
     await dialog.getByRole("button",{name:"Unlock B1"}).click();
     await expect(page.locator(".floor-status")).toHaveText("B1 Server Room");
-    await expect(guest.locator(".roster-row").filter({ hasText: "FloorTraveler" })).toContainText("B1");
+    await expect.poll(travelerFloor).toBe(BASEMENT_FLOOR);
     await expect(traveler).toHaveCount(0);
     await page.bringToFront();
     await elevator.click();

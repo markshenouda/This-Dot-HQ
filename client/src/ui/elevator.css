@@ -49,7 +49,8 @@
   cursor: pointer;
 }
 
-.elevator-exit:hover { background: #344a3e; }
+.elevator-exit:hover:not(:disabled) { background: #344a3e; }
+.elevator-exit:disabled { cursor: default; opacity: 0.65; }
 .elevator-exit:focus-visible { outline: 2px solid #f4d79b; outline-offset: 4px; }
 
 .elevator-wall-panel {
@@ -138,7 +139,7 @@
 .elevator-floor-button:focus-visible { outline: 2px solid #344e3e; outline-offset: 5px; }
 .elevator-floor-button:active:not(:disabled) .elevator-button-disc { transform: translateY(2px); }
 .elevator-floor-button:disabled { cursor: default; opacity: 1; }
-.elevator-floor-button.is-current .elevator-button-disc {
+.elevator-floor-button.is-lit .elevator-button-disc {
   border-color: #e3bd64;
   background: linear-gradient(140deg, #fff0bf, #d6bd76);
   box-shadow: 0 0 12px #f6d48175, inset 0 0 0 2px #fff0b9;

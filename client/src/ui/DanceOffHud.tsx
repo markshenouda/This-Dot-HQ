@@ -94,7 +94,7 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
     const state = useGame.getState();
     const live = net.latest?.danceOff;
     const dancer = live?.participants.find((player) => player.id === net.selfId);
-    if (blocked || !net.connected || document.hidden || state.worldPanel || state.elevatorOpen || state.emoteWheel || state.rosterOpen ||
+    if (blocked || !net.connected || document.hidden || state.worldPanel || state.elevatorOpen || state.emoteWheel ||
       live?.phase !== "dancing" || !dancer || dancer.forfeited) return;
     const at = net.serverNow();
     if (at >= live.endsAt || performance.now() - lastStepAt.current < DANCE_OFF.stepCooldownMs) return;

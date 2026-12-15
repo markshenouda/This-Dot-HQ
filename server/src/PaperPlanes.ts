@@ -22,7 +22,7 @@ const PROP_HEIGHTS: Partial<Record<PropDef["kind"], number>> = {
   sofa: 0.93, bookshelf: 2.0, filing: 1.4, trash: 0.65,
   "side-table": 0.65, "hardware-case": 1.4, vending: 1.9,
   tv: 1.8, lamp: 1.8, "tech-bench": 0.91, "hardware-shelf": 2,
-  "swag-shelf": 2, "swag-display": 0.91, "trophy-case": 1.7,
+  "swag-shelf": 2, "swag-display": 0.91,
   "activity-bench": 0.9, "rc-pit": 0.8, "server-rack": 2.22,
   "cooling-unit": 2.1, "server-console": 1.4,
 };

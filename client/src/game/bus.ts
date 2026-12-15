@@ -24,6 +24,7 @@ export interface GameBusEvents {
   "cards:state": CardGamesView;
   "dot-os:reply": DotReply;
   "b1:access": ServerMessages["b1:access"];
+  "elevator:rejected": ServerMessages["elevator:rejected"];
   "board:reply": ServerMessages["board:reply"];
   "photo-booth:photo": GroupPhoto;
   "cards:control": string;

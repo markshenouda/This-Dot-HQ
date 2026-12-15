@@ -93,7 +93,7 @@
 .app-root .form-error { border-color: #edaba04d; background: #672e2459; color: #f7c3b9; }
 
 .app-root .world-panel:not(.computer-monitor),
-.app-root :is(.avatar-setup, .emote-panel, .confirm-card, .roster-panel,
+.app-root :is(.avatar-setup, .emote-panel, .confirm-card,
   .loading-card, .toast, .hud-status, .hud-exit, .prompt-pill, .touch-prompt,
   .basketball-score, .basketball-exit, .basketball-feedback:not(:empty),
   .basketball-actions small, .swag-ticket, .swag-results) {
@@ -225,13 +225,14 @@
 .app-root .prompt-pill { min-height: 43px; padding: 8px 14px 8px 9px; border-radius: 12px; font-size: 12px; }
 .app-root .scene-name { padding: 5px 9px; border: 1px solid var(--line); border-radius: 8px; background: #131915c7; color: var(--ink); box-shadow: 0 3px 10px #02090730; font: 12px/1.2 var(--font-sans); }
 .app-root .scene-name.is-local { border-color: #d8b98c4d; background: #19211ddd; color: var(--ink); }
+.app-root .scene-name img { margin: -6px 5px -6px -8px; vertical-align: middle; filter: drop-shadow(0 2px 2px #0005); }
 
 /* Menus use translucent neutral edges, without colored left borders. */
 .app-root .world-panel:not(.computer-monitor) { width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; overflow-y: auto; }
 .app-root .world-panel:not(.computer-monitor)::backdrop,
 .app-root .confirm-card::backdrop,
-.app-root :is(.modal-backdrop, .drawer-scrim) { background: #07120d24; backdrop-filter: none; }
-.app-root :is(.elevator-header, .emote-head, .drawer-head, .confirm-header) {
+.app-root .modal-backdrop { background: #07120d24; backdrop-filter: none; }
+.app-root :is(.elevator-header, .emote-head, .confirm-header) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -241,24 +242,8 @@
   border-bottom: 1px solid var(--line);
   background: transparent;
 }
-.app-root :is(.elevator-header, .emote-head, .drawer-head, .confirm-header) h2 { margin: 6px 0 0; color: var(--ink); font: 600 27px/1.15 var(--font-sans); letter-spacing: -.035em; }
-.app-root :is(.elevator-header, .emote-head, .drawer-head) .icon-button { width: 36px; height: 36px; min-height: 36px; flex: none; padding: 0; border: 0; border-radius: 50%; background: var(--ui-soft); color: var(--ink); box-shadow: none; backdrop-filter: none; }
-
-.app-root .roster-panel { top: 102px; right: 24px; bottom: auto; left: auto; width: min(355px, calc(100vw - 32px)); max-height: calc(100dvh - 126px); padding: 0; animation: none; }
-.app-root .drawer-head { flex: none; }
-.app-root .drawer-head h2 { display: block; }
-.app-root .roster-list { flex: 0 1 auto; min-height: 0; gap: 0; margin: 0; padding: 7px 28px; scrollbar-color: #ffffff30 transparent; }
-.app-root .roster-row { flex: none; min-height: 82px; padding: 16px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
-.app-root .roster-row:last-child { border: 0; }
-.app-root .roster-row.is-self { border-color: var(--line); background: transparent; }
-.app-root .roster-avatar { width: 43px; height: 49px; border: 0; border-radius: 8px; background: var(--ui-soft); }
-.app-root .avatar-initial.roster-avatar { background: color-mix(in srgb, var(--avatar-color) 16%, #19211d); color: var(--ink); }
-.app-root .roster-name-row strong { color: var(--ink); font-size: 14px; }
-.app-root .roster-role { margin-top: 4px; color: var(--ink-dim); font-size: 12px; letter-spacing: 0; text-transform: none; }
-.app-root .you-tag { background: transparent; color: var(--gold); font-size: 10px; }
-.app-root .away-tag { background: #edaba014; color: var(--red); font-size: 10px; }
-.app-root .drawer-foot { flex: none; padding: 16px 28px; background: #00000010; }
-.app-root .drawer-foot p { margin: 0; color: var(--ink-dim); font-size: 11px; }
+.app-root :is(.elevator-header, .emote-head, .confirm-header) h2 { margin: 6px 0 0; color: var(--ink); font: 600 27px/1.15 var(--font-sans); letter-spacing: -.035em; }
+.app-root :is(.elevator-header, .emote-head) .icon-button { width: 36px; height: 36px; min-height: 36px; flex: none; padding: 0; border: 0; border-radius: 50%; background: var(--ui-soft); color: var(--ink); box-shadow: none; backdrop-filter: none; }
 
 .app-root .emote-backdrop { padding: 16px; }
 .app-root .emote-panel { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; overflow-y: auto; }
@@ -355,11 +340,8 @@
   .app-root .hud-status { bottom: max(19px, env(safe-area-inset-bottom)); left: max(17px, env(safe-area-inset-left)); max-width: calc(100% - 34px); }
   .app-root .prompt-actions { bottom: max(115px, env(safe-area-inset-bottom)); width: max-content; max-width: calc(100% - 32px); flex-wrap: wrap; justify-content: center; }
   .app-root .prompt-pill { white-space: normal; }
-  .app-root :is(.elevator-header, .emote-head, .drawer-head, .confirm-header) { padding: 22px 20px; }
-  .app-root :is(.elevator-header, .emote-head, .drawer-head, .confirm-header) h2 { font-size: 25px; }
-  .app-root .roster-panel { top: 90px; right: 16px; max-height: calc(100dvh - 110px); }
-  .app-root .roster-list { padding-inline: 20px; }
-  .app-root .drawer-foot { padding-inline: 20px; }
+  .app-root :is(.elevator-header, .emote-head, .confirm-header) { padding: 22px 20px; }
+  .app-root :is(.elevator-header, .emote-head, .confirm-header) h2 { font-size: 25px; }
   .app-root .emote-grid { padding: 22px 20px; gap: 8px; }
   .app-root .emote-foot { padding-inline: 20px; }
   .app-root .world-panel-list { padding-inline: 20px; }
@@ -379,10 +361,9 @@
   .app-root .emote-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .app-root .emote-button { flex-direction: row; min-height: 61px; }
   .app-root .emote-glyph { font-size: 24px; }
-  .app-root .roster-role { font-size: 11px; }
 }
 @media (pointer: coarse) {
-  .app-root :is(.elevator-header, .emote-head, .drawer-head) .icon-button { width: 44px; height: 44px; }
+  .app-root :is(.elevator-header, .emote-head) .icon-button { width: 44px; height: 44px; }
   .app-root .avatar-tabs button { min-height: 44px; }
   .app-root .avatar-swatch { width: 36px; height: 36px; }
 }
@@ -397,7 +378,6 @@
   .app-root .avatar-customization { min-height: 0; overflow: auto; margin-inline: -4px; padding: 4px; }
   .app-root .hud-status { min-height: 56px; padding-block: 8px; }
   .app-root .prompt-actions { bottom: max(24px, env(safe-area-inset-bottom)); }
-  .app-root .roster-panel { top: 18px; max-height: calc(100dvh - 36px); }
 }
 @supports not (backdrop-filter: blur(1px)) {
   .app-root { --panel: rgb(19 25 21 / .94); }

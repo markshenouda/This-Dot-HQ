@@ -1,12 +1,12 @@
 export const SWAG_CATALOG = [
-  { name: "Cream Yeti", kind: "mug", color: "#cabb9a" },
-  { name: "Green Yeti", kind: "mug", color: "#639581" },
-  { name: "Coral T-shirt", kind: "shirt", color: "#be7081" },
-  { name: "Blue T-shirt", kind: "shirt", color: "#7299bd" },
-  { name: "Dot stickers", kind: "sticker", color: "#e18266" },
-  { name: "Pizza stickers", kind: "sticker", color: "#e4b16c" },
-  { name: "Dot baseball cap", kind: "cap", color: "#4e7766" },
-  { name: "Charcoal zip-up hoodie", kind: "hoodie", color: "#42464e" },
+  { name: "Cream Yeti", kind: "mug", color: "#f1d8aa" },
+  { name: "Green Yeti", kind: "mug", color: "#5aa788" },
+  { name: "Coral T-shirt", kind: "shirt", color: "#e66d66", binLabel: "Coral tee" },
+  { name: "Blue T-shirt", kind: "shirt", color: "#679fd4", binLabel: "Blue tee" },
+  { name: "Dot stickers", kind: "sticker", color: "#f47856" },
+  { name: "Pizza stickers", kind: "sticker", color: "#ffb93c" },
+  { name: "Dot baseball cap", kind: "cap", color: "#317d64", binLabel: "Dot cap" },
+  { name: "Charcoal zip-up hoodie", kind: "hoodie", color: "#49505b", binLabel: "Zip hoodie" },
 ] as const;
 
 export const SWAG_SPRINT = {

@@ -29,6 +29,7 @@ import {
   type StationDef,
 } from "../../shared/world";
 import { BOARD_NOTE_LIMIT } from "../../shared/activities";
+import { isDotId } from "../../shared/dots";
 import { GAME_STATIONS, isGameStation } from "../../shared/soloGames";
 import {
   ACTIVE_MS,
@@ -136,11 +137,6 @@ export interface EventTransport {
   send(id: string, type: string, payload: unknown): void;
   broadcast(type: string, payload: unknown): void;
 }
-const PHONE_LINES = [
-  "Try Cup Catch at the water cooler on Floor 1.",
-  "Try basketball or Desk Golf in the lounge on Floor 3.",
-  "Try Sticker Flick in the Swag Store on Floor 2.",
-];
 function cleanName(value: unknown): string {
   if (typeof value !== "string") return "Guest";
   const name = value
@@ -648,6 +644,10 @@ export class EventEngine {
       client.send("pong", { serverTime: presence.lastSeenAt, seq, at });
       return;
     }
+    if (type === "elevator") {
+      this.handleElevator(client, payload);
+      return;
+    }
     // Dot Bluff assigns seats at the end of the countdown. No side games in the interim.
     if (this.cards.seating) return;
     if (type === "personal-mount" || type === "camel") {
@@ -742,15 +742,19 @@ export class EventEngine {
       case "cards":
         this.cards.handle(id, payload);
         break;
-      case "elevator":
-        this.handleElevator(client, payload);
-        break;
       case "computer":
         this.handleComputer(client, payload);
         break;
       case "board:write":
         this.writeBoard(client, payload);
         break;
+      case "dot:pin": {
+        const board = stationById("dots", player.floor);
+        if (board && this.nearStation(player, board) && (payload?.id === null || isDotId(payload?.id))) {
+          player.dotPin = payload.id;
+        }
+        break;
+      }
     }
   }
   private advanceMachine(now: number) {
@@ -1046,6 +1050,7 @@ export class EventEngine {
     for (const [id, player] of this.state.players) {
       player.name = this.uniqueName(cleanName(player.name), id);
       player.appearance = readAppearance(player.appearance);
+      if (!isDotId(player.dotPin)) delete player.dotPin;
       player.food ??= null;
       player.eatingUntil ??= 0;
       player.maintenance ??= createPlayerMaintenance();
@@ -1654,16 +1659,8 @@ export class EventEngine {
 
     if (station.id === "water") {
       this.drinkWater(client, player, station);
-    } else if (this.nearStation(player, station)) {
-      const messages: Record<string, string> = {
-        "reception-phone":
-          PHONE_LINES[Math.floor(Math.random() * PHONE_LINES.length)],
-        "desk-phone":
-          PHONE_LINES[Math.floor(Math.random() * PHONE_LINES.length)],
-        "demo-desk": "The demo setup is ready to use.",
-      };
-      const message = messages[station.id];
-      if (message) this.toast(client, message);
+    } else if (station.id === "demo-desk" && this.nearStation(player, station)) {
+      this.toast(client, "The demo setup is ready to use.");
     }
   }
 
@@ -1805,6 +1802,9 @@ export class EventEngine {
 
   private handleElevator(client: Client, payload: ElevatorPayload) {
     const player = this.state.players.get(client.sessionId);
+    const reject = (error = "The elevator is unavailable. Try again.") =>
+      client.send("elevator:rejected", { error });
+    if (this.cards.seating || this.waitingGame || this.hostedActivity(client.sessionId)) return reject();
     if (
       !player?.connected ||
       player.seatId ||
@@ -1813,27 +1813,30 @@ export class EventEngine {
       !isFloorId(payload?.from) ||
       !isFloorId(payload.to)
     )
-      return;
-    if (player.floor !== payload.from || payload.from === payload.to) return;
+      return reject();
+    if (player.floor !== payload.from || payload.from === payload.to) return reject();
+    const presence = this.presence.get(client.sessionId)!;
+    presence.lastActiveAt = Date.now();
     const station = stationById("elevator", player.floor);
     if (
       !station ||
       distance(player.x, player.y, station.x, station.z) > station.radius + 0.4
     ) {
-      this.toast(client, "Step closer to the elevator.", "warn");
-      return;
+      return reject("Step closer to the elevator.");
     }
     const personalRiding = mountForRider(this.state, client.sessionId);
     const radius = personalRiding ? PERSONAL_MOUNT.radius : PLAYER_RADIUS;
     if (!isWalkable(ELEVATOR.landingX, ELEVATOR.z, radius, payload.to))
-      return;
+      return reject();
 
     const basement = payload.to === BASEMENT_FLOOR;
     const authorized = this.profileIds.has(client.sessionId) && (!basement || payload.password === B1_PASSWORD);
     const trip = dispatchElevator(this.dotOS.system, this.mainframe, authorized, player.floor, payload.to);
     if (basement) client.send("b1:access", {target:"elevator",ok:!!trip,error:trip ? undefined : "Incorrect B1 password."});
-    if (!trip) return;
-    const presence = this.presence.get(client.sessionId)!;
+    if (!trip) {
+      if (!basement) reject();
+      return;
+    }
     presence.root = false;
     presence.atConsole = false;
     presence.b1Reply = "";

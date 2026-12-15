@@ -115,7 +115,7 @@ export type PropKind =
   | "hardware-shelf"
   | "swag-shelf"
   | "swag-display"
-  | "trophy-case"
+  | "dot-board"
   | "basketball"
   | "desk-golf"
   | "activity-bench"
@@ -155,7 +155,7 @@ export interface StationDef {
   z: number;
   radius: number;
   network: boolean;
-  icon: "coffee" | "water" | "dot" | "reception" | "talk" | "elevator" | "swag" | "phone" | "computer" | "whiteboard" | "snack" | "lunch" | "basketball" | "game" | "camera";
+  icon: "coffee" | "water" | "dot" | "reception" | "talk" | "elevator" | "swag" | "computer" | "whiteboard" | "snack" | "lunch" | "basketball" | "game" | "camera";
 }
 
 /** Interior bounds: the outer walls sit just outside these. */
@@ -326,8 +326,6 @@ const SALES_PROPS: PropDef[] = [
 ];
 
 const BASE_STATIONS: StationDef[] = [
-  { id: "reception-phone", label: "Answer the reception phone", shortLabel: "Reception phone", x: 3.05, z: 7.3, radius: 1.1, network: true, icon: "phone" },
-  { id: "desk-phone", label: "Answer the desk phone", shortLabel: "Desk phone", x: -3.8, z: 4.42, radius: 1.1, network: true, icon: "phone" },
   { id: "whiteboard", label: "Write on the whiteboard", shortLabel: "Whiteboard", x: -9.62, z: -0.62, radius: 1.12, network: false, icon: "whiteboard" },
   { id: "copier", label: "Play Paper Jam on the copier", shortLabel: "Paper Jam", x: 8.95, z: 0.05, radius: 1.28, network: false, icon: "game" },
   { id: "vending", label: "Use vending machine", shortLabel: "Vending machine", x: 9.47, z: -5.85, radius: 1.05, network: false, icon: "snack" },
@@ -528,8 +526,8 @@ const EXECUTIVE_PROPS: PropDef[] = [
   { id: "lounge-plant", kind: "plant", x: 10.1, z: -8.18, solid: false },
   { id: "lounge-floor-lamp", kind: "lamp", x: 5.91, z: -8.2, solid: { w: 0.33, d: 0.33 } },
   { id: BASKETBALL.id, kind: "basketball", x: BASKETBALL.x, z: BASKETBALL.z, solid: false },
-  { id: "dots", kind: "trophy-case", x: -7.88, z: 0.52, w: 2.65, d: 0.52, solid: { w: 2.65, d: 0.52 } },
-  { id: "dots-sign", kind: "placard", label: "THE DOTS", x: -7.88, z: 0.52, y: 1.95, w: 1.85, variant: "post", solid: false },
+  { id: "dots", kind: "dot-board", x: -7.88, z: 0.52, w: 2.65, d: 0.52, h: 1.7, solid: { w: 2.65, d: 0.52 } },
+  { id: "dots-sign", kind: "placard", label: "THE DOTS", x: -7.88, z: 0.32, y: 1.95, w: 1.85, variant: "post", solid: false },
   { id: "lobby-lounge-sofa", kind: "sofa", x: -3.35, z: 3.15, w: 2.55, d: 0.89, solid: { w: 2.55, d: 0.89 } },
   { id: "lobby-lounge-rug", kind: "rug", x: -3.35, z: 4.24, w: 4.15, d: 3, variant: "conference", solid: false },
   { id: "lobby-lounge-table", kind: "coffee-table", x: -3.35, z: 4.94, w: 1.36, d: 0.7, solid: { w: 1.36, d: 0.7 } },
@@ -686,7 +684,7 @@ export const OFFICE_LEVELS: Record<FloorId, OfficeLevel> = {
       { id: "lounge", label: "Listen for lounge gossip", shortLabel: "Staff lounge", x: 7.95, z: -5.47, radius: 1.5, network: false, icon: "talk" },
       { id: BASKETBALL.id, label: "Play basketball", shortLabel: "Basketball", x: BASKETBALL.x, z: BASKETBALL.z, radius: 1.55, network: false, icon: "basketball" },
       { id: "whiteboard", label: "Write on the whiteboard", shortLabel: "Conference whiteboard", x: 2.78, z: -5.94, radius: 1.06, network: false, icon: "whiteboard" },
-      { id: "dots", label: "View the Dots winners", shortLabel: "Dots", x: -7.88, z: 1.36, radius: 1.4, network: false, icon: "dot" },
+      { id: "dots", label: "Browse the Dots pinboard", shortLabel: "The Dots", x: -7.88, z: 1.36, radius: 1.4, network: false, icon: "dot" },
       ELEVATOR_STATION, ...soloStations(3),
     ],
   },

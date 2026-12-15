@@ -39,7 +39,7 @@ export function BlackoutHud() {
   const own = useGame((s) => s.view?.operator);
   const inRoom = useGame((s) => s.view?.players.find((p) => p.id === s.selfId)?.floor === BASEMENT_FLOOR);
   const busy = useGame(
-    (s) => !!(s.worldPanel || s.elevatorOpen || s.scoreboard || s.rosterOpen || s.emoteWheel || s.paperPlaneMode),
+    (s) => !!(s.worldPanel || s.elevatorOpen || s.scoreboard || s.emoteWheel || s.paperPlaneMode),
   );
   const fp = useGame((s) => s.firstPerson);
   const [clock, setClock] = useState(net.serverNow());

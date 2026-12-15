@@ -14,6 +14,7 @@ export class PlayerState implements Omit<PlayerView, "id" | "eventCoins" | "even
   name = "Coworker";
   preset: PresetId = "manager";
   appearance: AvatarAppearance | null = null;
+  dotPin?: PlayerView["dotPin"];
   floor: FloorId = GROUND_FLOOR;
   relocationId = 0;
   x = 0;

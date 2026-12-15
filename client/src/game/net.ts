@@ -14,6 +14,7 @@ import type { EmoteId } from "@shared/constants";
 import type { FoodPayload } from "@shared/food";
 import type { MaintenancePayload } from "@shared/maintenance";
 import type { DotCommand } from "@shared/dotOS";
+import type { DotId } from "@shared/dots";
 import type { BlackoutInput } from "@shared/blackout";
 import type { CardGameAction } from "@shared/cardGames";
 import type { PaperPlaneThrowPayload } from "@shared/paperPlanes";
@@ -187,6 +188,7 @@ class NetClient {
         } else if (type === "toast") bus.emit("toast", payload);
         else if (type === "dot-os:reply") bus.emit("dot-os:reply", payload);
         else if (type === "b1:access") bus.emit("b1:access", payload);
+        else if (type === "elevator:rejected") bus.emit("elevator:rejected", payload);
         else if (type === "board:reply") bus.emit("board:reply", payload);
         else if (type === "cards:state") bus.emit("cards:state", payload);
         else if (type === "photo-booth:photo") bus.emit("photo-booth:photo", payload);
@@ -459,6 +461,9 @@ class NetClient {
   }
   writeBoard(text: string) {
     this.send("board:write", { text });
+  }
+  pinDot(id: DotId | null) {
+    this.send("dot:pin", { id });
   }
   computer(payload: ComputerPayload) {
     this.send("computer", payload);

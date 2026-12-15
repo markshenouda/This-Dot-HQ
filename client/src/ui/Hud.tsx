@@ -15,7 +15,6 @@ import { Elevator } from "./Elevator";
 import { EmoteWheel } from "./EmoteWheel";
 import { Joystick, TouchControls } from "./Joystick";
 import { LoadingOverlay } from "./LoadingOverlay";
-import { RosterPanel } from "./RosterPanel";
 import { Toasts } from "./Toasts";
 import { WorldPanel } from "./WorldPanel";
 import { CarriedFood } from "./KitchenPanel";
@@ -47,14 +46,12 @@ export function Hud() {
   const touch = useGame((state) => state.touchMode);
   const paperPlaneMode = useGame((state) => state.paperPlaneMode);
   const emoteWheel = useGame((state) => state.emoteWheel);
-  const rosterOpen = useGame((state) => state.rosterOpen);
   const elevatorOpen = useGame((state) => state.elevatorOpen);
   const setElevatorOpen = useGame((state) => state.setElevatorOpen);
   const worldPanel = useGame((state) => state.worldPanel);
   const scoreboard = useGame((state) => state.scoreboard);
   const setWorldPanel = useGame((state) => state.setWorldPanel);
   const toggleEmoteWheel = useGame((state) => state.toggleEmoteWheel);
-  const toggleRoster = useGame((state) => state.toggleRoster);
   const interact = useGame((state) => state.interact);
   const standUp = useGame((state) => state.standUp);
   const muted = useSyncExternalStore(subscribeAudioMuted, audioMuted, audioMuted);
@@ -66,7 +63,7 @@ export function Hud() {
   const location = `${floorLabel(floor)} · ${OFFICE_LEVELS[floor].name}`;
   const locationName = floor === GROUND_FLOOR ? "Reception" : OFFICE_LEVELS[floor].name;
   const modalOpen = Boolean(
-    emoteWheel || rosterOpen || elevatorOpen || worldPanel || scoreboard,
+    emoteWheel || elevatorOpen || worldPanel || scoreboard,
   );
   const promptVisible = prompt && !modalOpen && !touch && !paperPlaneMode && !dancePlaying;
   const showHud = worldPanel !== "reception" && worldPanel !== "computer" && worldPanel !== "server-console" && worldPanel !== "rack-inspection" && !elevatorOpen;
@@ -93,8 +90,6 @@ export function Hud() {
           setElevatorOpen(false);
         } else if (emoteWheel) {
           toggleEmoteWheel(false);
-        } else if (rosterOpen) {
-          toggleRoster(false);
         }
         return;
       }
@@ -114,7 +109,6 @@ export function Hud() {
     return () => window.removeEventListener("keydown", onKey);
   }, [
     emoteWheel,
-    rosterOpen,
     elevatorOpen,
     setElevatorOpen,
     worldPanel,
@@ -123,7 +117,6 @@ export function Hud() {
     modalOpen,
     paperPlaneMode,
     toggleEmoteWheel,
-    toggleRoster,
   ]);
 
   if (worldPanel === "basketball") return <><BasketballHud touch={touch} /><PaperPlaneHitFeedback /></>;
@@ -229,7 +222,6 @@ export function Hud() {
       {showHud && !modalOpen && !paperPlaneMode && !dancePlaying && <CarriedFood />}
       {!dancePlaying && worldPanel !== "reception" && <Joystick />}
       {!dancePlaying && <TouchControls />}
-      <RosterPanel />
       <Elevator currentFloor={floor} />
       <WorldPanel />
       {worldPanel === PHOTO_BOOTH.id && <Suspense fallback={null}><PhotoBoothPanel /></Suspense>}

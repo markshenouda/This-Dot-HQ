@@ -1,5 +1,6 @@
 import type { Direction, EmoteId, FloorId, PresetId } from "./constants";
 import type { AvatarAppearance } from "./avatar";
+import type { DotId } from "./dots";
 import type { FoodItem, FoodPayload, KitchenState } from "./food";
 import type { MaintenancePayload, MaintenanceState, PlayerMaintenance } from "./maintenance";
 import type { Blackout, BlackoutInput, OperatorView } from "./blackout";
@@ -22,6 +23,8 @@ export interface PlayerView {
   name: string;
   preset: PresetId;
   appearance: AvatarAppearance | null;
+  /** A favorite worn beside the player's name, independent of earned awards. */
+  dotPin?: DotId | null;
   floor: FloorId;
   relocationId?: number;
   eventCoins: number;
@@ -221,6 +224,7 @@ export interface ClientMessages {
   emote: EmotePayload;
   interact: InteractPayload;
   "board:write": BoardNotePayload;
+  "dot:pin": { id: DotId | null };
   computer: ComputerPayload;
   food: FoodPayload;
   maintenance: MaintenancePayload;
@@ -243,6 +247,7 @@ export interface ClientMessages {
  */
 export interface ServerMessages {
   "b1:access": { ok: boolean; target: "elevator" | "root"; error?: string };
+  "elevator:rejected": { error: string };
   "board:reply": { text: string; queued: boolean } | { error: string };
   "dot-os:reply": DotReply;
   welcome: WelcomePayload;

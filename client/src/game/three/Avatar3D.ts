@@ -3,6 +3,8 @@ import { BODY_PROPORTIONS, createAvatarParts, fitLimb, type PlayerArm } from "./
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { isHolidaySweater, isHolidayTop, type HolidayTop } from "@shared/avatar";
 import type { Direction, EmoteId } from "@shared/constants";
+import { DOT_BADGES, type DotId } from "@shared/dots";
+import { dotArtwork } from "../dotArtwork";
 import type { PersonalMountKind as MountKind } from "@shared/personalMounts";
 import { DANCE_OFF, type DanceDirection } from "@shared/danceOff";
 import type { PhotoPose, PhotoReaction } from "@shared/photoBooth";
@@ -131,6 +133,8 @@ export class Avatar3D {
   private readonly look: AvatarLook;
   private readonly limbs: AvatarLimbs;
   private readonly nameEl: HTMLDivElement;
+  private readonly nameText: Text;
+  private dotPin?: DotId | null;
   private readonly bubbleEl: HTMLDivElement;
   private readonly bubbleObject: CSS2DObject;
   private readonly nameObject: CSS2DObject;
@@ -239,7 +243,8 @@ export class Avatar3D {
     // Labels.
     this.nameEl = document.createElement("div");
     this.nameEl.className = `scene-name${this.isLocal ? " is-local" : ""}`;
-    this.nameEl.textContent = this.name;
+    this.nameText = document.createTextNode(this.name);
+    this.nameEl.append(this.nameText);
     this.nameObject = new CSS2DObject(this.nameEl);
     this.nameObject.position.set(0, 1.98, 0);
     this.root.add(this.nameObject);
@@ -251,10 +256,12 @@ export class Avatar3D {
     this.bubbleObject.visible = false;
     this.root.add(this.bubbleObject);
 
+    // Avatars cast shadows into the office. Light the animated meshes directly
+    // because the shared shadow map can still contain their previous pose.
     this.body.traverse((child) => {
       if (child instanceof THREE.Mesh) {
         child.castShadow = true;
-        child.receiveShadow = true;
+        child.receiveShadow = false;
       }
     });
     shadow.castShadow = false;
@@ -416,10 +423,22 @@ export class Avatar3D {
     }
   }
 
+  setDotPin(id?: DotId | null): void {
+    if (this.dotPin === id) return;
+    this.dotPin = id;
+    this.nameEl.querySelector("img")?.remove();
+    const badge = id && DOT_BADGES.find((dot) => dot.id === id);
+    if (!badge) return;
+    const pin = new Image(25, 25);
+    pin.alt = badge.name + " pin";
+    pin.src = dotArtwork(badge.id);
+    this.nameEl.prepend(pin);
+  }
+
   setAway(away: boolean): void {
     if (this.away === away) return;
     this.away = away;
-    this.nameEl.textContent = away ? `${this.name} · away` : this.name;
+    this.nameText.data = away ? `${this.name} · away` : this.name;
     this.nameEl.classList.toggle("is-away", away);
     for (const material of this.bodyMaterials) {
       material.transparent = away;

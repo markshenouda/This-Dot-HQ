@@ -139,10 +139,17 @@ choice in this browser. It never affects the video call or other tabs.
 
 ## Office activities
 
-At the center of reception, press **E** or choose **Meet DOT-01** for a greeting,
-game tips or the coworker directory. Try a wave, heart or dance emote in front of
-the desk. DOT-01 reacts to nearby players and stays out of the player count.
-The phone at the right end of the counter still gives a separate hint.
+At the center of reception, press **E** or choose **Meet DOT-01** for a greeting
+and game tips. Try a wave, heart or dance emote in front of the desk. DOT-01
+reacts to nearby players and stays out of the player count.
+
+On Floor 3, look for **The Dots** outside the demo room. Press **E** or tap
+**Browse the Dots pinboard** to explore 62 illustrated recognition badges.
+Search by name or description, filter by category, or use the arrow keys to
+browse. **Pin to my name** puts a favorite on your name tag for everyone to
+see. Return to the board to swap or remove it. Pins are cosmetic and stay
+with your session across refreshes. The historical counts come from the
+recognition archive through Q2 2026. The game keeps awards and scores separate.
 
 Walk up to activity stations for individual rounds of Cup Catch,
 Coffee Corner Pour-Off, Swag Box Sprint, Sticker Flick,
@@ -591,8 +598,8 @@ personal reindeer. Leaving the floor or disconnecting forfeits the round.
 
 Four floors offer project desks, reception, QA, the Swag Store, conference
 space, a lounge and a basement server room. Use the elevator to travel.
-At reception, choose **Meet DOT-01** and **Find coworkers** to see which floor
-everyone is on. Press **Q** to open the radial emote wheel. Click or tap a
+At reception, choose **Meet DOT-01** and **Game tip** for ideas on what to play.
+Press **Q** to open the radial emote wheel. Click or tap a
 wedge to send, use arrow keys to browse and Enter
 to select, or press **1–8** to send directly. **Q**, **Esc**, or clicking outside
 the wedges closes the wheel. Only the eight emoji wedges are visible; the

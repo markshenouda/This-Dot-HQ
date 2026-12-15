@@ -1,13 +1,16 @@
 import { expect, test } from "@playwright/test";
+import type { PerspectiveCamera } from "three";
+import type { StationActivity, StationRound } from "../client/src/game/three/activities/StationActivity";
 
 type LabWindow = Window & {
   __lab?: {
-    state: () => Record<string, unknown>;
+    state: () => StationRound;
     pause: () => void;
     run: (seconds: number) => void;
     primary: () => void;
     press: (key: string) => boolean;
-    activity: { hold: (phase: "start" | "cancel" | "release") => void };
+    camera: PerspectiveCamera;
+    activity: Pick<StationActivity, "hold" | "tap" | "group">;
   };
 };
 
@@ -17,6 +20,44 @@ test("retired stations cannot be launched from a Game Lab link", async ({ page }
     await expect(page.locator(".lab-error")).toContainText("Unknown lab game");
     expect(await page.evaluate(() => "__lab" in window)).toBe(false);
   }
+});
+
+test("Swag Box Sprint picks all eight labeled bins, returns individual items and ships from the workshop", async ({ page }) => {
+  await page.goto("/lab.html?game=swag-sprint&seed=7");
+  await page.waitForFunction(() => Boolean((window as LabWindow).__lab));
+  const { opening, counts, result, replay } = await page.evaluate(() => {
+    const lab = (window as LabWindow).__lab!;
+    lab.pause();
+    const { activity, camera } = lab;
+    const tap = (x: number, y: number, z: number) => {
+      const point = activity.group.localToWorld(camera.position.clone().set(x, y, z)).project(camera);
+      activity.tap(camera, point.x, point.y);
+    };
+    const bin = (id: number) => tap((id - 3.5) * 0.154, 0.11, -0.051);
+    const opening = lab.state().swag!;
+    const counts: number[] = [];
+    for (let id = 0; id < 8; id++) {
+      bin(id);
+      lab.run(0.25);
+      counts.push(lab.state().swag!.packedCount);
+      tap(-0.48, 0.065, 0.143);
+      counts.push(lab.state().swag!.packedCount);
+    }
+    for (let i = 0; i < opening.totalOrders; i++) {
+      for (const { id, quantity } of lab.state().swag!.items) {
+        for (let j = 0; j < quantity; j++) bin(id);
+      }
+      tap(0.42, 0.28, -0.224);
+    }
+    const result = lab.state();
+    lab.primary();
+    lab.run(0);
+    return { opening, counts, result, replay: lab.state() };
+  });
+  expect(opening).toMatchObject({ order: 1, packedCount: 0 });
+  expect(counts).toEqual(Array(8).fill([1, 0]).flat());
+  expect(result).toMatchObject({ finished: true, swag: { packedCount: 0, result: { accuracy: 100, perfectOrders: 10 } } });
+  expect(replay.swag).toMatchObject({ order: 1, packedCount: 0 });
 });
 
 test("the firewall floor clock runs out in virtual time", async ({ page }) => {

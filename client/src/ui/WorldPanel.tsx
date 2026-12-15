@@ -16,37 +16,33 @@ import { GROUP_GOLF_PANEL } from "@shared/deskGolf";
 import { useGame } from "../store";
 import { ComputerDesktop } from "./ComputerDesktop";
 import { CopierPanel } from "./CopierPanel";
+import { DotBoard } from "./DotBoard";
 import { KitchenPanel } from "./KitchenPanel";
 import { CabinetDisplay } from "./EquipmentPanel";
 import { ServerPanel } from "./ServerPanel";
-import { CloseIcon, DoorIcon, SparklesIcon, UsersIcon } from "./icons";
+import { CloseIcon, DoorIcon, SparklesIcon } from "./icons";
 import "./reception.css";
 
 const RECEPTION_TIPS = [
   "Try Coffee Corner on this floor. Turn right at reception and look for the coffee cart.",
   "Take the elevator to Floor 2. The Swag Store has Sticker Flick and Swag Box Sprint.",
   "Head to Floor 3 for Desk Golf. Look for the putting green by the lounge.",
+  "Want a pin for your name tag? Look for The Dots outside the demo room on Floor 3.",
   "Try a dance emote here at reception. I’ve been practicing.",
 ];
 
 function ReceptionGreeting({ name }: { name?: string }) {
   const [tip, setTip] = useState(-1);
   const close = useGame((state) => state.setWorldPanel);
-  const toggleRoster = useGame((state) => state.toggleRoster);
   return (
     <>
       <div className="reception-message">
         <strong>DOT-01</strong>
-        <p aria-live="polite">{RECEPTION_TIPS[tip] ?? `Welcome${name ? ", " + name : ""}! Looking for someone or something to play?`}</p>
+        <p aria-live="polite">{RECEPTION_TIPS[tip] ?? `Welcome${name ? ", " + name : ""}! Need a game tip?`}</p>
       </div>
-      <div className="reception-actions">
-        <button type="button" className="secondary-button" onClick={() => { close(null); toggleRoster(true); }}>
-          <UsersIcon size={16} /> Find coworkers
-        </button>
-        <button type="button" className="secondary-button" onClick={() => setTip((tip + 1) % RECEPTION_TIPS.length)}>
-          <SparklesIcon size={16} /> {tip < 0 ? "Game tip" : "Next tip"}
-        </button>
-      </div>
+      <button type="button" className="secondary-button" onClick={() => setTip((tip + 1) % RECEPTION_TIPS.length)}>
+        <SparklesIcon size={16} /> {tip < 0 ? "Game tip" : "Next tip"}
+      </button>
       <button type="button" className="icon-button" aria-label="Close greeting" onClick={() => close(null)}>
         <CloseIcon size={17} />
       </button>
@@ -110,11 +106,14 @@ export function WorldPanel() {
       </dialog>
     );
   }
-  const whiteboard = panel === "whiteboard";
+  if (panel === "dots") {
+    return <DotBoard current={view?.players.find((player) => player.id === selfId)?.dotPin}
+      awards={view?.dots ?? []} close={() => close(null)} />;
+  }
   const computer = panel === "computer";
   const copier = panel === "copier";
   const kitchen = isKitchenStation(panel);
-  const titles = { whiteboard: "Office whiteboard", dots: "The Dots", computer: "Office computer", copier: "Copier · Paper Jam", vending: "Vending machine", fridge: "Break-room fridge", microwave: "Microwave", "server-console": "DOT-9 console", "rack-inspection": "Cabinet display" };
+  const titles = { whiteboard: "Office whiteboard", computer: "Office computer", copier: "Copier · Paper Jam", vending: "Vending machine", fridge: "Break-room fridge", microwave: "Microwave", "server-console": "DOT-9 console", "rack-inspection": "Cabinet display" };
   const server = panel === "server-console";
   const rack = panel === "rack-inspection" && inspected;
   const monitor = computer || server || !!rack;
@@ -166,7 +165,7 @@ export function WorldPanel() {
         <KitchenPanel station={panel} close={() => close(null)} />
       ) : computer ? (
         view && player && <ComputerDesktop player={player} close={() => close(null)} />
-      ) : whiteboard ? (
+      ) : (
         <>
           <div className={`board-service${building?.cachedAt != null ? " is-cached" : ""}`} role="status">
             <strong>{building?.cachedAt != null ? `Emergency power · ${queued}/${BOARD_CAPACITY} queued` : "DOT/OS · Live"}</strong>
@@ -191,16 +190,6 @@ export function WorldPanel() {
             </button>
           </form>
         </>
-      ) : (
-        <ul className="world-panel-list" aria-label="Award winners">
-          {!view?.dots.length && <li>No awards have been announced.</li>}
-          {view?.dots.map((award, index) => (
-            <li key={`${award.title}-${index}`}>
-              <strong>{award.title}</strong>
-              <span>{award.winner} · {award.detail}</span>
-            </li>
-          ))}
-        </ul>
       )}
     </dialog>
   );
