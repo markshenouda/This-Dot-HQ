@@ -81,7 +81,7 @@
   box-shadow: var(--raised);
 }
 .os95 > *, .bo-console.os-logon > * { font-size: clamp(13px,1.77cqw,20px); }
-.os-desk { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.os-desk { position: relative; isolation: isolate; flex: 1; min-height: 0; overflow: hidden; }
 .os-shortcuts { position: absolute; inset: 0; display: grid; grid-template: repeat(6, 1fr) / 12.8% 12.8%; grid-auto-flow: column; justify-content: space-between; }
 .os95 .os-shortcuts button {
   display: flex;
@@ -121,7 +121,7 @@
 .os-tasks button { flex: 1 1 9.6em; min-width: 2.6em; max-width: 12em; overflow: hidden; }
 .os-tasks span, .os-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .os-tasks [aria-pressed=true], .os95 button.os-start { font-weight: bold; }
-.os-menu { position: absolute; z-index: 6; left: 3px; bottom: 0; width: 16em; padding: 3px; max-height: 100%; overflow-y: auto; }
+.os-menu { position: absolute; left: 3px; bottom: 0; width: 16em; padding: 3px; max-height: 100%; overflow-y: auto; }
 .os-menu strong { display: block; font-size: 1.18em; background: var(--navy); color: white; padding: .4em; }
 .os95 .os-menu button { width: 100%; padding: .38em .55em; box-shadow: none; }
 .os-menu small { margin-left: auto; }
@@ -132,17 +132,14 @@
   display: flex;
   flex-direction: column;
   position: absolute;
-  left: 13%;
-  top: 3%;
-  width: 74%;
-  height: 94%;
+  width: 68%;
+  height: 81%;
   overflow: hidden;
   container-type: size;
-  z-index: 1;
 }
-.os-window.active { z-index: 2; box-shadow: var(--raised), 1px 2px #0006; }
+.os-window.active { box-shadow: var(--raised), 1px 2px #0006; }
 .os-window.monitor { width: 62%; height: 56%; }
-.os-window.assistant { left: 26%; top: 46%; width: 61%; height: 52%; }
+.os-window.assistant { width: 61%; height: 52%; }
 .os-window.full { inset: 0; width: 100%; height: 100%; }
 .tiled .os-window { top: .7%; left: .4%; height: 98.6%; width: 49.4%; }
 .tiled .os-window.assistant { left: 50.2%; }
@@ -253,7 +250,7 @@
   .os95 .bo-workspace { padding: .55em; }
 }
 /* Keep large touch targets on narrow glass. The icon rail scrolls independently. */
-@container glass (max-width: 700px) or (max-height: 490px) {
+@container glass (max-width: 620px) or (max-height: 450px) {
   .os-desk .os-window:not([hidden]) { inset: 0 0 0 0 !important; height: 100%; width: 100%; }
   .os-desk .os-window:not(.active) { display: none; }
   .os-desk { display: flex; flex-direction: column; padding-top: 4.4em; }
@@ -276,7 +273,7 @@
   .os95 input { font-size: 16px; }
   .os-taskbar { gap: .2em; }
 }
-@container glass (max-height: 490px) and (min-width: 390px) {
+@container glass (max-height: 450px) and (min-width: 390px) {
   .os-desk.desktop .os-shortcuts { grid-template: repeat(3, 1fr) / repeat(4, minmax(0, 1fr)); }
 }
 @container glass (max-height: 345px) {

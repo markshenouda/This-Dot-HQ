@@ -398,6 +398,67 @@ test("B1 equipment follows the live machine without an open console", async ({ p
   }
 });
 
+test("B1 desktop stacks windows in focus order and keeps their positions", async ({ page, request }, info) => {
+  try {
+    expect((await request.post("/api/admin/login", { data: { password: "DotHQ-Event-2026!" } })).ok()).toBe(true);
+    const playerId = await join(page, "Operator");
+    expect((await request.post("/api/admin/action", { data: { action: "move", playerId, from: 1, to: BASEMENT_FLOOR } })).ok()).toBe(true);
+    await approachConsole(page);
+
+    const monitor = page.getByRole("dialog", { name: "DOT-9 console" });
+    const button = (name: string) => monitor.getByRole("button", { name, exact: true });
+    const manual = monitor.getByRole("region", { name: "Manual window" });
+    // Hit-test the overlapping area to check actual paint order, including background windows.
+    const layers = () => monitor.locator(".os-desk").evaluate(el => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return document.elementsFromPoint(x + width / 2, y + height / 2)
+        .filter(node => node.classList.contains("os-window"))
+        .map(node => node.getAttribute("aria-label"));
+    });
+    await button("Manual").click();
+    const original = await manual.boundingBox();
+    const command = manual.getByLabel("COMMAND ===>");
+    await command.fill("status");
+    await page.keyboard.press("F2");
+    await expect(monitor.getByLabel("DOT/OS command")).toBeFocused();
+    await page.keyboard.press("F5");
+    await expect.poll(layers).toEqual(["Jobs window", "Terminal window", "Manual window"]);
+    await expect(monitor.getByLabel("DOT/OS command")).not.toBeFocused();
+    await monitor.screenshot({ path: info.outputPath("stacked.png") });
+
+    await manual.locator(".os-title b").click();
+    await expect.poll(layers).toEqual(["Manual window", "Jobs window", "Terminal window"]);
+    await expect(command).toHaveValue("status");
+    expect(await manual.boundingBox()).toEqual(original);
+    await button("Switch to DOT/OS").click();
+    await expect.poll(layers).toEqual(["Terminal window", "Manual window", "Jobs window"]);
+    await button("Minimize Terminal").click();
+    await expect.poll(layers).toEqual(["Manual window", "Jobs window"]);
+    await button("Close Manual").click();
+    await expect.poll(layers).toEqual(["Jobs window"]);
+    await expect(button("Switch to Jobs")).toHaveAttribute("aria-pressed", "true");
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await button("Switch to DOT/OS").click();
+    await expect.poll(layers).toEqual(["Terminal window", "Jobs window"]);
+    await monitor.screenshot({ path: info.outputPath("laptop.png") });
+    await button("Tile").click();
+    await expect(monitor.locator(".os-window:visible")).toHaveCount(2);
+    await button("Stack").click();
+    await expect.poll(layers).toEqual(["TannerCyber window", "Terminal window", "Jobs window"]);
+
+    // Start has to stay above the entire stack, even over a maximized app.
+    for (const key of ["F1", "F4", "F6", "F7"]) await page.keyboard.press(key);
+    await button("Maximize Network").click();
+    await button("Start").click();
+    await button("Launch Files").click();
+    await expect(button("Switch to Files")).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    await page.request.post("/api/leave");
+    await request.post("/api/admin/logout");
+  }
+});
+
 test("B1 desktop restores each window's size after minimizing", async ({ page, request }) => {
   try {
     expect((await request.post("/api/admin/login", { data: { password: "DotHQ-Event-2026!" } })).ok()).toBe(true);

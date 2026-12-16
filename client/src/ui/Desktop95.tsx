@@ -37,6 +37,18 @@ interface Workspace {
   layout: Omit<Layout, "stack">;
   shell: TerminalSession;
 }
+
+// Leave both shortcut columns clear and expose a title bar between steps.
+const cascade = [{ x: 13, y: 1 }, { x: 15, y: 6.5 }, { x: 17, y: 12 }, { x: 19, y: 17.5 }];
+function initialPosition(app: App, { tasks, stack, position }: Layout): Position {
+  const saved = position[app];
+  if (app === "TannerCyber") return saved ?? { x: 26, y: 46 };
+  // Prefer a free row, then one under a minimized or least recently focused window.
+  const rows = [...tasks, ...stack].map(id => position[id]?.y);
+  const candidates = saved ? [saved, ...cascade] : cascade;
+  return candidates.reduce((best, slot) => rows.lastIndexOf(slot.y) < rows.lastIndexOf(best.y) ? slot : best);
+}
+
 // Per-tab memory, never persisted on disk. A different player or round starts fresh.
 let scope = "";
 const desks = new Map<string, Workspace>();
@@ -66,25 +78,31 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
   const { stack, tasks, tile, maximized } = layout;
   const front = recovery ? "DOT/OS" : stack.at(-1);
   // Minimize hides a tiled pair until both windows are back on the desktop.
-  const pairedTool = tile ?? "Building";
-  const paired = !recovery && !maximized[pairedTool] && !maximized.TannerCyber &&
-    (front === "TannerCyber" || front === pairedTool) && stack.includes(pairedTool) && stack.includes("TannerCyber");
-  const tiled = paired && !!tile;
+  const tiled = !recovery && !!tile && !maximized[tile] && !maximized.TannerCyber &&
+    (front === "TannerCyber" || front === tile) && stack.includes(tile) && stack.includes("TannerCyber");
   useEffect(() => {
     const { stack: _, ...saved } = layout;
     local.layout = saved;
   }, [layout, local]);
   useEffect(() => { if (recovery) setMenu(false); }, [recovery]);
+  useEffect(() => {
+    // A function key can switch apps while the old window still owns keyboard input.
+    area.current?.querySelector<HTMLElement>(".os-window:not(.active) :focus")?.blur();
+  }, [front]);
 
   function open(app: App, rack?: string) {
     setMenu(false);
-    setLayout(old => ({
-      ...old,
-      tasks: old.tasks.includes(app) ? old.tasks : [...old.tasks, app],
-      stack: [...old.stack.filter(item => item !== app), app],
-      tile: tiled && app !== "TannerCyber" && !old.maximized[app] ? app : old.tile,
-      rack: rack ?? old.rack,
-    }));
+    setLayout(old => {
+      const running = old.tasks.includes(app);
+      return {
+        ...old,
+        tasks: running ? old.tasks : [...old.tasks, app],
+        position: running ? old.position : { ...old.position, [app]: initialPosition(app, old) },
+        stack: [...old.stack.filter(item => item !== app), app],
+        tile: tiled && app !== "TannerCyber" && !old.maximized[app] ? app : old.tile,
+        rack: rack ?? old.rack,
+      };
+    });
   }
   function dismiss(app: App, remove: boolean) {
     setLayout(old => ({
@@ -151,8 +169,9 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
     if (app === "TannerCyber") return <TannerCyber visible={visible}/>;
     if (app === "Building") return <SystemMonitor/>;
     if (app === "Files") return <FileBrowser/>;
+    const commandId = "panel-line-" + programs[app][0];
     return <>
-      {app === front && <form className="os-row os-command" onSubmit={e => {
+      <form className="os-row os-command" onSubmit={e => {
         e.preventDefault();
         const field = e.currentTarget.elements.namedItem("line") as HTMLInputElement;
         const line = field.value.trim();
@@ -161,11 +180,11 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
         else send(line);
         field.value = "";
       }}>
-        <label htmlFor="panel-line">COMMAND ===&gt;</label>
-        <input id="panel-line" name="line" maxLength={DOT_COMMAND_LIMIT} autoComplete="off"
+        <label htmlFor={commandId}>COMMAND ===&gt;</label>
+        <input id={commandId} name="line" maxLength={DOT_COMMAND_LIMIT} autoComplete="off"
           autoCapitalize="off" placeholder="Command or =panel number" spellCheck={false}/>
         <button>Enter ↵</button>
-      </form>}
+      </form>
       <div className="bo-workspace os-inset">
         {app === "Mainframe" ? <MainframeMonitor machine={mainframe}/> :
           app === "Rack map" ? <EquipmentPanel key={layout.rack} focus={layout.rack}/> :
@@ -176,14 +195,15 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
 
   function renderWindow(app: App) {
     const active = app === front;
-    const visible = active || paired && (app === "TannerCyber" || app === pairedTool);
+    const layer = stack.indexOf(app);
+    const visible = layer >= 0 && (!tiled || app === "TannerCyber" || app === tile);
     const [icon,title] = programs[app];
-    const pos = layout.position[app];
     const full = maximized[app];
+    const pos = !tiled && !full ? layout.position[app] : undefined;
     const kind = app === "TannerCyber" ? "assistant" : app === "Building" ? "monitor" : app === "DOT/OS" ? "terminal" : "tool";
     return <section key={app} hidden={!visible} aria-label={title + " window"}
       className={"os-window os-raised " + kind + (active ? " active" : "") + (full ? " full" : "")}
-      style={pos && !tiled && !full ? {left:pos.x+"%",top:pos.y+"%"} : undefined}
+      style={{ zIndex: layer + 1, left: pos && pos.x + "%", top: pos && pos.y + "%" }}
       onPointerDown={() => { if (!active) open(app); }}
       onFocus={() => { if (!active) open(app); }}>
       <div className="os-title" onPointerDown={e => startDrag(e,app)} onPointerMove={e => move(e,app)}
@@ -218,7 +238,7 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
         </button>)}
       </div>
       {tasks.map(renderWindow)}
-      {menu && <div className="os-menu os-raised">
+      {menu && <div className="os-menu os-raised" style={{ zIndex: stack.length + 1 }}>
         <strong>DOT/OS 95</strong>
         {apps.map(app => <button key={app} onClick={() => open(app)} aria-label={"Launch " + app}>
           <Icon name={programs[app][0]}/>{programs[app][1]}
