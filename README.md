@@ -199,7 +199,7 @@ with the office.
 
 In **/admin → Group games**, **Prepare** ends other activities without scoring
 and puts everyone online into the selected game. Players see the starting
-grid, court, desk, table or matchup while they wait. Anyone who joins before
+grid, court, desk, dance floor, table or matchup while they wait. Anyone who joins before
 the start also gets a place. Players with security join if released during
 preparation. Only **Start game** starts the countdown or the Duel pick clock.
 **Cancel game** returns players to the office without resuming interrupted
@@ -612,7 +612,7 @@ Each ride is a permanent prize that only its owner can use.
 | --- | --- |
 | 🐪 Camel | Reach the water cooler three times in one run of Camel Crossing. |
 | 🦄 Unicorn | Be the first to verify recovery in a scored Operation Blackout race. |
-| 🦌 Santa’s reindeer | Win a scored Dance-off on Floor 9. |
+| 🦌 Santa’s reindeer | Win a scored Dance-off hosted by an admin. |
 
 Your mount appears beside you. Press **E** nearby or select **Hop on** to
 ride it. Use the normal movement controls and take the elevator with your
@@ -633,16 +633,30 @@ aligned to the shared server clock. It stops when you leave the floor or office,
 and pauses while the tab is hidden. Rejoining picks up the current beat. If the
 browser restores you directly into the disco, click or press a key to enable audio.
 
-On Floor 9, choose **Start dance-off** to open a 10-second joining window for
-everyone in the room. Join on foot with empty hands, then match the arrow cues
-with the arrow keys or on-screen buttons for a roughly 25-second rhythm round.
+For an office-wide round, select **Prepare Dance-off** under **/admin → Group games**.
+Everyone eligible leaves their current activity and gets a spot on the lit floor.
+Select **Start game** to begin the shared countdown. Players join automatically.
+When the routine finishes or you select **End Dance-off**, everyone returns to
+their previous floor with the final standings.
+
+Under **/admin → Group games → Dance-off**, **Allow player-started Dance-offs**
+is on by default. Turning it off cancels any active local round without scoring
+and hides the invitation on Floor 9. Admin-hosted rounds remain available.
+
+For a local round, choose **Start dance-off** on Floor 9 to open a 10-second
+joining window for everyone in the room. Join on foot with empty hands.
+Leaving the floor or disconnecting forfeits a local round.
+
+In either mode, match the arrow cues with the arrow keys or on-screen buttons
+for a roughly 25-second rhythm round.
 The compact controls sit beneath a framed view of your whole dancer. Each press
 performs a shared move: **← Shuffle**, **↓ Dip**, **↑ Disco point**, **→ Spin**.
 Off-beat presses still animate; matching the cue on time earns points.
 Coworkers see the dancers and live leaderboard. The server awards points for
-accuracy; the winner wears a shared golden disco crown for two minutes, including
-when visiting other floors. A scored Dance-off also earns the winner a permanent
-personal reindeer. Leaving the floor or disconnecting forfeits the round.
+accuracy. The winner wears a shared golden disco crown for two minutes, including
+when visiting other floors. Only a **scored admin-hosted Dance-off** awards
+Santa’s reindeer. Local and hosted rounds share two scoring slots. At least
+two dancers must attempt cues and someone must score for a round to count.
 
 ### Getting around
 

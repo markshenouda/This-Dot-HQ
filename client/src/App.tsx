@@ -7,7 +7,7 @@ import { selectSelf, useGame } from "./store";
 import { Hud } from "./ui/Hud";
 import { Lobby } from "./ui/Lobby";
 import { SystemLogin } from "./ui/SystemLogin";
-import { CardEventResultsDialog, GolfResultsDialog, RcResultsDialog, ShootoutResultsDialog, SwagResultsDialog } from "./ui/RcResultsDialog";
+import { CardEventResultsDialog, DanceResultsDialog, GolfResultsDialog, RcResultsDialog, ShootoutResultsDialog, SwagResultsDialog } from "./ui/RcResultsDialog";
 import { CardCountdown, CardEventNotice } from "./ui/cards/CardEventNotice";
 import { EventLeaderboardDialog } from "./ui/EventLeaderboard";
 
@@ -104,7 +104,7 @@ export function App() {
       )}
       {!security && !hostedLobby && !cardCountdown && screen === "game" && bootPhase === "ready" && (
         <><CardEventNotice /><RcResultsDialog /><ShootoutResultsDialog /><SwagResultsDialog />
-          <CardEventResultsDialog /><GolfResultsDialog /><EventLeaderboardDialog /></>
+          <DanceResultsDialog /><CardEventResultsDialog /><GolfResultsDialog /><EventLeaderboardDialog /></>
       )}
     </div>
   );

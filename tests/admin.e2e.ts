@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { DISCO_FLOOR } from "../shared/constants";
+import type { AdminSnapshot } from "../shared/event";
 
 async function join(page: Page, name: string) {
   await page.goto("/");
@@ -11,6 +13,75 @@ async function join(page: Page, name: string) {
 }
 
 const viewLink = (page: Page, name: string) => page.getByRole("link", { name, exact: true });
+
+test("admins can disable player-started Dance-offs independently of hosted rounds", async ({ page: admin, browser }, info) => {
+  const player = await browser.newPage();
+  const button = (name: string) => admin.getByRole("button", { name, exact: true });
+  const toggle = admin.getByRole("checkbox", { name: "Allow player-started Dance-offs" });
+  const stats = async (): Promise<AdminSnapshot<"group-games">> =>
+    (await admin.request.get("/api/admin/state?view=group-games")).json();
+  const dance = () => player.evaluate(async () => (await import("/src/game/net.ts")).net.latest!.danceOff);
+  const invite = player.getByRole("button", { name: "Start dance-off" });
+  let original: boolean | undefined;
+  try {
+    await admin.goto("/admin#group-games");
+    await admin.getByLabel("Admin password").fill("DotHQ-Event-2026!");
+    await button("Sign in").click();
+    await expect(toggle).toBeVisible();
+    original = (await stats()).localDanceEnabled;
+    if (!original) await toggle.click();
+    await expect(toggle).toBeChecked();
+    const endpoint = "/api/admin/action";
+    expect((await player.request.post(endpoint, { data: { action: "set-local-dance", enabled: false } })).status()).toBe(401);
+    expect((await admin.request.post(endpoint, { data: { action: "set-local-dance", enabled: "false" } })).status()).toBe(400);
+    await join(player, "DiscoGuest");
+    const playerId = await player.evaluate(async () => (await import("/src/game/net.ts")).net.selfId);
+    expect((await admin.request.post(endpoint, { data: { action: "move", from: 1, to: DISCO_FLOOR, playerId } })).ok()).toBe(true);
+    await invite.click();
+    await expect.poll(dance).toMatchObject({ phase: "joining", localEnabled: true });
+    await toggle.click();
+    await expect.poll(dance).toMatchObject({ phase: "idle", localEnabled: false, participants: [] });
+    await expect(invite).toHaveCount(0);
+    await player.evaluate(async () => (await import("/src/game/net.ts")).net.danceOff({ action: "start" }));
+    await expect(player.getByText("Player-started Dance-offs are turned off.")).toBeVisible();
+    expect((await dance()).phase).toBe("idle");
+    await admin.reload();
+    await expect(toggle).not.toBeChecked();
+    await admin.locator(".admin-group-game").filter({ has: toggle }).screenshot({ path: info.outputPath("dance-toggle.png") });
+
+    await admin.getByLabel("Start hosted games as practice").check();
+    await button("Prepare Dance-off").click();
+    await expect.poll(dance).toMatchObject({ phase: "prepared", hosted: true, localEnabled: false });
+    const { roundId } = await dance();
+    await button("Start game").click();
+    await expect(player.getByRole("region", { name: "Dance-off countdown" })).toBeVisible();
+    for (const enabled of [true, false]) {
+      await toggle.click();
+      await expect.poll(dance).toMatchObject({ roundId, hosted: true, localEnabled: enabled, participants: [{ id: playerId }] });
+    }
+    await button("End Dance-off").click();
+    await player.getByRole("button", { name: "Close leaderboard" }).click();
+    await expect.poll(dance).toMatchObject({ phase: "idle", localEnabled: false });
+    await expect(invite).toHaveCount(0);
+    await toggle.click();
+    await invite.click();
+    await expect.poll(dance).toMatchObject({ phase: "joining", localEnabled: true });
+    await player.getByRole("button", { name: "Leave round" }).click();
+    await expect.poll(dance).toMatchObject({ phase: "idle" });
+  } finally {
+    if (original !== undefined) {
+      const current = await stats();
+      if (current.hostedLobby?.game === "dance-off")
+        await admin.request.post("/api/admin/action", { data: { action: "cancel-game", lobbyId: current.hostedLobby.id } });
+      else if (current.danceOff)
+        await admin.request.post("/api/admin/action", { data: { action: "end-dance", roundId: current.danceOff.id } });
+      await admin.request.post("/api/admin/action", { data: { action: "set-local-dance", enabled: original } });
+    }
+    await player.request.post("/api/leave");
+    await player.close();
+    await admin.request.post("/api/admin/logout");
+  }
+});
 
 test("sidebar navigation loads only the selected dashboard view and revalidates standings", async ({ page }) => {
   await page.setViewportSize({ width: 740, height: 375 });

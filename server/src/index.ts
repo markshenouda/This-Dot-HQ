@@ -341,7 +341,7 @@ export class EventServer implements DurableObject {
   private results() {
     const game = this.engine;
     return [game.blackout.view, game.rcRace.results, game.shootout.results, game.swagSprint.results,
-      game.cards.eventResults, game.golf.results, game.eventStandings.view];
+      game.danceOff.results, game.cards.eventResults, game.golf.results, game.eventStandings.view];
   }
   private resultsChanged(previous: ReturnType<EventServer["results"]>) {
     return this.results().some((value, index) => value !== previous[index]);
@@ -839,6 +839,17 @@ export class EventServer implements DurableObject {
         if (!this.engine.swagSprint.end(body.sprintId))
           return json({ error: "That sprint has already ended." }, 409);
         message = "The Swag Box Sprint has ended.";
+        break;
+      case "set-local-dance":
+        if (typeof body.enabled !== "boolean")
+          return json({ error: "Choose whether to allow player-started Dance-offs." }, 400);
+        this.engine.danceOff.setLocalEnabled(body.enabled);
+        message = body.enabled ? "Player-started Dance-offs are enabled." : "Player-started Dance-offs are disabled.";
+        break;
+      case "end-dance":
+        if (!this.engine.danceOff.end(body.roundId))
+          return json({ error: "That Dance-off is no longer running." }, 409);
+        message = "The Dance-off has ended.";
         break;
       case "pause-duel":
       case "resume-duel": {

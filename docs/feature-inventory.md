@@ -1,6 +1,6 @@
 # This Dot HQ · Feature inventory
 
-Updated 15 December 2026. This is a shared 3D office for one private team event. Players can explore on their own, start games with coworkers or join rounds run by a host.
+Updated 16 December 2026. This is a shared 3D office for one private team event. Players can explore on their own, start games with coworkers or join rounds run by a host.
 
 **16 games and challenges · 5 floors · 9 computer apps · 7 games that can award prize coins.** Each game counts once across solo, computer and hosted modes. The two B1 repair activities have different objectives and controls, so each gets its own entry. The two computer games also appear in the app list. Free play, photos and plant care are listed separately.
 
@@ -58,14 +58,15 @@ The two **card tables** on Floor 3 can run simultaneously. Each offers eight sea
 
 | Game and location | What you do | Round and result |
 | --- | --- | --- |
-| **Dance-off** · press 9 inside the elevator | Start or join on foot with empty hands. Match 24 cues at 116 BPM with arrows or touch. Shuffle, dip, point and spin are visible to coworkers. | About 10 seconds to join and 25 to dance. Perfect 100, good 60, miss 0. Live scores, hits and combos. Leaving forfeits. A winner wears the crown for 2 minutes. A scored win also grants a permanent reindeer. |
+| **Dance-off** · press 9 inside the elevator | Start or join a local round on foot with empty hands. Match 24 cues at 116 BPM with arrows or touch. Shuffle, dip, point and spin are visible to coworkers. | About 10 seconds to join locally and 25 to dance. Perfect 100, good 60, miss 0. Live scores, hits and combos. Leaving forfeits. The winner wears the crown for 2 minutes. |
 
 ## Competition
 
-The host can prepare **seven formats** across six games. Players can also start Dance-off and tabletop Dot Clash. The host can mark the next round of either for scoring.
+The host can prepare **eight formats** across seven games. Players can also start Dance-off and tabletop Dot Clash. The host can mark the next local round of either for scoring.
 
 | Format | Participants and timing | How placement works |
 | --- | --- | --- |
+| **Dance-off** | Prepare brings everyone eligible to Floor 9. Start begins a shared countdown, then the same 24 cues for everyone. | Highest score wins. Only a scored hosted win earns Santa’s reindeer. Local and hosted rounds share two scoring slots. |
 | **Dot Clash Duel** | Random simultaneous 1v1 pairings with no repeat opponents. For 20 players, up to 19 rounds of 10 matches. With odd attendance the rest rotates. Pick in 8 seconds, then battle for up to 30, 40 or 50 seconds. Host can pause, resume or stop early. | Knockout or higher HP after 5 turns wins. Win 2, draw or rest 1, loss 0. Only completed rounds count. Live standings break ties by total HP difference, then wins. Exact ties share a place. |
 | **This.Cards · Dot Bluff** | Shuffle online participants into balanced tables of 3–8. One turn each, 12 seconds to claim, 10 to vote and 5 to reveal. 4-minute cap. | Each finished table has its own winners. Ordinary office Bluff is unscored. |
 | **This.Cards · The Long Table** | Put everyone online in one 2D room. One turn each, 18 seconds to claim, 10 to vote and 5 to reveal. 15-minute cap. Designed around 20. | One set of standings with a live coin race. Can rank partial results. Both hosted formats require 3 active players at a table and a positive top score for placement. |
@@ -104,7 +105,7 @@ The other four formats are RC, Shootout, Swag and Golf above. They can launch wi
 | Group Photo Booth | Queue for 1–20 avatars. A full team stands in three staggered rows of 7, 6 and 7. The first person operates the shutter. Each person can combine 8 facial expressions with 8 poses and see the group preview change live, even during the 4-second countdown. Everyone gets a copy in their File Cabinet and can download it or pose for a retake. |
 | Floor 3 details | Two conference rooms with dedicated card games and shared whiteboards, lounge gossip, sports and The Dots pinboard. Browse 62 illustrated badges, see historical counts and pin a favorite beside your name for coworkers to see. The board also lists any published winners. |
 | Basement and disco | B1 has 14 labeled racks, fault indicators, cooling, power cabinet, spare shelf, workbench and console. Floor 9 has lounge seating, a DJ booth, illuminated tiles, beams, a mirror ball and synchronized music. |
-| Mounts | Earn a camel in Camel Crossing, a unicorn in a scored Operation Blackout recovery race or Santa’s reindeer in a scored Dance-off. Only the owner can ride, park or take a mount in the elevator. Idle mounts hide after 2 minutes. Call or recall to your current floor with a 15-second cooldown. Earlier prizes stay rideable. |
+| Mounts | Earn a camel in Camel Crossing, a unicorn in a scored Operation Blackout recovery race or Santa’s reindeer in a scored admin-hosted Dance-off. Only the owner can ride, park or take a mount in the elevator. Idle mounts hide after 2 minutes. Call or recall to your current floor with a 15-second cooldown. Earlier prizes stay rideable. |
 | Sound and accessibility | M or the speaker toggles remembered game mute. The game synthesizes radio, disco, kitchen and paper-plane sounds. Touch layouts, keyboard controls, focus handling, live status messages and reduced-motion support vary by activity. |
 
 ## This Dot OS
@@ -133,7 +134,7 @@ Sit at a computer on Floor 1 or 2. The retro desktop has a clock, online count, 
 | People | Search and filter active, idle, online and away players. See floor, activity and join time. Move one person or a whole floor, including to the disco, or gather connected players at reception. |
 | Announcements | Broadcast up to 160 characters. Players get a notification and the browser title changes for up to a minute. |
 | Hosted rounds | Prepare a scored or practice round, open the office-wide waiting screen, check attendance, start or cancel. Track participants, countdowns, progress and last winners. End early, show results and return players to their previous floors. One hosted lobby or match at a time. |
-| Local competitions | Arm or disarm the next player-started Clash or Dance-off. Inspect remaining scored rounds, payout ranges, prize standings, trophies, bests and history. |
+| Local competitions | Allow or disable player-started Dance-offs under Group games. Disabling cancels any active local round without scoring and leaves hosted rounds available. Arm or disarm scoring for the next local Clash or Dance-off. Inspect remaining scored rounds, payout ranges, prize standings, trophies, bests and history. |
 | B1 drill | Start or end the drill separately. Follow the live timer, objective, checklist, action log, mistakes, score and MVP. Add 30 seconds or write a DOT-9 taunt. The drill temporarily takes over the practice terminal. |
 
 **Scope boundaries** · No room creation, public matchmaking, roaming NPCs, built-in player chat, voice or video calling, workday, payroll or paid jobs. Computer opponents are specific to games. The scavenger hunt and older event system have been retired. The old patch-panel repair logic has no current B1 station.

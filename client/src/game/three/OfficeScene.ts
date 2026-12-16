@@ -1686,7 +1686,7 @@ export class OfficeScene {
     const fpActive = this.firstPersonActive();
     if (!fpActive) this.disableFpLight();
     const danceStage = this.localDancing && this.danceDockHeight > 0 &&
-      !state.worldPanel && !state.elevatorOpen && !state.emoteWheel;
+      (!state.worldPanel || state.worldPanel === "dance-off") && !state.elevatorOpen && !state.emoteWheel;
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
     const dockHeight = danceStage ? Math.min(this.danceDockHeight, Math.max(0, height - 150)) : 0;
@@ -1878,7 +1878,7 @@ export class OfficeScene {
     }
     if (danceStage) {
       yaw = 0;
-      pitch = 0.32;
+      pitch = state.worldPanel === "dance-off" ? 0.58 : 0.32;
       distance = Math.max(6.8, 4.8 * height / Math.max(150, height - dockHeight));
       target.set(this.localX, 1.05, this.localZ);
     }

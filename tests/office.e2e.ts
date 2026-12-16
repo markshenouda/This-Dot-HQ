@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import * as THREE from "three";
 import { EMPLOYEES } from "../server/src/employees";
-import { BASEMENT_FLOOR } from "../shared/constants";
+import { BASEMENT_FLOOR, DISCO_FLOOR } from "../shared/constants";
+import type { EventStats } from "../shared/event";
 import { ACTIVITY_MOUNTS } from "../shared/soloGames";
 import { SWAG_CATALOG, SWAG_SPRINT } from "../shared/swagSprint";
 
@@ -1040,6 +1041,106 @@ test("a chair seats one coworker at a time and becomes free when they stand", as
   } finally {
     await guest.request.post("/api/leave");
     await guest.close();
+  }
+});
+
+test("Hosted Dance-off pulls a Dot Clash match and a solo game onto Floor 9 and returns everyone", async ({ page, browser }, info) => {
+  test.setTimeout(90_000);
+  const host = await browser.newPage();
+  const seats = await Promise.all([0, 1].map(() => browser.newPage({ viewport: { width: 800, height: 540 } })));
+  const players = [...seats, page];
+  const button = (name: string) => host.getByRole("button", { name, exact: true });
+  const stats = async (): Promise<EventStats> => (await host.request.get("/api/admin/state")).json();
+  const state = (tab: Page) => tab.evaluate(async () => {
+    const s = (await import("/src/store.ts")).useGame.getState();
+    const me = s.view!.players.find(p => p.id === s.selfId)!;
+    return { panel: s.worldPanel, station: !!s.stationRound, seat: me.seatId, floor: me.floor, scoreboard: s.scoreboard,
+      prompt: s.prompt?.id, cards: s.cards?.clash.players.length, phase: s.cards?.clash.phase, dance: s.view!.danceOff };
+  });
+  try {
+    await host.goto("/admin#group-games");
+    await host.getByLabel("Admin password").fill("DotHQ-Event-2026!");
+    await button("Sign in").click();
+    await host.getByLabel("Start hosted games as practice").check();
+    for (const [i, tab] of seats.entries()) {
+      await enterOffice(tab, ["Jules", "Ash"][i]);
+      const playerId = (await officePlayer(tab)).id;
+      expect((await host.request.post("/api/admin/action", { data: { action: "move", playerId, from: 1, to: 3 } })).ok()).toBe(true);
+      // Relocation clears held keys when the scene consumes the new position.
+      await expect.poll(() => state(tab)).toMatchObject({ floor: 3, prompt: "elevator" });
+      await (await approachTable(tab, true)).click();
+      await tab.getByRole("button", { name: /JOIN OFFICE GAME/ }).press("Enter");
+      await expect.poll(async () => (await state(tab)).cards).toBe(i + 1);
+    }
+    await enterOffice(page, "Sky");
+    await walkToCoordinate(page, 1, "d", "x", 4.43, true);
+    const play = page.getByRole("button", { name: /Play Water Cooler Cup Catch/ });
+    await holdUntil(page, "w", () => expect(play).toBeVisible());
+    await play.click();
+    await expect.poll(() => state(page)).toMatchObject({ panel: "cup-catch", station: true });
+    await seats[0].getByRole("button", { name: /START MATCH/ }).press("Enter");
+    await expect.poll(() => state(seats[1])).toMatchObject({ panel: "card-table", phase: "choosing", cards: 2 });
+    const before = await stats();
+    const ids = (await Promise.all(players.map(officePlayer))).map(p => p.id).sort();
+    await button("Prepare Dance-off").click();
+    await expect(button("Start game")).toBeEnabled();
+    const prepared = await stats();
+    const roundId = prepared.hostedLobby!.id;
+    expect(prepared.danceOff).toMatchObject({ id: roundId, phase: "prepared", players: 3 });
+    for (const tab of players) {
+      await expect.poll(() => state(tab)).toMatchObject({ panel: "dance-off", station: false, cards: 0, seat: "", floor: DISCO_FLOOR,
+        dance: { roundId, hosted: true, phase: "prepared", startsAt: 0, endsAt: 0, notes: [] } });
+      await expect(tab.getByText("Waiting for the host to start the game.")).toBeVisible();
+    }
+    const spots = await Promise.all(players.map(officePlayer));
+    expect(new Set(spots.map(p => [p.x, p.y].join())).size).toBe(3);
+    expect((await host.request.post("/api/admin/action", { data: { action: "end-dance", roundId } })).status()).toBe(409);
+    await host.locator(".admin-group-game").filter({ has: button("Start game") }).screenshot({ path: info.outputPath("dance-admin.png") });
+    await button("Start game").click();
+    await expect(button("End Dance-off")).toBeEnabled();
+    await expect(button("Prepare Basketball Shootout")).toBeDisabled();
+    expect((await host.request.post("/api/admin/action", { data: { action: "prepare-game", game: "rc-race" } })).status()).toBe(409);
+    for (const tab of players) {
+      await expect(tab.getByRole("region", { name: "Dance-off countdown" })).toBeVisible();
+      await expect(tab.getByRole("button", { name: /Leave round|Join dance-off/ })).toHaveCount(0);
+      await tab.keyboard.press("Escape");
+      await tab.evaluate(() => (window as OfficeWindow).__officeNet.danceOff({ action: "leave" }));
+      const { dance } = await state(tab);
+      expect(dance).toMatchObject({ roundId, hosted: true, scored: false });
+      expect(dance.participants.map(p => p.id).sort()).toEqual(ids);
+      expect(dance.notes).toHaveLength(24);
+    }
+    await page.screenshot({ path: info.outputPath("dance-countdown.png") });
+    await button("End Dance-off").click();
+    await expect(button("Prepare Dance-off")).toBeEnabled();
+    const ended = await stats();
+    expect(ended.danceOff).toBeNull();
+    expect(ended.danceResults).toMatchObject({ id: roundId, scored: false, reindeerAwarded: false });
+    expect(ended.danceResults!.standings.filter(p => !p.forfeited)).toHaveLength(3);
+    expect(ended.eventScoring).toEqual(before.eventScoring);
+    for (const tab of players) {
+      await expect.poll(() => state(tab)).toMatchObject({ panel: null, station: false, seat: "", cards: 0,
+        floor: tab === page ? 1 : 3, scoreboard: "dance-off", dance: { phase: "idle" } });
+      await expect(tab.getByRole("dialog", { name: "Dance-off results" })).toBeVisible();
+    }
+    await button("Prepare Dance-off").click();
+    await button("Cancel game").click();
+    await expect(button("Prepare Dance-off")).toBeEnabled();
+    for (const tab of players)
+      await expect.poll(() => state(tab)).toMatchObject({ panel: null, floor: tab === page ? 1 : 3, scoreboard: null });
+    expect((await stats()).danceResults).toEqual(ended.danceResults);
+  } finally {
+    const current = await stats();
+    if (current.hostedLobby?.game === "dance-off")
+      await host.request.post("/api/admin/action", { data: { action: "cancel-game", lobbyId: current.hostedLobby.id } });
+    else if (current.danceOff)
+      await host.request.post("/api/admin/action", { data: { action: "end-dance", roundId: current.danceOff.id } });
+    for (const tab of seats) {
+      await tab.request.post("/api/leave");
+      await tab.close();
+    }
+    await host.request.post("/api/admin/logout");
+    await host.close();
   }
 });
 

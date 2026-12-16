@@ -11,7 +11,7 @@ import type { CardEventResults, CardEventView, CardGameAction, CardGamesView } f
 import type { GroupGolfAction, GroupGolfResults, GroupGolfView } from "./deskGolf";
 import type { PersonalMountAction, PersonalMountState } from "./personalMounts";
 import type { PaperPlaneImpact, PaperPlaneThrowPayload, PaperPlaneView } from "./paperPlanes";
-import type { DanceOffAction, DanceOffView } from "./danceOff";
+import type { DanceOffAction, DanceOffView, HostedDanceResults } from "./danceOff";
 import type { GroupPhoto, PhotoBoothAction, PhotoBoothView } from "./photoBooth";
 import type { GroupRcAction, GroupRcView, RcFrame, RcRaceResults } from "./rcRace";
 import type { EventScoring, EventStanding } from "./eventStandings";
@@ -70,6 +70,7 @@ export interface OfficeView {
   operator: OperatorView | null;
   paperPlanes: PaperPlaneView[];
   danceOff: DanceOffView;
+  danceResults: HostedDanceResults | null;
   photoBooth: PhotoBoothView;
   hostedLobby: HostedGameLobby | null;
   rcRace: GroupRcView | null;

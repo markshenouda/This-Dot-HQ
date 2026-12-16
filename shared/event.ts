@@ -5,6 +5,7 @@ import type { GroupRcSummary, RcRaceResults } from "./rcRace";
 import type { EventGameId, EventScoring, EventStanding, LocalScoredGame } from "./eventStandings";
 import { SHOOTOUT_ID, type ShootoutResults, type ShootoutSummary } from "./basketball";
 import type { GroupSwagResults, GroupSwagSummary } from "./swagSprint";
+import type { HostedDanceResults, HostedDanceSummary } from "./danceOff";
 import { CARD_GAMES, type CardEventFormat, type CardEventResults, type CardEventView } from "./cardGames";
 import { GOLF_ID, type GroupGolfResults, type GroupGolfSummary } from "./deskGolf";
 import type { BlackoutAdmin, HostBlackout } from "./blackout";
@@ -18,6 +19,7 @@ export const HOSTED_GAME_MIN_PLAYERS = {
   "rc-race": 1,
   [SHOOTOUT_ID]: 1,
   "swag-sprint": 1,
+  "dance-off": 1,
   "dot-bluff": CARD_GAMES["dot-bluff"].minPlayers,
   "dot-clash": 2,
   [GOLF_ID]: 1,
@@ -73,6 +75,9 @@ export interface EventStats {
   shootoutResults: ShootoutResults | null;
   swagSprint: GroupSwagSummary | null;
   swagResults: GroupSwagResults | null;
+  danceOff: HostedDanceSummary | null;
+  localDanceEnabled: boolean;
+  danceResults: HostedDanceResults | null;
   cardEvent: CardEventView | null;
   cardEventResults: CardEventResults | null;
   groupGolf: GroupGolfSummary | null;
@@ -101,7 +106,7 @@ interface AdminViewData {
   };
   "group-games": Pick<EventStats, "capacity" | "online" | "hostedLobby" |
     "rcRace" | "rcResults" | "shootout" | "shootoutResults" | "swagSprint" | "swagResults" |
-    "cardEvent" | "cardEventResults" | "groupGolf" | "golfResults"> & { blackoutActive: boolean };
+    "danceOff" | "localDanceEnabled" | "danceResults" | "cardEvent" | "cardEventResults" | "groupGolf" | "golfResults"> & { blackoutActive: boolean };
   "event-standings": Pick<EventStats, "eventStandings" | "eventScoring">;
   players: {
     players: AdminPlayer[];
@@ -129,6 +134,8 @@ export type AdminAction =
   | { action: "end-race"; raceId: string }
   | { action: "end-shootout"; shootoutId: string }
   | { action: "end-swag"; sprintId: string }
+  | { action: "end-dance"; roundId: string }
+  | { action: "set-local-dance"; enabled: boolean }
   | { action: "end-card-event"; eventId: string }
   | { action: "end-golf"; golfId: string }
   | { action: "score-next"; game: LocalScoredGame; enabled: boolean };

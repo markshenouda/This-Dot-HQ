@@ -35,6 +35,7 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
   const round = live?.danceOff;
   const self = live?.players.find((player) => player.id === selfId);
   const onFloor = self?.floor === DISCO_FLOOR && self.connected;
+  const visible = onFloor && (round?.phase !== "idle" || round.localEnabled);
   const participant = round?.participants.find((player) => player.id === selfId);
   const joined = Boolean(participant && !participant.forfeited);
   const playing = onFloor && joined && round?.phase === "dancing";
@@ -68,7 +69,7 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
   }, [playing, blocked]);
 
   useEffect(() => {
-    if (!onFloor) return;
+    if (!visible) return;
     setNow(net.serverNow());
     const interval = round?.phase === "dancing" ? 33 : 200;
     let frame = 0;
@@ -82,7 +83,7 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [onFloor, round?.phase]);
+  }, [visible, round?.phase]);
 
   useEffect(() => {
     attempts.current = { roundId: round?.roundId ?? "", notes: new Set() };
@@ -94,7 +95,7 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
     const state = useGame.getState();
     const live = net.latest?.danceOff;
     const dancer = live?.participants.find((player) => player.id === net.selfId);
-    if (blocked || !net.connected || document.hidden || state.worldPanel || state.elevatorOpen || state.emoteWheel ||
+    if (blocked || !net.connected || document.hidden || (state.worldPanel && state.worldPanel !== "dance-off") || state.elevatorOpen || state.emoteWheel ||
       live?.phase !== "dancing" || !dancer || dancer.forfeited) return;
     const at = net.serverNow();
     if (at >= live.endsAt || performance.now() - lastStepAt.current < DANCE_OFF.stepCooldownMs) return;
@@ -135,7 +136,7 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [playing, blocked, hit]);
 
-  if (!self || !onFloor || !round || blocked) return null;
+  if (!self || !visible || !round || blocked || round.phase === "prepared") return null;
   const mount = mountForRider(live, selfId);
   const canJoin = !self.seatId && !mount && !self.food && !self.drinking && self.eatingUntil <= now;
   const busyReason = mount ? "Hop off your ride to dance." : self.seatId ? "Stand up to join the dance floor." : "Finish or put away your food and drink to dance.";
@@ -155,17 +156,17 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
     <button type="button" className="dance-primary" disabled={!canJoin || !net.connected} onClick={start}>Start dance-off</button>
   </section>;
 
-  if (round.phase === "joining") return <section className="dance-lobby" aria-label="Join the dance-off">
+  if (round.phase === "joining") return <section className="dance-lobby" aria-label={round.hosted ? "Dance-off countdown" : "Join the dance-off"}>
     <header className="dance-heading"><div><span className="dance-eyebrow">{round.scored ? "SCORED DANCE-OFF" : "PRACTICE DANCE-OFF"}</span><h2>The floor is yours</h2></div>
       <span className="dance-countdown" aria-label={`Starts in ${seconds(round.startsAt - now)} seconds`}>{seconds(round.startsAt - now)}<small>seconds</small></span>
     </header>
-    <p>Each arrow performs a different dance move. Match the beat to win the disco crown for 2 minutes.
-      {round.scored && " The winner also earns a reindeer to keep."}</p>
-    <div className="dance-join-row"><span role="status">{dancers.length} {dancers.length === 1 ? "dancer" : "dancers"} ready{joined ? " · You're in!" : " · Everyone here can join"}</span>
-      {joined ? <button type="button" className="dance-secondary" onClick={() => net.danceOff({ action: "leave" })}>Leave round</button> :
-        <button type="button" className="dance-primary" disabled={!canJoin || !net.connected} onClick={start}>Join dance-off</button>}
+    <p>Press the matching arrow key or tap as each arrow reaches the line. Win the disco crown for 2 minutes.
+      {round.hosted && round.scored && " If at least two dancers attempt a step, the winner also earns Santa’s reindeer."}</p>
+    <div className="dance-join-row"><span role="status">{dancers.length} {dancers.length === 1 ? "dancer" : "dancers"} ready{joined ? " · You're in!" : !round.hosted && " · Everyone here can join"}</span>
+      {!round.hosted && (joined ? <button type="button" className="dance-secondary" onClick={() => net.danceOff({ action: "leave" })}>Leave round</button> :
+        <button type="button" className="dance-primary" disabled={!canJoin || !net.connected} onClick={start}>Join dance-off</button>)}
     </div>
-    {!joined && !canJoin && <p className="dance-note">{busyReason}</p>}
+    {!round.hosted && !joined && !canJoin && <p className="dance-note">{busyReason}</p>}
     <div className="dance-ready-names">{dancers.map((player) => <span key={player.id}>{player.name}</span>)}</div>
   </section>;
 
@@ -174,10 +175,9 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
     return <section className="dance-lobby dance-results" aria-label="Dance-off results">
       <header className="dance-heading"><div><span className="dance-eyebrow">{round.scored ? "SCORED ROUND RESULTS" : "DANCE-OFF RESULTS"}</span>
         <h2 role="status">{winner ? `♛ ${winner.name} takes the crown!` : "One more groove?"}</h2></div></header>
-      <p>{winner ? "The disco crown is theirs for 2 minutes." : "No scored steps this round. The crown is waiting for its next dancer."}
-        {round.reindeerAwarded && " They also won a personal reindeer!"}</p>
+      <p>{winner ? "The disco crown is theirs for 2 minutes." : "No scored steps this round. The crown is waiting for its next dancer."}</p>
       <Leaderboard participants={round.participants} selfId={selfId} winnerId={round.winnerId} />
-      <span className="dance-note">Next round available in {seconds(round.resultsUntil - now)}s</span>
+      {round.localEnabled && <span className="dance-note">Next round available in {seconds(round.resultsUntil - now)}s</span>}
     </section>;
   }
 
@@ -197,7 +197,7 @@ export function DanceOffHud({ blocked }: { blocked: boolean }) {
     <header className="dance-heading"><div>
       <h2>{participant!.score}<small> points</small><span className="dance-combo">{participant!.combo} combo</span></h2></div>
       <div className="dance-round-meta"><span>{Math.min(completed + 1, round.notes.length)} / {round.notes.length} steps · {seconds(round.endsAt - now)}s</span>
-        <button type="button" className="dance-secondary" onClick={() => net.danceOff({ action: "leave" })}>Leave round</button></div>
+        {!round.hosted && <button type="button" className="dance-secondary" onClick={() => net.danceOff({ action: "leave" })}>Leave round</button>}</div>
     </header>
     <div className="dance-track" aria-hidden="true">
       <div className="dance-hit-zone" /><div className="dance-hit-line" /><span className="dance-hit-label">HIT HERE</span>

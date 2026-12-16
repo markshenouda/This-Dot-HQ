@@ -14,6 +14,27 @@ async function join(page: Page, name: string) {
 
 const openComputer = approachComputer;
 
+test("Escape closes the computer first, then stands up from the cubicle", async ({ page }) => {
+  await join(page, "DeskVisitor");
+  await openComputer(page);
+  const player = () => page.evaluate(() => {
+    const { __officeNet: net } = window as unknown as { __officeNet: typeof import("../client/src/game/net").net };
+    return net.latest!.players.find(entry => entry.id === net.selfId)!;
+  });
+  await expect.poll(player).toMatchObject({ usingComputer: true });
+  const seated = await player();
+
+  await page.keyboard.press("Escape");
+  const stand = page.getByRole("button", { name: /Stand up/ });
+  await expect(stand.locator("kbd")).toHaveText("Esc");
+  await expect.poll(player).toMatchObject({ seatId: seated.seatId, usingComputer: false });
+
+  await page.keyboard.press("Escape");
+  await expect.poll(player).toMatchObject({ seatId: "", usingComputer: false });
+  expect(await player()).not.toMatchObject({ x: seated.x, y: seated.y });
+  await expect(stand).toBeHidden();
+});
+
 test("the workstation preserves legacy notes, checklists, window layout and wallpaper across visits", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

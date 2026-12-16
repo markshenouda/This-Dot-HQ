@@ -8,6 +8,7 @@ import { OFFICE_FLOOR_IDS, floorLabel, type FloorId } from "@shared/constants";
 import { RC_ROUND_MS } from "@shared/rcRace";
 import { BASKETBALL, SHOOTOUT_ID, SHOOTOUT_ROUND_MS } from "@shared/basketball";
 import { SWAG_ROUND_MS, SWAG_SPRINT, formatSwagAccuracy } from "@shared/swagSprint";
+import { DANCE_OFF } from "@shared/danceOff";
 import { CARD_EVENT_DURATION_MS, LONG_TABLE_DURATION_MS } from "@shared/cardGames";
 import { DUEL, DUEL_SECONDS, DUEL_TITLE, maxDuelRounds, type DuelSeconds } from "@shared/duel";
 import { GOLF_ID, GOLF_ROUND_MS, GOLF_TITLE } from "@shared/deskGolf";
@@ -409,6 +410,8 @@ export default function AdminDashboard() {
     const topShooters = stats.shootoutResults?.standings.filter((row) => row.place === 1) ?? [];
     const swagSprint = lobby ? null : stats.swagSprint;
     const topPackers = stats.swagResults?.standings.filter((row) => row.place === 1) ?? [];
+    const danceOff = lobby ? null : stats.danceOff;
+    const danceWinner = stats.danceResults?.standings.find(row => row.id === stats.danceResults?.winnerId);
     const cardEvent = lobby ? null : stats.cardEvent;
     const cardWinners = stats.cardEventResults?.tables.flatMap(({ standings }) => standings.filter((row) => row.place === 1));
     const cardWinnerNames = cardWinners?.map(({ name }) => name) ?? [];
@@ -423,7 +426,7 @@ export default function AdminDashboard() {
     const rounds = Math.min(roundLimit, lobby?.duel?.rounds ?? roundCount);
     const duelSeconds = lobby?.duel?.seconds ?? seconds;
     const duration = rounds * (duelSeconds + DUEL.pickMs / 1000);
-    const canPrepareGame = !stats.blackoutActive && !busy && !lobby && !race && !shootout && !swagSprint && !cardEvent && !golf;
+    const canPrepareGame = !stats.blackoutActive && !busy && !lobby && !race && !shootout && !swagSprint && !danceOff && !cardEvent && !golf;
     const gameSetup = (game: HostedGameId) => {
       if (lobby?.game !== game) return (
         <button type="button" disabled={!canPrepareGame}
@@ -526,6 +529,32 @@ export default function AdminDashboard() {
         </div>
         <div className="admin-panel-head admin-group-game">
           <div>
+            <h2>Dance-off</h2>
+            <p>Bring everyone to Floor 9 for {DANCE_OFF.noteCount} steps at {DANCE_OFF.bpm} BPM. Only a scored hosted win earns Santa’s reindeer.</p>
+            <p>Local and hosted rounds share the prize coin limit. At least two dancers must attempt a step for prizes.</p>
+            {stats.danceResults && <p>{danceWinner
+              ? `Last winner · ${danceWinner.name} · ${danceWinner.score} points`
+              : "No scored steps in the last Dance-off."}</p>}
+            <label className="admin-practice-toggle admin-local-dance">
+              <input type="checkbox" checked={stats.localDanceEnabled} disabled={busy} aria-describedby="local-dance-help"
+                onChange={event => void runAction({ action: "set-local-dance", enabled: event.target.checked })} />
+              Allow player-started Dance-offs
+            </label>
+            <p id="local-dance-help">Turning this off cancels any player-started round without scoring. Hosted rounds stay available.</p>
+          </div>
+          {danceOff ? (
+            <div className="admin-race-controls">
+              <span className="admin-player-status" role="status">
+                {danceOff.phase === "countdown" ? "Starting" : "In progress"}
+                {" · "}{danceOff.players} {danceOff.players === 1 ? "dancer" : "dancers"}
+              </span>
+              <button type="button" className="admin-secondary" disabled={busy}
+                onClick={() => void runAction({ action: "end-dance", roundId: danceOff.id })}>End Dance-off</button>
+            </div>
+          ) : gameSetup("dance-off")}
+        </div>
+        <div className="admin-panel-head admin-group-game">
+          <div>
             <h2>This.Cards</h2>
             <p>Dot Bluff seats everyone at tables of 3–8 for {CARD_EVENT_DURATION_MS / 60_000} minutes. The Long Table seats everyone in one room for {LONG_TABLE_DURATION_MS / 60_000} minutes, one speaking turn each.</p>
             {!duelResults && cardWinnerNames.length ? <p>Last winners · {cardWinnerLabel}</p> : null}
@@ -614,7 +643,7 @@ export default function AdminDashboard() {
         <div className="admin-panel-head">
           <div>
             <h2 id="event-standings-title">Event leaderboard</h2>
-            <p>Ranked by prize coins from scored rounds. Hosted games switch to practice once their scored rounds are complete. Scored winners earn a unicorn in Operation Blackout or a reindeer in the Dance-off.</p>
+            <p>Ranked by prize coins from scored rounds. Hosted games switch to practice once their scored rounds are complete. Scored winners earn a unicorn in Operation Blackout or a reindeer in a hosted Dance-off.</p>
           </div>
         </div>
         <EventLeaderboard standings={stats.eventStandings ?? []} />

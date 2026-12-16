@@ -105,7 +105,7 @@ export const PERSONAL_MOUNTS = {
   reindeer: {
     name: "reindeer",
     icon: "🦌",
-    hint: "Win a scored Dance-off on Floor 9.",
+    hint: "Win a scored Dance-off hosted by an admin.",
   },
 } as const;
 

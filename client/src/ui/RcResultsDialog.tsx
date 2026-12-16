@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { BASKETBALL, SHOOTOUT_ID, type ShootoutResults } from "@shared/basketball";
 import { formatRcTime, RC_BONUS_BUMP_LIMIT, RC_LAPS, rcPlace, type RcRaceResults } from "@shared/rcRace";
 import { formatSwagAccuracy, type GroupSwagResults } from "@shared/swagSprint";
+import { DANCE_OFF } from "@shared/danceOff";
 import { CARD_EVENT_TITLE, type CardEventResults } from "@shared/cardGames";
 import { GOLF_ID, GOLF_MAX_STROKES, GOLF_TITLE, type GroupGolfResults } from "@shared/deskGolf";
 import { EVENT_PERFORMANCE_BONUS, EVENT_SCORED_ROUNDS, eventRoundCoinCap, eventRoundCoinRange, type EventGameId } from "@shared/eventStandings";
@@ -150,6 +151,33 @@ export function ShootoutResultsDialog() {
         <PayoutRanges game={SHOOTOUT_ID} />
         <p>The performance bonus depends on baskets made. One scored shootout is worth up to {eventRoundCoinCap(SHOOTOUT_ID)} coins.</p>
       </details>
+    </MatchResultsDialog>
+  );
+}
+
+export function DanceResultsDialog() {
+  const open = useGame(state => state.scoreboard === "dance-off");
+  const results = useGame(state => state.view?.danceResults);
+  const selfId = useGame(state => state.selfId);
+  if (!open || !results) return null;
+  const winner = results.standings.find(row => row.id === results.winnerId);
+  return (
+    <MatchResultsDialog title="Dance-off results" game="Floor 9" status="Round complete" scored={results.scored}
+      headline={winner ? `${winner.name} wins the disco crown for 2 minutes${results.reindeerAwarded ? " and Santa’s reindeer to keep" : ""}!` : "No scored steps this round"}>
+      <div className="rc-result-table-wrap">
+        <table className="rc-result-table" aria-label="Final Dance-off standings">
+          <thead><tr><th scope="col">Place</th><th scope="col">Dancer</th><th scope="col">Points</th>
+            <th scope="col">Hits</th><th scope="col">Best combo</th><th scope="col">Coins</th></tr></thead>
+          <tbody>{results.standings.map((row, index) => (
+            <tr key={row.id} className={row.id === results.winnerId ? "is-winner" : undefined}>
+              <td>{row.score && !row.forfeited ? rcPlace(index + 1) : "—"}</td>
+              <th scope="row">{row.name}{row.id === selfId && <small>You</small>}{row.forfeited && <small>Withdrew</small>}</th>
+              <td>{row.score}</td><td>{row.hits} / {DANCE_OFF.noteCount}</td><td>{row.bestCombo}</td>
+              <td>{row.coins ? `+${row.coins}` : "0"}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
     </MatchResultsDialog>
   );
 }

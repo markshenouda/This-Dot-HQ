@@ -57,7 +57,7 @@ export function EventScoringTable({ scoring, onScoreNext, busy }: {
   return <details className="event-scoring">
     <summary>Scoring and round limits</summary>
     <p>Each player can earn up to {EVENT_TOTAL_COIN_BUDGET} prize coins across the event. The placement ranges include the performance bonus for one scored round.</p>
-    <p>Win a scored Operation Blackout race for a unicorn and one extra coin. Win a scored Dance-off for a reindeer. Camel Crossing awards a camel for three crossings in one run.</p>
+    <p>Win a scored Operation Blackout race for a unicorn and one extra coin. Win a scored Dance-off hosted by an admin for a reindeer. Camel Crossing awards a camel for three crossings in one run.</p>
     <div className="event-board-scroll" tabIndex={0} role="region" aria-label="Multiplayer payout table">
       <table className="event-board event-scoring-table">
         <thead><tr><th scope="col">Game</th><th scope="col">Rounds scored</th><th scope="col">Game cap</th><th scope="col">1st</th>

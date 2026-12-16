@@ -136,7 +136,7 @@ interface Presence {
   /** A page close is waiting for a short refresh grace before removal. */
   exitAt: number;
   activity: string;
-  beforeGame?: Pick<PlayerState, "floor" | "x" | "y" | "dir">;
+  beforeGame?: Pick<PlayerState, "floor" | "x" | "y" | "dir"> & { food?: PlayerState["food"] };
   atConsole?: boolean;
   lastTap?: number;
   root?: boolean;
@@ -221,7 +221,8 @@ export class EventEngine {
   );
   readonly danceOff = new DanceOff(this.state, (id, text) => this.toast(this.client(id), text), this.recordGame,
     () => this.eventStandings.takeArmed("dance-off"),
-    (id) => this.awardScoredMount(this.profileIds.get(id), "dance-off"));
+    (id) => this.awardScoredMount(this.profileIds.get(id), "dance-off"),
+    (id, floor, spot) => this.relocate(id, floor, spot));
   private photoBooth = new PhotoBooth(
     this.state,
     (id, photo) => this.transport.send(id, "photo-booth:photo", photo),
@@ -270,6 +271,7 @@ export class EventEngine {
     if (this.rcRace.has(id)) return "Group RC race";
     if (this.shootout.has(id)) return "Basketball Shootout";
     if (this.swagSprint.has(id)) return "Swag Box Sprint";
+    if (this.danceOff.has(id)) return EVENT_GAMES["dance-off"];
     if (this.golf.has(id)) return GOLF_TITLE;
     if (this.cards.inDuel(id)) return DUEL_TITLE;
     if (this.cards.inEvent(id)) return this.cards.inLongTable(id) ? LONG_TABLE_TITLE : CARD_EVENT_TITLE;
@@ -278,7 +280,7 @@ export class EventEngine {
 
   get hostedGameRunning(): boolean {
     return this.blackout.active || this.rcRace.running || this.shootout.running ||
-      this.swagSprint.running || this.cards.eventRunning || this.golf.running;
+      this.swagSprint.running || this.danceOff.running || this.cards.eventRunning || this.golf.running;
   }
 
   get positioningPlayers(): boolean {
@@ -309,6 +311,7 @@ export class EventEngine {
     "rc-race": this.rcRace,
     [SHOOTOUT_ID]: this.shootout,
     "swag-sprint": this.swagSprint,
+    "dance-off": this.danceOff,
     "dot-bluff": this.cards,
     "dot-clash": this.cards,
     [GOLF_ID]: this.golf,
@@ -598,6 +601,7 @@ export class EventEngine {
     this.rcRace.join(id, player);
     this.shootout.join(id, player);
     this.swagSprint.join(id, player);
+    this.danceOff.join(id, player);
     this.golf.join(id, player);
     this.cards.syncSeats(this.waitingGame);
   }
@@ -634,7 +638,7 @@ export class EventEngine {
       this.withdraw(id);
       this.relocate(id, presence.beforeGame.floor);
     }
-    this.danceOff.release(id);
+    if (!this.danceOff.running) this.danceOff.release(id);
     this.photoBooth.release(id);
     this.paperPlanes.release(id);
     this.releasePersonalMount(id);
@@ -661,7 +665,6 @@ export class EventEngine {
   }
   private removePlayer(id: string) {
     this.withdraw(id);
-    this.danceOff.release(id);
     this.photoBooth.release(id);
     this.paperPlanes.release(id, true);
     this.releasePersonalMount(id);
@@ -727,7 +730,6 @@ export class EventEngine {
       if (presence.atConsole) this.advanceMachine(presence.lastSeenAt);
       const personal = mountForRider(this.state, id);
       presence.activity = this.hostedActivity(id) ?? (
-        this.danceOff.isDancing(id) ? "Dance-off" :
         personal ? `Riding ${personalMountLabel(personal.ownerName, personal.kind)}` :
         activity === "computer" ? "Computer" :
         activity === "photo-booth" ? "Photo Booth" :
@@ -761,6 +763,10 @@ export class EventEngine {
     }
     if (type === "cards" && this.cards.inEvent(id)) {
       this.cards.handle(id, payload, presence.lastSeenAt);
+      return;
+    }
+    if (type === "dance-off" && this.danceOff.has(id)) {
+      this.danceOff.handle(id, payload, presence.lastSeenAt);
       return;
     }
     if (this.hostedActivity(id)) return;
@@ -939,6 +945,7 @@ export class EventEngine {
       })),
       paperPlanes: this.paperPlanes.view,
       danceOff: this.danceOff.view,
+      danceResults: this.danceOff.results,
       photoBooth: this.photoBooth.view,
       hostedLobby: this.waitingGame,
       rcRace: this.rcRace.view,
@@ -988,6 +995,7 @@ export class EventEngine {
           endsAt: p.security.endsAt, completed: p.security.completed },
         activity: p.security ? (p.security.escort ? "Security escort" :
           p.security.completed === TRAINING.length ? "Training complete" : "Conduct training") :
+          this.danceOff.isDancing(id) ? "Dance-off" :
           this.hostedActivity(id) ?? (seatById(p.seatId, p.floor)?.kind === "capsule" ? "Sleeping" : presence.activity),
         status,
         joinedAt: presence.joinedAt,
@@ -1015,6 +1023,9 @@ export class EventEngine {
       shootoutResults: this.shootout.results,
       swagSprint: this.swagSprint.summary,
       swagResults: this.swagSprint.results,
+      danceOff: this.danceOff.summary,
+      localDanceEnabled: this.danceOff.localEnabled,
+      danceResults: this.danceOff.results,
       cardEvent: this.cards.eventView,
       cardEventResults: this.cards.eventResults,
       groupGolf: this.golf.summary,
@@ -2015,6 +2026,7 @@ export class EventEngine {
     this.rcRace.leave(id);
     this.shootout.leave(id);
     this.swagSprint.leave(id);
+    this.danceOff.release(id);
     this.golf.leave(id);
     if (this.positioningPlayers) this.cards.syncSeats(this.waitingGame, id);
     else this.cards.leaveEvent(id);
@@ -2032,7 +2044,7 @@ export class EventEngine {
     return moving.length;
   }
 
-  private relocate(id: string, floor: FloorId): void {
+  private relocate(id: string, floor: FloorId, danceSpot?: { x: number; y: number }): void {
     const player = this.state.players.get(id);
     if (!player || player.security) return;
     const cardSeat = player.floor === CARD_FLOOR && isCardTableSeat(player.seatId);
@@ -2040,7 +2052,7 @@ export class EventEngine {
     if (cardSeat && player.seatId) this.cards.remove(id);
     this.chairApproaches.delete(id);
     this.paperPlanes.release(id);
-    this.danceOff.release(id);
+    if (!this.danceOff.running) this.danceOff.release(id);
     this.photoBooth.release(id);
     this.releasePersonalMount(id);
     this.kitchen.release(id);
@@ -2060,7 +2072,14 @@ export class EventEngine {
     // standing spot on return instead of stacking everyone at the lift.
     if (game) presence.beforeGame ??= { floor: player.floor, x: player.x, y: player.y, dir: player.dir };
     else delete presence.beforeGame;
-    if (!game && origin?.floor === floor && isWalkable(origin.x, origin.y, PLAYER_RADIUS, floor)) {
+    if (danceSpot) {
+      if (presence.beforeGame) presence.beforeGame.food = player.food;
+      player.food = null;
+      player.floor = floor;
+      player.x = danceSpot.x;
+      player.y = danceSpot.y;
+      player.dir = "down";
+    } else if (!game && origin?.floor === floor && isWalkable(origin.x, origin.y, PLAYER_RADIUS, floor)) {
       Object.assign(player, origin);
     } else if (floor !== player.floor) {
       player.floor = floor;
@@ -2068,6 +2087,7 @@ export class EventEngine {
       player.y = ELEVATOR.z;
       player.dir = "left";
     }
+    if (!game && origin?.food) player.food = origin.food;
     this.lastMove.set(id, { x: player.x, y: player.y, at: Date.now() });
     presence.activity = game ?? "Exploring";
     presence.atConsole = false;

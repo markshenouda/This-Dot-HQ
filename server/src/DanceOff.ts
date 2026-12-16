@@ -1,10 +1,11 @@
-import { DISCO_FLOOR } from "../../shared/constants";
+import { DISCO_FLOOR, type FloorId } from "../../shared/constants";
 import { mountForRider } from "../../shared/personalMounts";
 import {
   DANCE_DIRECTIONS, DANCE_OFF, createDanceNotes,
   type DanceOffAction, type DanceOffParticipant, type DanceOffView,
+  type HostedDanceResults, type HostedDanceSummary,
 } from "../../shared/danceOff";
-import type { OfficeState } from "./state";
+import type { OfficeState, PlayerState } from "./state";
 import type { RecordGame } from "./EventStandings";
 
 interface Dancer extends DanceOffParticipant {
@@ -12,21 +13,35 @@ interface Dancer extends DanceOffParticipant {
   played?: boolean;
   timingError: number;
   joinedOrder: number;
+  returnFloor?: FloorId;
 }
+type DanceRound = Omit<DanceOffView, "participants" | "localEnabled">;
 interface SavedDanceOff {
-  round: Omit<DanceOffView, "participants">;
+  localEnabled?: boolean;
+  round: DanceRound;
   dancers: Dancer[];
+  results?: HostedDanceResults | null;
 }
 
-const idleRound = (): Omit<DanceOffView, "participants"> => ({
+const idleRound = (): DanceRound => ({
   phase: "idle", roundId: "", startsAt: 0, endsAt: 0, resultsUntil: 0,
   notes: [], winnerId: null, crown: null,
 });
 
+// The lit floor is 10 by 9 metres, centred on (-1, -1). Fill from the
+// middle out, leaving alternate spaces free until the crowd needs them.
+const danceSpots = Array.from({ length: 100 }, (_, i) => {
+  const col = i % 10, row = Math.floor(i / 10);
+  const x = col - 4.5 + (row % 4 < 2 ? 0.4 : -0.4), z = (row - 4.5) * 0.9;
+  return { x: x - 1, y: z - 1, priority: (col % 2 + row % 2) * 100 + x * x + 2.5 * z * z };
+}).sort((a, b) => a.priority - b.priority);
+
 /** A shared routine: the server owns membership, timing, scores and the crown. */
 export class DanceOff {
+  private allowLocal = true;
   private round = idleRound();
   private dancers = new Map<string, Dancer>();
+  private lastResults: HostedDanceResults | null = null;
 
   constructor(
     private readonly state: OfficeState,
@@ -34,15 +49,17 @@ export class DanceOff {
     private readonly recordGame: RecordGame,
     private readonly scoreRound: () => boolean,
     private readonly awardReindeer: (id: string) => boolean,
+    private readonly place: (id: string, floor: FloorId, spot?: { x: number; y: number }) => void,
   ) {}
 
   get view(): DanceOffView {
     return {
       ...this.round,
+      localEnabled: this.allowLocal,
       participants: [...this.dancers.values()]
         .sort((a, b) => Number(a.forfeited) - Number(b.forfeited) || b.score - a.score || b.hits - a.hits ||
           b.bestCombo - a.bestCombo || a.timingError - b.timingError || a.joinedOrder - b.joinedOrder)
-        .map(({ attempted: _attempted, played: _played, timingError: _timing, joinedOrder: _order, ...participant }) => participant),
+        .map(({ attempted: _attempted, played: _played, timingError: _timing, joinedOrder: _order, returnFloor: _floor, ...participant }) => participant),
     };
   }
 
@@ -50,9 +67,85 @@ export class DanceOff {
     return this.round.phase === "dancing" && this.dancers.get(id)?.forfeited === false;
   }
 
+  // Local rounds never reserve the office or block the host's next game.
+  get running(): boolean { return this.round.hosted === true; }
+  has(id: string): boolean { return this.running && this.dancers.get(id)?.forfeited === false; }
+  get results() { return this.lastResults; }
+  get localEnabled() { return this.allowLocal; }
+
+  setLocalEnabled(enabled: boolean): void {
+    this.allowLocal = enabled;
+    if (enabled || this.running || (this.round.phase !== "joining" && this.round.phase !== "dancing")) return;
+    for (const dancer of this.dancers.values()) {
+      if (!dancer.forfeited) this.toast(dancer.id, "The host turned off player-started Dance-offs. This round was canceled.");
+    }
+    this.reset();
+  }
+
+  get summary(): HostedDanceSummary | null {
+    if (!this.running) return null;
+    return {
+      id: this.round.roundId,
+      phase: this.round.phase === "prepared" ? "prepared" : this.round.phase === "joining" ? "countdown" : "dancing",
+      players: [...this.dancers.values()].filter(d => !d.forfeited).length,
+    };
+  }
+
+  prepare(roundId: string, scored: boolean): void {
+    this.reset();
+    this.round = { ...this.round, phase: "prepared", hosted: true, roundId, scored };
+  }
+
+  join(id: string, player: PlayerState, now = Date.now()): void {
+    if (!this.running || this.dancers.has(id) || (this.round.startsAt && now >= this.round.startsAt)) return;
+    const dancer = this.addDancer(id, player.name);
+    dancer.returnFloor = player.floor;
+    this.place(id, DISCO_FLOOR, danceSpots[dancer.joinedOrder]);
+  }
+
+  start(now: number): boolean {
+    if (this.round.phase !== "prepared" || !this.dancers.size) return false;
+    this.countdown(now, DANCE_OFF.hostedCountdownMs);
+    return true;
+  }
+
+  end(roundId: string, now = Date.now()): boolean {
+    if (!this.running || !this.round.startsAt || this.round.roundId !== roundId) return false;
+    this.finish(now);
+    return true;
+  }
+
+  private countdown(now: number, duration: number) {
+    const beatMs = 60_000 / DANCE_OFF.bpm;
+    const startsAt = Math.ceil((now + duration) / beatMs) * beatMs;
+    this.round = {
+      ...this.round, phase: "joining", startsAt,
+      notes: createDanceNotes(startsAt, this.round.roundId),
+      endsAt: startsAt + DANCE_OFF.noteCount * DANCE_OFF.noteSpacingMs +
+        DANCE_OFF.hitWindowMs + DANCE_OFF.latencyAllowanceMs,
+    };
+  }
+
+  private addDancer(id: string, name: string): Dancer {
+    const taken = new Set([...this.dancers.values()].map(d => d.joinedOrder));
+    let joinedOrder = 0;
+    // Reuse vacated spots during setup. Local rounds break ties by arrival.
+    if (this.running) {
+      while (taken.has(joinedOrder)) joinedOrder++;
+    } else joinedOrder = Math.max(-1, ...taken) + 1;
+    const dancer: Dancer = {
+      id, name, score: 0, hits: 0, combo: 0, bestCombo: 0, forfeited: false,
+      lastHit: null, lastMove: null, attempted: [], timingError: 0, joinedOrder,
+    };
+    this.dancers.set(id, dancer);
+    return dancer;
+  }
+
   handle(id: string, action: DanceOffAction, now = Date.now()): void {
     this.tick(now);
     if (!action || typeof action !== "object") return;
+    // Only the host controls membership in an office-wide round.
+    if (this.running && action.action !== "step" && action.action !== "hit") return;
     if (action.action === "leave") { this.release(id, now); return; }
     const player = this.state.players.get(id);
     if (!player?.connected || player.floor !== DISCO_FLOOR) return;
@@ -61,33 +154,23 @@ export class DanceOff {
       return;
     }
     if (action.action !== "start" && action.action !== "join") return;
+    if (!this.allowLocal) {
+      this.toast(id, "Player-started Dance-offs are turned off.");
+      return;
+    }
     if (player.seatId || player.usingComputer || player.drinking || player.eatingUntil || player.food || mountForRider(this.state, id)) {
       this.toast(id, "Stand up, hop off your ride, and put away your food to join the dance-off.");
       return;
     }
     if (this.round.phase === "idle" && action.action === "start") {
-      const beatMs = 60_000 / DANCE_OFF.bpm;
-      const startsAt = Math.ceil((now + DANCE_OFF.joinMs) / beatMs) * beatMs;
-      const roundId = crypto.randomUUID();
-      this.round = {
-        ...idleRound(), crown: this.round.crown, phase: "joining", roundId, startsAt,
-        scored: this.scoreRound(),
-        notes: createDanceNotes(startsAt, roundId),
-        endsAt: startsAt + DANCE_OFF.noteCount * DANCE_OFF.noteSpacingMs +
-          DANCE_OFF.hitWindowMs + DANCE_OFF.latencyAllowanceMs,
-      };
-      this.dancers.clear();
+      this.round = { ...this.round, roundId: crypto.randomUUID(), scored: this.scoreRound() };
+      this.countdown(now, DANCE_OFF.joinMs);
     }
     if (this.round.phase !== "joining") {
       this.toast(id, this.round.phase === "dancing" ? "This dance-off is underway. Join the next round!" : "Wait for the next dance-off to open.");
       return;
     }
-    if (this.dancers.has(id)) return;
-    this.dancers.set(id, {
-      id, name: player.name, score: 0, hits: 0, combo: 0, bestCombo: 0, forfeited: false,
-      lastHit: null, lastMove: null, attempted: [], timingError: 0,
-      joinedOrder: Math.max(-1, ...[...this.dancers.values()].map((dancer) => dancer.joinedOrder)) + 1,
-    });
+    if (!this.dancers.has(id)) this.addDancer(id, player.name);
   }
 
   private step(id: string, action: Extract<DanceOffAction, { action: "step" | "hit" }>, now: number): void {
@@ -137,7 +220,9 @@ export class DanceOff {
   tick(now = Date.now()): void {
     if (this.round.crown && (now >= this.round.crown.expiresAt || !this.state.players.has(this.round.crown.playerId)))
       this.round.crown = null;
-    if (this.round.phase === "joining" || this.round.phase === "dancing") {
+    // Hosted rosters survive a temporary disconnect. The engine withdraws
+    // players explicitly on exit, security or an admin move.
+    if (!this.running && (this.round.phase === "joining" || this.round.phase === "dancing")) {
       for (const dancer of this.dancers.values()) {
         const player = this.state.players.get(dancer.id);
         if (!player?.connected || player.floor !== DISCO_FLOOR || player.seatId || player.usingComputer ||
@@ -155,6 +240,7 @@ export class DanceOff {
     if (this.round.phase === "joining" && now >= this.round.startsAt) {
       this.round.phase = "dancing";
       for (const dancer of this.dancers.values()) {
+        if (dancer.forfeited) continue;
         const player = this.state.players.get(dancer.id);
         if (player) player.moving = false;
       }
@@ -194,11 +280,23 @@ export class DanceOff {
       this.round.scored = awards.scored;
       for (const dancer of this.dancers.values()) dancer.coins = awards.coins.get(dancer.id) ?? 0;
     } else this.round.scored = false;
-    if (winner) {
-      this.round.crown = { playerId: winner.id, expiresAt: now + DANCE_OFF.crownMs };
-      // A new mount already announces the winner to the whole office.
-      if (this.round.scored) this.round.reindeerAwarded = this.awardReindeer(winner.id);
-      if (this.round.reindeerAwarded) return;
+    if (winner) this.round.crown = { playerId: winner.id, expiresAt: now + DANCE_OFF.crownMs };
+    if (this.running) {
+      const { roundId, scored, winnerId } = this.round;
+      const standings = participants.map(({ id, name, score, hits, bestCombo, forfeited }) =>
+        ({ id, name, score, hits, bestCombo, forfeited, coins: this.dancers.get(id)?.coins ?? 0 }));
+      const dancers = [...this.dancers.values()];
+      // Release the roster before relocating. Spawn the prize beside its
+      // owner on their return floor, even if the host ended the game early.
+      this.reset();
+      for (const dancer of dancers) {
+        if (!dancer.forfeited && dancer.returnFloor !== undefined) this.place(dancer.id, dancer.returnFloor);
+      }
+      this.lastResults = {
+        id: roundId, scored, winnerId, standings,
+        reindeerAwarded: scored && winnerId !== null && this.awardReindeer(winnerId),
+      };
+    } else if (winner) {
       for (const [id, player] of this.state.players) {
         if (player.connected && player.floor === DISCO_FLOOR)
           this.toast(id, `${winner.name} wins the dance-off! The disco crown is theirs for two minutes.`);
@@ -209,10 +307,12 @@ export class DanceOff {
   release(id: string, now = Date.now()): void {
     const dancer = this.dancers.get(id);
     if (!dancer) return;
-    if (this.round.phase === "joining") {
+    if (this.round.phase === "prepared") {
+      this.dancers.delete(id);
+    } else if (this.round.phase === "joining" && !this.running) {
       this.dancers.delete(id);
       if (this.dancers.size === 0) this.reset();
-    } else if (this.round.phase === "dancing") {
+    } else if (this.round.phase === "dancing" || this.round.phase === "joining") {
       dancer.forfeited = true;
       dancer.combo = 0;
       if (![...this.dancers.values()].some((participant) => !participant.forfeited)) this.finish(now);
@@ -242,10 +342,14 @@ export class DanceOff {
     return deadlines;
   }
 
-  serialize(): SavedDanceOff { return { round: this.round, dancers: [...this.dancers.values()] }; }
+  serialize(): SavedDanceOff {
+    return { localEnabled: this.allowLocal, round: this.round, dancers: [...this.dancers.values()], results: this.lastResults };
+  }
 
   restore(saved: SavedDanceOff | undefined, now = Date.now()): void {
+    this.allowLocal = saved?.localEnabled ?? true;
     this.round = saved?.round ?? idleRound();
+    this.lastResults = saved?.results ?? null;
     this.dancers = new Map((saved?.dancers ?? []).map((dancer) => [dancer.id, {
       ...dancer, lastMove: dancer.lastMove ?? null,
     }]));

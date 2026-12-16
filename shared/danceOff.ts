@@ -8,6 +8,7 @@ export const DANCE_MOVES: Record<DanceDirection, string> = {
 export const DANCE_OFF = {
   bpm: 116,
   joinMs: 10_000,
+  hostedCountdownMs: 6_000,
   noteCount: 24,
   noteSpacingMs: 60_000 / 116 * 2,
   hitWindowMs: 260,
@@ -40,8 +41,10 @@ export interface DanceOffParticipant {
 }
 export interface DiscoCrown { playerId: string; expiresAt: number; }
 export interface DanceOffView {
-  phase: "idle" | "joining" | "dancing" | "results";
+  localEnabled: boolean;
+  phase: "idle" | "prepared" | "joining" | "dancing" | "results";
   roundId: string;
+  hosted?: boolean;
   scored?: boolean;
   startsAt: number;
   endsAt: number;
@@ -49,8 +52,19 @@ export interface DanceOffView {
   participants: DanceOffParticipant[];
   notes: DanceNote[];
   winnerId: string | null;
-  reindeerAwarded?: boolean;
   crown: DiscoCrown | null;
+}
+export interface HostedDanceSummary {
+  id: string;
+  phase: "prepared" | "countdown" | "dancing";
+  players: number;
+}
+export interface HostedDanceResults {
+  id: string;
+  scored: boolean;
+  winnerId: string | null;
+  reindeerAwarded: boolean;
+  standings: Pick<DanceOffParticipant, "id" | "name" | "score" | "hits" | "bestCombo" | "forfeited" | "coins">[];
 }
 export type DanceOffAction =
   | { action: "start" }

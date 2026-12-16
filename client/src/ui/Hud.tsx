@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useSyncExternalStore } from "react";
 import { BASEMENT_FLOOR, GROUND_FLOOR, floorCode, floorLabel } from "@shared/constants";
 import { OFFICE_LEVELS, seatById } from "@shared/world";
 import { isSoloGame } from "@shared/soloGames";
+import { isDancing } from "@shared/danceOff";
 import { PHOTO_BOOTH } from "@shared/photoBooth";
 import { GROUP_RC_PANEL } from "@shared/rcRace";
 import { SHOOTOUT_ID } from "@shared/basketball";
@@ -59,7 +60,8 @@ export function Hud() {
 
   const self = view?.players.find((player) => player.id === selfId);
   const personalMount = mountForRider(view, selfId);
-  const dancePlaying = view?.danceOff?.phase === "dancing" && Boolean(view.danceOff.participants.some((player) => player.id === selfId && !player.forfeited));
+  const hostedDance = worldPanel === "dance-off";
+  const dancePlaying = hostedDance || (selfId !== null && isDancing(view?.danceOff, selfId));
   const floor = self?.floor ?? GROUND_FLOOR;
   const location = `${floorLabel(floor)} · ${OFFICE_LEVELS[floor].name}`;
   const locationName = floor === GROUND_FLOOR ? "Reception" : OFFICE_LEVELS[floor].name;
@@ -67,6 +69,7 @@ export function Hud() {
     emoteWheel || elevatorOpen || worldPanel || scoreboard,
   );
   const promptVisible = prompt && !modalOpen && !touch && !paperPlaneMode && !dancePlaying;
+  const atComputer = prompt?.id === "computer";
   const showHud = worldPanel !== "reception" && worldPanel !== "whiteboard" && worldPanel !== "computer" &&
     worldPanel !== "server-console" && worldPanel !== "rack-inspection" && worldPanel !== "conduct" && !elevatorOpen;
 
@@ -92,11 +95,14 @@ export function Hud() {
           setElevatorOpen(false);
         } else if (emoteWheel) {
           toggleEmoteWheel(false);
+        } else if (atComputer && !event.repeat) {
+          event.preventDefault();
+          standUp();
         }
         return;
       }
 
-      if (event.key.toLowerCase() === "m" && !modalOpen && !paperPlaneMode && !event.repeat) {
+      if (event.key.toLowerCase() === "m" && (!modalOpen || hostedDance) && !paperPlaneMode && !event.repeat) {
         event.preventDefault();
         setAudioMuted(!audioMuted());
         return;
@@ -118,8 +124,11 @@ export function Hud() {
     scoreboard,
     setWorldPanel,
     modalOpen,
+    hostedDance,
     paperPlaneMode,
     toggleEmoteWheel,
+    atComputer,
+    standUp,
   ]);
 
   if (worldPanel === "basketball") return <><BasketballHud touch={touch} /><PaperPlaneHitFeedback /></>;
@@ -183,8 +192,8 @@ export function Hud() {
               >
                 {muted ? <MutedIcon size={18} /> : <SoundIcon size={18} />}
               </button>
-              {!self?.security && <EventCoinBadge />}
-              <button
+              {!self?.security && !hostedDance && <EventCoinBadge />}
+              {!hostedDance && <button
                 type="button"
                 className="icon-button hud-exit"
                 aria-haspopup="dialog"
@@ -192,7 +201,7 @@ export function Hud() {
               >
                 <LogoutIcon size={18} />
                 <span>Exit</span>
-              </button>
+              </button>}
             </div>
           </div>
         </>
@@ -207,9 +216,10 @@ export function Hud() {
               <kbd>E</kbd>
               <span>{prompt.label}</span>
             </button>
-            {prompt.id === "computer" && (
-              <button type="button" className="prompt-pill" onClick={standUp}>
-                Stand up
+            {atComputer && (
+              <button type="button" className="prompt-pill" aria-keyshortcuts="Escape" onClick={standUp}>
+                <kbd>Esc</kbd>
+                <span>Stand up</span>
               </button>
             )}
             {personalMount && prompt.id === "elevator" && (
@@ -223,7 +233,7 @@ export function Hud() {
         <Toasts />
         <PaperPlaneHitFeedback />
         <BlackoutHud />
-        <DanceOffHud blocked={modalOpen || view?.building.mode === "blackout"} />
+        <DanceOffHud blocked={(modalOpen && !hostedDance) || view?.building.mode === "blackout"} />
         {showHud && !modalOpen && !dancePlaying && <PaperPlaneHud />}
         {showHud && !modalOpen && !paperPlaneMode && !dancePlaying && self && seatById(self.seatId, floor)?.kind !== "capsule" && <CarriedFood />}
         {!dancePlaying && worldPanel !== "reception" && worldPanel !== "whiteboard" && <Joystick />}

@@ -49,6 +49,7 @@ type WorldPanel =
   | "copier"
   | "exit"
   | "basketball"
+  | "dance-off"
   | typeof SHOOTOUT_ID
   | KitchenStation
   | "server-console"
@@ -89,7 +90,7 @@ interface GameState {
   /** Eye-level walking mode, currently limited to B1. */
   firstPerson: boolean;
   worldPanel: WorldPanel | null;
-  scoreboard: "event" | "race" | "shootout" | "swag" | "card-event" | "golf" | null;
+  scoreboard: "event" | "race" | "shootout" | "swag" | "dance-off" | "card-event" | "golf" | null;
   blackoutReport: string | null;
   inspectedRackId: string | null;
   operatorDesk: OperatorDesk | null;
@@ -386,12 +387,13 @@ export function waitingForHost(view: OfficeView | null) {
 }
 
 function isHostedPanel(panel: WorldPanel | null) {
-  return panel === GROUP_RC_PANEL || panel === SHOOTOUT_ID || panel === GROUP_SWAG_PANEL ||
+  return panel === GROUP_RC_PANEL || panel === SHOOTOUT_ID || panel === GROUP_SWAG_PANEL || panel === "dance-off" ||
     panel === CARD_EVENT_PANEL || panel === CARD_LONG_TABLE_PANEL || panel === DUEL_PANEL || panel === GROUP_GOLF_PANEL;
 }
 
 function hostedPanel(view: OfficeView | null) {
   if (view?.players.find(player => player.id === net.selfId)?.security) return null;
+  if (view?.danceOff?.hosted && view.danceOff.participants.some(p => p.id === net.selfId && !p.forfeited)) return "dance-off";
   if (view?.groupGolf?.players.some((player) => player.id === net.selfId)) return GROUP_GOLF_PANEL;
   if (view?.cardEvent?.seats.some((seat) => seat.id === net.selfId))
     return view.cardEvent.format === "duel" ? DUEL_PANEL :
@@ -433,6 +435,7 @@ function applySnapshot() {
   if (powerCut || cardEventStarted || (hosted && hosted !== panel)) scoreboard = null;
   else if (state.screen === "game" && state.view) {
     if (view.golfResults && view.golfResults.id !== state.view.golfResults?.id) scoreboard = "golf";
+    else if (view.danceResults && view.danceResults.id !== state.view.danceResults?.id) scoreboard = "dance-off";
     else if (view.cardEventResults && view.cardEventResults.id !== state.view.cardEventResults?.id) scoreboard = "card-event";
     else if (view.swagResults && view.swagResults.id !== state.view.swagResults?.id) scoreboard = "swag";
     else if (view.shootoutResults && view.shootoutResults.id !== state.view.shootoutResults?.id) scoreboard = "shootout";

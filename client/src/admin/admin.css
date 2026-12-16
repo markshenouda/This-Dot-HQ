@@ -314,6 +314,7 @@
   gap: 8px;
   font-size: 0.875rem;
 }
+.admin-local-dance { margin-top: 12px; cursor: pointer; }
 .admin-practice-toggle input {
   margin: 0;
   width: 16px;

@@ -2,9 +2,9 @@ import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { EventEngine } from "../server/src/EventEngine";
 import { DISCO_FLOOR } from "../shared/constants";
 
-// Dance-off has no host finish button. Run the real engine on the test side of
-// the socket so we can step through the beat times without spending event rounds.
-test("Floor 9 has no loaners and only the scored Dance-off winner earns a reindeer", async ({ page }) => {
+// Run the real engine on the test side of the socket so we can step through
+// the beat times without spending the office's scored rounds.
+test("Floor 9 has no loaners and only a scored hosted Dance-off awards a reindeer", async ({ page }, info) => {
   let socket: WebSocketRoute;
   let self = "";
   const peerToasts: unknown[] = [];
@@ -35,6 +35,7 @@ test("Floor 9 has no loaners and only the scored Dance-off winner earns a reinde
     office.connect(self);
   });
 
+  await page.clock.install();
   await page.goto("/");
   await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
@@ -61,40 +62,115 @@ test("Floor 9 has no loaners and only the scored Dance-off winner earns a reinde
   } finally { await page.keyboard.up("a"); }
   await expect(page.getByRole("button", { name: /Hop on/ })).toHaveCount(0);
 
-  const play = async (scored: boolean) => {
+  const scoreSteps = () => {
+    const { roundId, notes } = office.danceOff.view;
+    const { at, direction } = notes[1];
+    const hit = { action: "hit", roundId, direction, noteIndex: 1 } as const;
+    office.danceOff.handle(self, hit, at);
+    office.danceOff.handle(peer, hit, at + 150);
+  };
+  const finish = () => {
+    scoreSteps();
+    office.danceOff.tick(office.danceOff.view.endsAt);
+    publish();
+  };
+  for (const scored of [false, true]) {
     if (scored) expect(office.eventStandings.setArmed("dance-off", true)).toBe(true);
     await start.click();
     const lobby = page.getByRole("region", { name: "Join the dance-off" });
     await expect(lobby).toBeVisible();
-    if (scored) await expect(lobby).toContainText("reindeer");
-    else await expect(lobby).not.toContainText("reindeer");
-    const { roundId, notes, endsAt } = (await view()).danceOff;
+    await expect(lobby).not.toContainText("reindeer");
     office.handle(peer, "dance-off", { action: "join" });
-    const { at, direction } = notes[0];
-    const hit = { action: "hit", roundId, direction, noteIndex: 0 } as const;
-    office.danceOff.handle(self, hit, at);
-    office.danceOff.handle(peer, hit, at + 150);
-    office.danceOff.tick(endsAt);
-    publish();
+    finish();
     await expect.poll(async () => (await view()).danceOff).toMatchObject({
       phase: "results", scored, winnerId: self, crown: { playerId: self },
     });
-    return (await view()).danceOff.resultsUntil;
-  };
+    expect((await view()).personalMounts).toEqual([]);
+    office.danceOff.tick(office.danceOff.view.resultsUntil);
+    publish();
+  }
 
-  const practiceEnd = await play(false);
-  expect((await view()).personalMounts).toEqual([]);
-  office.danceOff.tick(practiceEnd);
+  const hosted = async (scored: boolean) => {
+    const lobby = office.prepareHostedGame("dance-off", scored)!;
+    if (!scored) {
+      // The office-wide lobby replaces even a dance already on this floor.
+      office.disconnect(peer);
+      publish();
+      await expect.poll(async () => (await view()).danceOff).toMatchObject({
+        roundId: lobby.id, phase: "prepared", participants: [{ id: self, score: 0 }],
+      });
+      office.connect(peer);
+      office.restore(structuredClone(office.serialize()));
+      expect(office.danceOff.summary).toEqual({ id: lobby.id, phase: "prepared", players: 2 });
+    }
+    expect(office.startHostedGame(lobby.id)).toBe(true);
+    publish();
+    const countdown = page.getByRole("region", { name: "Dance-off countdown" });
+    await expect(countdown).toBeVisible();
+    if (lobby.scored) await expect(countdown).toContainText("reindeer");
+    else await expect(countdown).not.toContainText("reindeer");
+    const { startsAt } = office.danceOff.view;
+    if (lobby.scored) {
+      const now = await page.evaluate(async () => (await import("/src/game/net.ts")).net.serverNow());
+      await page.clock.fastForward(Math.max(0, Math.ceil(startsAt - now)));
+    }
+    office.danceOff.tick(startsAt);
+    publish();
+    await expect(page.getByRole("region", { name: "Dance-off rhythm game" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Leave round" })).toHaveCount(0);
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(async () => (await view()).danceOff.participants.find(p => p.id === self)?.lastMove?.direction).toBe("left");
+    if (lobby.scored) {
+      office.disconnect(peer);
+      office.connect(peer);
+      await page.screenshot({ path: info.outputPath("hosted-dance.png") });
+    }
+    finish();
+    const results = page.getByRole("dialog", { name: "Dance-off results" });
+    await expect(results).toBeVisible();
+    if (lobby.scored) {
+      await expect(results).toContainText("Santa’s reindeer");
+      await results.screenshot({ path: info.outputPath("dance-results.png") });
+    }
+    await results.getByRole("button", { name: "Close leaderboard" }).click();
+    const snapshot = await view();
+    expect(snapshot.danceResults).toMatchObject({ id: lobby.id, scored: lobby.scored, winnerId: self, reindeerAwarded: lobby.scored });
+    expect(snapshot.danceOff).toMatchObject({ phase: "idle", crown: { playerId: self } });
+    return snapshot;
+  };
+  await start.click();
+  await expect(page.getByRole("region", { name: "Join the dance-off" })).toBeVisible();
+  office.handle(peer, "dance-off", { action: "join" });
+  office.danceOff.tick(office.danceOff.view.startsAt);
+  const practice = await hosted(false);
+  expect(practice.personalMounts).toEqual([]);
+  expect(practice.eventScoring.used["dance-off"]).toBe(1);
+
+  // Disabling a live local competition must not settle it or consume the last prize slot.
+  expect(office.eventStandings.setArmed("dance-off", true)).toBe(true);
+  await start.click();
+  await expect.poll(async () => (await view()).danceOff.phase).toBe("joining");
+  office.handle(peer, "dance-off", { action: "join" });
+  scoreSteps();
   publish();
-  const scoredEnd = await play(true);
-  await expect(page.getByRole("region", { name: "Dance-off results" })).toContainText("won a personal reindeer");
-  const results = await view();
+  await expect.poll(async () => (await view()).danceOff).toMatchObject({
+    phase: "dancing", scored: true, participants: [{ score: 100 }, { score: 60 }],
+  });
+  office.danceOff.setLocalEnabled(false);
+  office.restore(structuredClone(office.serialize()));
+  publish();
+  await expect.poll(async () => (await view()).danceOff).toMatchObject({ phase: "idle", localEnabled: false, participants: [] });
+  expect((await view()).eventStandings).toEqual(practice.eventStandings);
+  await expect(start).toHaveCount(0);
+  const results = await hosted(true);
+  expect(results.danceResults?.scored).toBe(true);
+  expect(results.danceOff.localEnabled).toBe(false);
+  office.danceOff.setLocalEnabled(true);
+  publish();
   expect(results.personalMounts).toEqual([
     expect.objectContaining({ kind: "reindeer", source: "dance-off", ownerId, floor: DISCO_FLOOR }),
   ]);
   expect(results.eventStandings.find(p => p.name === "Noel")?.trophies).toEqual(["reindeer"]);
-  office.danceOff.tick(scoredEnd);
-  publish();
   await expect(page.getByTitle("Noel’s reindeer · won in the scored Dance-off")).toBeVisible();
   office.handle(peer, "interact", { stationId: `mount:reindeer:${ownerId}:mount` });
   expect(peerToasts).toContainEqual(expect.objectContaining({ text: "Only Noel can ride Noel’s reindeer." }));
@@ -109,7 +185,8 @@ test("Floor 9 has no loaners and only the scored Dance-off winner earns a reinde
   await page.getByRole("button", { name: /Hop off Noel’s reindeer/ }).click();
   await expect(start).toBeEnabled();
 
-  await play(true);
-  expect((await view()).danceOff.reindeerAwarded).toBe(false);
-  expect((await view()).personalMounts.map(m => m.awardedAt)).toEqual([results.personalMounts[0].awardedAt]);
+  // Both scored slots are now used, one local and one hosted.
+  const extra = await hosted(true);
+  expect(extra.danceResults?.scored).toBe(false);
+  expect(extra.personalMounts.map(m => m.awardedAt)).toEqual([results.personalMounts[0].awardedAt]);
 });
