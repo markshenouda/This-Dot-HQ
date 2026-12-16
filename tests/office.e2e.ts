@@ -13,7 +13,7 @@ test.afterEach(async ({ page }) => {
 });
 
 async function openAvatarEditor(page: Page, name: string) {
-  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot10");
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
   await page.getByRole("textbox", { name: "Your first name" }).fill(name);
 }

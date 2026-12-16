@@ -3,7 +3,7 @@ import { PHOTO_BOOTH, PHOTO_POSE_IDS } from "../shared/photoBooth";
 
 async function joinBooth(page: Page, admin: APIRequestContext, name: string) {
   await page.goto("/");
-  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot10");
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
   await page.getByRole("textbox", { name: "Your first name" }).fill(name);
   await page.getByRole("button", { name: "Enter the office" }).click();

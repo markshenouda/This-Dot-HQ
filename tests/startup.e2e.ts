@@ -30,7 +30,7 @@ test("Employee ID entry loads game assets before avatar creation", async ({ page
   await page.screenshot({ path: "test-results/workstation-login-mobile.png" });
   await page.setViewportSize({ width: 1600, height: 900 });
 
-  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot10");
   await page.getByRole("textbox", { name: "Access code" }).press("Enter");
   await expect(page.getByRole("progressbar", { name: "Loading office assets" })).toBeVisible();
   await expect.poll(() => requestedAssets).toContain("/assets/textures/carpet.webp");
@@ -65,11 +65,11 @@ test("a failed startup stays out of avatar creation and can be retried", async (
     } else await route.continue();
   });
   await page.goto("/");
-  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot10");
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Couldn’t open the office.");
   await expect(page.getByRole("textbox", { name: "Your name" })).toHaveCount(0);
-  await expect(page.getByRole("textbox", { name: "Access code" })).toHaveValue("dot18");
+  await expect(page.getByRole("textbox", { name: "Access code" })).toHaveValue("dot10");
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Your avatar", exact: true })).toBeVisible({ timeout: 25_000 });
   await expect(page.locator(".avatar-preview canvas")).toBeVisible();

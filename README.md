@@ -37,7 +37,7 @@ The opening employee ID screen asks for an **Access code** and accepts
 **first name + two-digit birthday day**
 (for example, someone named Alex born on the 5th uses `alex05`). Codes ignore
 capitalization and surrounding whitespace. The server validates the code before
-returning that employee's prepared avatar. Newcomers use the shared code `dot18`
+returning that employee's prepared avatar. Newcomers use the shared code `dot10`
 to receive a random starting avatar and enter their first name. Each newcomer
 gets a separate participant identity. The input masks codes with ✱ characters
 without changing case-insensitive validation. After access is accepted, the client loads the shared office
@@ -310,13 +310,16 @@ Only controls on the nearby cabinet can change hardware. The rack map is read-on
 Walk left from the elevator and use **E** or the touch prompt at T01 through T06.
 Each CRT opens to a clear desktop after sign-in. Select an icon to launch an app.
 **Start** lists all apps with keyboard shortcuts. Drag a title bar to move a
-window, double-click to maximize, or use the taskbar to switch apps.
+window, double-click to maximize, or drag a border or corner to resize.
+Drag the title bar to the left or right edge of the CRT and release when the
+outline appears. Snap another app to the opposite side, then drag the shared
+border to adjust the split. Drag either title bar away to restore its window.
 **Tile** keeps TannerCyber beside the current tool. **Stack** returns
 to overlapping windows. On small screens, swipe the icon row or select Start.
 Use **Exit**, **Escape** or **F3** to return to the aisle.
 
 When you return to a terminal, its apps are minimized on the taskbar. Window
-positions, shell history and the working directory stay in this browser tab.
+sizes and positions, shell history and the working directory stay in this browser tab.
 A new round starts fresh. Jobs continue when you leave a terminal.
 Free play and team defense each have their own
 shared machine. The private recovery race gives each operator a separate copy.
@@ -753,7 +756,7 @@ Christmas sweaters, Halloween tops, and their color options. **Bottoms** contain
 pants, skirts and footwear. **Accessories** includes headphones, everyday hats,
 a Santa hat, and Halloween hats. First entry uses
 the employee's prepared look. Edits are remembered per employee in this browser,
-and **Reset my look** restores that employee's preset. Newcomers using `dot18`
+and **Reset my look** restores that employee's preset. Newcomers using `dot10`
 have **Randomize** instead, which generates another look without changing their name.
 **Rotate**, **Wave** and
 **Dance** preview your look. The customized avatar is shared with coworkers on join.

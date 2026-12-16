@@ -7,14 +7,14 @@ async function joinPeer(peer: Page, index: number) {
   await peer.goto("/health");
   await peer.evaluate(async index => {
     const { net } = await import("/src/game/net.ts");
-    const guest = await net.activate("dot18");
+    const guest = await net.activate("dot10");
     await net.connect({ employeeId: guest.id, name: "Guest" + index, preset: "custom", appearance: guest.appearance });
   }, index);
 }
 
 async function joinDriver(page: Page) {
   await page.goto("/");
-  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot10");
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
   await page.getByRole("textbox", { name: "Your first name" }).fill("Driver");
   await page.getByRole("button", { name: "Enter the office" }).click();
@@ -416,7 +416,7 @@ test("24 people on one network can validate their guest code at the same time", 
   const guests = await Promise.all(Array.from({ length: 24 }, async () => {
     const response = await fetch(new URL("/api/activate", baseURL), {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ activationCode: "dot18" }),
+      body: JSON.stringify({ activationCode: "dot10" }),
     });
     expect(response.status).toBe(200);
     return (await response.json()).employee.id;
@@ -442,7 +442,7 @@ test("Dot Bluff seats late arrivals before Start and keeps their tables through 
   expect((await request.post("/api/admin/login", { data: { password: "DotHQ-Event-2026!" } })).ok()).toBe(true);
   try {
     await page.goto("/");
-    await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
+    await page.getByRole("textbox", { name: "Access code" }).fill("dot10");
     await page.getByRole("button", { name: "Enter office", exact: true }).click();
     await page.getByRole("textbox", { name: "Your first name" }).fill("Dealer");
     await page.getByRole("button", { name: "Enter the office" }).click();

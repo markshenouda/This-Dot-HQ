@@ -525,17 +525,18 @@ export class EventServer implements DurableObject {
           return json({ error: "Too many access attempts. Try again in a minute." }, 429);
         const code = typeof body?.activationCode === "string" && body.activationCode.length <= 128
           ? normalizeActivationCode(body.activationCode) : "";
+        const isGuestCode = code === "dot10";
         const matches = code ? EMPLOYEES.filter((employee) =>
           employee.birthdayDay && normalizeActivationCode(`${employee.firstName}${employee.birthdayDay}`) === code) : [];
         // Missing birthdays and duplicate codes never grant an arbitrary identity.
-        if (code !== "dot18" && matches.length !== 1) {
+        if (!isGuestCode && matches.length !== 1) {
           attempt.count++;
           this.attempts.set(key, attempt);
           return json({ error: "That access code was not recognized. Please try again." }, 401);
         }
         this.attempts.delete(key);
-        const previousGuest = code === "dot18" ? this.activatedEmployee(request) : undefined;
-        const employee = code === "dot18"
+        const previousGuest = isGuestCode ? this.activatedEmployee(request) : undefined;
+        const employee = isGuestCode
           ? previousGuest?.isGuest ? previousGuest : createNewcomer()
           : this.profileFor(matches[0].id)!;
         if (employee.isGuest)

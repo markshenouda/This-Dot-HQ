@@ -19,7 +19,7 @@ test("portrait touch play supports movement, exit confirmation, rotation, and th
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
-  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot10");
   await page.getByRole("button", { name: "Enter office", exact: true }).tap();
   await page.getByRole("textbox", { name: "Your first name" }).fill("PortraitVisitor");
   await page.getByRole("button", { name: "Enter the office", exact: true }).tap();

@@ -14,7 +14,7 @@ test("event games are unavailable while the office and attendance still work", a
   });
   try {
     await page.goto("/");
-    await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
+    await page.getByRole("textbox", { name: "Access code" }).fill("dot10");
     await page.getByRole("button", { name: "Enter office", exact: true }).click();
     await page.getByRole("textbox", { name: "Your first name" }).fill("OfficeExplorer");
     await page.getByRole("button", { name: "Enter the office" }).click();

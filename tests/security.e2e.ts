@@ -7,7 +7,7 @@ type OfficeWindow = Window & { __officeNet: typeof import("../client/src/game/ne
 
 async function join(page: Page, name: string, returning = false) {
   await page.goto("/");
-  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot10");
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
   await page.getByRole("textbox", { name: "Your first name" }).fill(name);
   await page.getByRole("button", { name: "Enter the office" }).click();

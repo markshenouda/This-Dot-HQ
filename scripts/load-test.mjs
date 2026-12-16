@@ -26,7 +26,7 @@ const base = arg("url", "http://localhost:8787").replace(/\/$/, "");
 const playerCount = Math.max(1, Number(arg("players", "20")));
 const hz = Math.max(1, Number(arg("hz", "10")));
 const seconds = Math.max(2, Number(arg("seconds", "30")));
-const code = arg("code", "dot18");
+const code = arg("code", "dot10");
 const intervalMs = Math.round(1000 / hz);
 
 class CookieJar {

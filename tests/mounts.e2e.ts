@@ -37,7 +37,7 @@ test("Floor 9 has no loaners and only a scored hosted Dance-off awards a reindee
 
   await page.clock.install();
   await page.goto("/");
-  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot10");
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
   await page.getByRole("textbox", { name: "Your first name" }).fill("Noel");
   await page.getByRole("button", { name: "Enter the office" }).click();

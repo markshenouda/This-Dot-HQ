@@ -9,7 +9,7 @@ test("the scavenger hunt is gone while the office, admin and mounts still work",
   const admin = await browser.newPage();
   try {
     await page.goto("/");
-    await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
+    await page.getByRole("textbox", { name: "Access code" }).fill("dot10");
     await page.getByRole("button", { name: "Enter office", exact: true }).click();
     await page.getByRole("textbox", { name: "Your first name" }).fill("Retirement");
     await page.getByRole("button", { name: "Enter the office" }).click();

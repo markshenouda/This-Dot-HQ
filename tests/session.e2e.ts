@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 async function join(page: Page, name: string) {
   await page.goto("/");
-  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot10");
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
   await page.getByRole("textbox", { name: "Your first name" }).fill(name);
   await page.getByRole("button", { name: "Enter the office" }).click();
@@ -125,7 +125,7 @@ test("a hidden tab keeps its place; closing or leaving returns to reception", as
       .some((player: { name: string }) => player.name === name)).toBe(false);
 
     // Entering the code again starts a fresh place at reception.
-    await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
+    await page.getByRole("textbox", { name: "Access code" }).fill("dot10");
     await page.getByRole("button", { name: "Enter office", exact: true }).click();
     await expect(page.getByRole("textbox", { name: "Your first name" })).toBeVisible();
     await page.getByRole("textbox", { name: "Your first name" }).fill(name);

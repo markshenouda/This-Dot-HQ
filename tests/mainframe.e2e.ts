@@ -7,7 +7,7 @@ import { REDACTED } from "../shared/mainframe";
 
 async function join(page: Page, name: string) {
   await page.goto("/");
-  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot10");
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
   await page.getByRole("textbox", { name: "Your first name" }).fill(name);
   await page.getByRole("button", { name: "Enter the office" }).click();
@@ -453,6 +453,95 @@ test("B1 desktop stacks windows in focus order and keeps their positions", async
     await button("Start").click();
     await button("Launch Files").click();
     await expect(button("Switch to Files")).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    await page.request.post("/api/leave");
+    await request.post("/api/admin/logout");
+  }
+});
+
+test("B1 desktop resizes windows and snaps any two apps to an adjustable split", async ({ page, request }, info) => {
+  try {
+    expect((await request.post("/api/admin/login", { data: { password: "DotHQ-Event-2026!" } })).ok()).toBe(true);
+    const playerId = await join(page, "Operator");
+    expect((await request.post("/api/admin/action", { data: { action: "move", playerId, from: 1, to: BASEMENT_FLOOR } })).ok()).toBe(true);
+    await approachConsole(page);
+
+    const monitor = page.getByRole("dialog", { name: "DOT-9 console" });
+    const button = (name: string) => monitor.getByRole("button", { name, exact: true });
+    const manual = monitor.getByRole("region", { name: "Manual window" });
+    const terminal = monitor.getByRole("region", { name: "Terminal window" });
+    const desk = (await monitor.locator(".os-desk").boundingBox())!;
+    const drag = async (x: number, y: number, toX: number, toY: number) => {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(toX, toY, { steps: 5 });
+      await page.mouse.up();
+    };
+    await button("Manual").click();
+    const normal = (await manual.boundingBox())!;
+    const right = normal.x + normal.width, bottom = normal.y + normal.height;
+    await drag(right - 4, bottom - 4, right - 94, bottom - 64);
+    await expect.poll(async () => (await manual.boundingBox())!.width).toBeCloseTo(normal.width - 90, 0);
+    await drag(normal.x + 2, normal.y + 2, normal.x + 22, normal.y + 17);
+    await expect.poll(async () => (await manual.boundingBox())!.x).toBeCloseTo(normal.x + 20, 0);
+    const resized = (await manual.boundingBox())!;
+    expect(resized.width).toBeCloseTo(normal.width - 110, 0);
+    expect(resized.height).toBeCloseTo(normal.height - 75, 0);
+
+    await manual.locator(".os-title b").hover();
+    await page.mouse.down();
+    await page.mouse.move(desk.x + 2, desk.y + 65, { steps: 5 });
+    const preview = monitor.locator(".os-snap-preview");
+    await expect(preview).toBeVisible();
+    const target = await preview.boundingBox();
+    await page.mouse.up();
+    await expect(preview).toHaveCount(0);
+    expect(await manual.boundingBox()).toEqual(target);
+    expect(target!.x).toBeCloseTo(desk.x, 0);
+    expect(target!.width).toBeCloseTo(desk.width / 2, 0);
+    expect(target!.height).toBeCloseTo(desk.height, 0);
+
+    await page.keyboard.press("F2");
+    const title = (await terminal.locator(".os-title b").boundingBox())!;
+    await drag(title.x + 40, title.y + 8, desk.x + desk.width - 2, desk.y + 65);
+    await expect.poll(async () => (await terminal.boundingBox())!.x).toBeCloseTo(desk.x + desk.width / 2, 0);
+    const border = desk.x + desk.width / 2;
+    await drag(border - 2, desk.y + 90, border + 48, desk.y + 90);
+    await expect.poll(async () => (await manual.boundingBox())!.width).toBeCloseTo(desk.width / 2 + 50, 0);
+    const snapped = (await terminal.boundingBox())!;
+    expect(snapped.x).toBeCloseTo(border + 50, 0);
+    expect(snapped.width).toBeCloseTo(desk.width / 2 - 50, 0);
+    await monitor.screenshot({ path: info.outputPath("snapped.png") });
+
+    await button("Maximize Terminal").click();
+    await button("Restore Terminal").click();
+    expect(await terminal.boundingBox()).toEqual(snapped);
+    await button("Minimize Terminal").click();
+    await button("Switch to DOT/OS").click();
+    expect(await terminal.boundingBox()).toEqual(snapped);
+    await drag(desk.x + 60, desk.y + 14, border, desk.y + 75);
+    await expect.poll(async () => (await manual.boundingBox())!.width).toBeCloseTo(resized.width, 0);
+    expect((await manual.boundingBox())!.height).toBeCloseTo(resized.height, 0);
+    await expect(terminal).toBeVisible();
+
+    const grip = button("Resize Manual");
+    await grip.press("ArrowLeft");
+    expect((await manual.boundingBox())!.width).toBeLessThan(resized.width);
+    await button("Maximize Manual").press("ArrowLeft");
+    await manual.getByRole("separator").press("ArrowLeft");
+    expect((await terminal.boundingBox())!.width).toBeGreaterThan(snapped.width);
+    await button("Maximize Manual").press("ArrowDown");
+    await expect(grip).toBeVisible();
+    const corner = (await grip.boundingBox())!;
+    await drag(corner.x + 9, corner.y + 9, desk.x, desk.y);
+    await expect.poll(async () => (await manual.boundingBox())!.width).toBeCloseTo(280, 0);
+    expect((await manual.boundingBox())!.height).toBeCloseTo(210, 0);
+    // At minimum size the handbook scrolls inside its window.
+    const search = manual.getByRole("searchbox");
+    await search.scrollIntoViewIfNeeded();
+    await expect(search).toBeInViewport();
+    await search.click();
+    await expect(search).toBeFocused();
   } finally {
     await page.request.post("/api/leave");
     await request.post("/api/admin/logout");

@@ -132,17 +132,45 @@
   display: flex;
   flex-direction: column;
   position: absolute;
-  width: 68%;
-  height: 81%;
   overflow: hidden;
   container-type: size;
 }
 .os-window.active { box-shadow: var(--raised), 1px 2px #0006; }
-.os-window.monitor { width: 62%; height: 56%; }
-.os-window.assistant { width: 61%; height: 52%; }
 .os-window.full { inset: 0; width: 100%; height: 100%; }
-.tiled .os-window { top: .7%; left: .4%; height: 98.6%; width: 49.4%; }
-.tiled .os-window.assistant { left: 50.2%; }
+.os-snap-preview {
+  position: absolute;
+  pointer-events: none;
+  background: #3a93f531;
+  box-shadow: inset 0 0 0 2px var(--navy), inset 0 0 0 4px #fff;
+}
+.os-edge { position: absolute; z-index: 1; touch-action: none; }
+.os-edge:is(.n,.s) { left: 0; right: 0; height: 5px; cursor: ns-resize; }
+.os-edge:is(.w,.e) { top: 0; bottom: 0; width: 5px; cursor: ew-resize; }
+.os-edge:is(.nw,.ne,.sw) { width: 11px; height: 11px; }
+.os-edge:is(.n,.nw,.ne) { top: 0; }
+.os-edge:is(.s,.sw,.se) { bottom: 0; }
+.os-edge:is(.w,.nw,.sw) { left: 0; }
+.os-edge:is(.e,.ne,.se) { right: 0; }
+.os-edge:is(.ne,.sw) { cursor: nesw-resize; }
+.os-edge:is(.nw,.se) { cursor: nwse-resize; }
+.os95 button.os-edge.se {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  padding: 0;
+  cursor: nwse-resize;
+  box-shadow: none;
+  background: transparent;
+}
+.os-edge.se::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(135deg, #fff 0 1px, var(--face) 1px 3px, #777 3px 4px);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+.os-edge[role=separator] { width: 7px; }
+.os-edge[role=separator]:is(:hover,:active,:focus-visible), .os-edge.se:focus-visible::after { background: var(--navy); }
 .os-title {
   flex: none;
   color: white;
@@ -251,10 +279,9 @@
 }
 /* Keep large touch targets on narrow glass. The icon rail scrolls independently. */
 @container glass (max-width: 620px) or (max-height: 450px) {
-  .os-desk .os-window:not([hidden]) { inset: 0 0 0 0 !important; height: 100%; width: 100%; }
-  .os-desk .os-window:not(.active) { display: none; }
+  .os-desk .os-window:not([hidden]) { inset: 4.4em 0 0 !important; width: 100% !important; height: auto !important; }
+  .os-desk .os-window:not(.active), .os-edge, .os-snap-preview { display: none; }
   .os-desk { display: flex; flex-direction: column; padding-top: 4.4em; }
-  .os-desk .os-window:not([hidden]) { top: 4.4em !important; height: calc(100% - 4.4em); }
   .os-shortcuts { display: flex; height: 4.4em; overflow-x: auto; gap: 0; }
   .os95 .os-shortcuts button { min-width: 6.8em; font-size: 12px; }
   .os-shortcuts .os-icon { height: 2em; width: 2em; }
@@ -267,7 +294,8 @@
   .os95 .desktop .os-shortcuts button { min-width: 0; font-size: clamp(11px, 3.4cqw, 13px); }
   .desktop .os-shortcuts .os-icon { width: min(3em, 8cqh); height: min(3em, 8cqh); }
   .os95 .os-taskbar button.os-tile, .os95 .os-max, .os-taskbar button > span, .os-tray span { display: none; }
-  .os-title { cursor: default; }
+  .os-title { pointer-events: none; }
+  .os-title button { pointer-events: auto; }
   .os95 .os-taskbar button { padding-inline: .45em; min-height: 2.24em; }
   .os95 .os-tray { padding: .5em; }
   .os95 input { font-size: 16px; }
@@ -281,7 +309,7 @@
   .os95 .os-shortcuts button { min-width: 6em; }
   .os-shortcuts .os-icon { display: none; }
   .os-shortcuts { height: 2.5em; }
-  .os-desk .os-window:not([hidden]) { top: 2.5em !important; height: calc(100% - 2.5em); }
+  .os-desk .os-window:not([hidden]) { top: 2.5em !important; }
   .os95 .ta-chat { gap: .32em; padding: .34em; }
   .os95 .ta-chat > small { display: none; }
   .bo-console.os-logon .b1-login { padding: .65em; }

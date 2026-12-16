@@ -5,7 +5,7 @@ test.afterEach(async ({ page }) => { await page.request.post("/api/leave"); });
 
 async function joinAtDesk(page: Page) {
   await page.goto("/");
-  await page.getByRole("textbox", { name: "Access code" }).fill("dot18");
+  await page.getByRole("textbox", { name: "Access code" }).fill("dot10");
   await page.getByRole("button", { name: "Enter office", exact: true }).click();
   await page.getByRole("textbox", { name: "Your first name" }).fill("Riley");
   await page.getByRole("button", { name: "Enter the office" }).click();
