@@ -27,7 +27,7 @@ export interface GroupGolfPlayer {
   finishedAt: number | null;
 }
 export interface GroupGolfView { id: string; startsAt: number; endsAt: number; players: GroupGolfPlayer[] }
-export interface GroupGolfSummary { id: string; phase: "countdown" | "putting"; players: number; finished: number }
+export interface GroupGolfSummary { id: string; phase: "prepared" | "countdown" | "putting"; players: number; finished: number }
 export interface GroupGolfResults {
   id: string;
   scored?: boolean;

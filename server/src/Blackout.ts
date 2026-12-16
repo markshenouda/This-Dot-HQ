@@ -9,7 +9,7 @@ import {
 } from "../../shared/blackout";
 import { DOT_COMMAND_LIMIT, type DotCommand, type DotReply } from "../../shared/dotOS";
 import { redactConsoleText, type MainframeView } from "../../shared/mainframe";
-import { createCluster, advanceCluster, worker, operateSoftware, progress, sample } from "./Operations";
+import { createCluster, advanceCluster, worker, operateSoftware, progress, recoveryChecks, sample } from "./Operations";
 import { createDotOS, advanceSystem, partitionLoad, type DotOS, type Operator } from "./DotOS";
 import { createMainframe, readMainframe, measureLoad, type MainframeState } from "./Mainframe";
 import type { RecordGame } from "./EventStandings";
@@ -27,6 +27,8 @@ export interface Session {
   hints: string[];
   time: number | null;
   order: number;
+  // Stored with the shared machine, never exposed in the client-side cluster.
+  defense?: { initialChecks: boolean[]; operators: Operator[] };
 }
 export function idle(): Blackout {
   return { phase: "idle", runId: "", startedAt: 0, endsAt: 0, scored: false, results: [] };
@@ -56,6 +58,16 @@ function privateSession(actor: Operator, now: number): Session {
   const os = createDotOS(machine.sampledAt);
   advanceSystem(machine, os, now, privateLoad);
   return { ...actor, machine, os, cluster: createCluster(now, true), hints: [], time: null, order: 0 };
+}
+
+function defenseObjectives(team: Session) {
+  const initial = team.defense?.initialChecks;
+  if (!initial) return;
+  // Each scenario starts with different faults. Only count repairs it needed,
+  // plus finding and containing the source and verifying live service.
+  const checks = recoveryChecks(team.cluster, team.os).filter((_, i) => !initial[i]);
+  checks.push(team.cluster.incident!.containedAt !== undefined, team.time !== null);
+  return { completed: checks.filter(Boolean).length, total: checks.length };
 }
 
 export class BlackoutRace {
@@ -89,8 +101,7 @@ export class BlackoutRace {
       if (this.active) return false;
       if (
         input.scenario !== undefined &&
-        (input.scored ||
-          typeof input.scenario !== "string" ||
+        (typeof input.scenario !== "string" ||
           (input.scenario !== "random" && !Object.hasOwn(cases, input.scenario)))
       )
         return false;
@@ -117,6 +128,7 @@ export class BlackoutRace {
       if (b.scenario) {
         const team = privateSession({ id: "team", name: "This Dot HQ" }, now);
         team.cluster = createIncident(now, b.scenario, seedFor(b.runId));
+        team.defense = { initialChecks: recoveryChecks(team.cluster, team.os), operators: [] };
         this.entries.set(team.id, team);
         this.advance(now);
       }
@@ -136,6 +148,11 @@ export class BlackoutRace {
     return this.entries.get(actor.id);
   }
 
+  recordOperator(actor: Operator) {
+    const operators = this.team?.defense?.operators;
+    if (operators && !operators.some(operator => operator.id === actor.id)) operators.push(actor);
+  }
+
   verify(s: Session, now: number) {
     if (this.view.phase !== "running" || s.time !== null || now >= this.view.endsAt) return;
     s.time = Math.max(1, now - this.view.startedAt);
@@ -143,18 +160,22 @@ export class BlackoutRace {
   }
 
   admin(online: Map<string, { name: string; ready: boolean }>): BlackoutAdmin {
-    const operators = [...new Set([...online.keys(), ...(this.team ? [] : this.entries.keys())])].map((id) => {
+    const team = this.team;
+    const objectives = team ? defenseObjectives(team) : this.view.objectives;
+    const participants = new Map(team?.defense?.operators.map(({ id, name }) => [id, name]));
+    const operators = [...new Set([...online.keys(), ...(team ? participants.keys() : this.entries.keys())])].map((id) => {
       const player = online.get(id),
         s = this.session(id);
       return {
-        name: player?.name ?? s!.name,
+        name: player?.name ?? participants.get(id) ?? s!.name,
         online: !!player,
         ready: !!player?.ready,
         time: s?.time ?? null,
-        progress: s ? progress(s.cluster, s.os) : 0,
+        progress: objectives?.completed ?? (s ? progress(s.cluster, s.os) : 0),
+        participating: team ? participants.has(id) : undefined,
       };
     });
-    return { ...this.view, operators };
+    return { ...this.view, operators, objectives };
   }
 
   finish(now: number, record: RecordGame) {
@@ -169,20 +190,28 @@ export class BlackoutRace {
         "HQ",
         team.time ? "Recovery verified · office online" : "Round closed without verification",
       );
+      const summary = report(team.cluster, team.time !== null, duration);
+      const objectives = defenseObjectives(team);
+      const operators = team.defense?.operators ?? [];
+      const awards = b.scored && objectives?.completed && operators.length
+        ? record("blackout-defense", b.runId, now, true, operators.map(({ id, name }) => ({
+            id, profileId: id, name, place: team.time === null ? null : 1,
+            score: summary.total, performance: objectives.completed / objectives.total,
+            detail: cases[b.scenario!].title + " · " + objectives.completed + "/" + objectives.total + " objectives",
+          })))
+        : undefined;
+      const restored = progress(team.cluster, team.os);
       this.view = {
         ...b,
         phase: "results",
         endsAt: now,
-        report: report(team.cluster, team.time !== null, duration),
-        results: [
-          {
-            name: team.name,
-            time: team.time,
-            place: team.time ? 1 : null,
-            progress: progress(team.cluster, team.os),
-            coins: 0,
-          },
-        ],
+        scored: awards?.scored ?? false,
+        report: summary,
+        objectives,
+        results: (awards?.scored ? operators : [team]).map(({ id, name }) => ({
+          name, time: team.time, place: team.time ? 1 : null, progress: restored,
+          coins: awards?.coins.get(id) ?? 0,
+        })),
       };
       this.entries.clear();
       return;

@@ -35,17 +35,23 @@ export class BasketballShootout {
     private recordGame: RecordGame,
   ) {}
 
-  start(players: ReadonlyMap<string, PlayerState>, scored: boolean, now = Date.now()): boolean {
-    if (this.active || ![...players.values()].some((player) => player.connected)) return false;
-    const startsAt = now + SHOOTOUT_COUNTDOWN_MS;
-    this.active = { id: crypto.randomUUID(), scored, startsAt, endsAt: startsAt + SHOOTOUT_ROUND_MS, entries: new Map() };
-    for (const [id, player] of players) if (player.connected) this.join(id, player, now);
+  prepare(id: string, scored: boolean): void {
+    this.active = {
+      id, scored, startsAt: 0, endsAt: 0, entries: new Map(),
+    };
+  }
+
+  start(now: number): boolean {
+    const active = this.active;
+    if (!active || active.startsAt || !active.entries.size) return false;
+    active.startsAt = now + SHOOTOUT_COUNTDOWN_MS;
+    active.endsAt = active.startsAt + SHOOTOUT_ROUND_MS;
     return true;
   }
 
   join(id: string, player: PlayerState, now = Date.now()): void {
     const active = this.active;
-    if (!active || now >= active.startsAt || active.entries.has(id)) return;
+    if (!active || (active.startsAt && now >= active.startsAt) || active.entries.has(id)) return;
     const profileId = this.profileForPlayer(id);
     if (profileId && [...active.entries.values()].some((entry) => entry.profileId === profileId)) return;
     active.entries.set(id, { id, profileId, name: player.name, returnFloor: player.floor,
@@ -79,6 +85,10 @@ export class BasketballShootout {
     const active = this.active;
     const player = active?.entries.get(id);
     if (!active || !player || player.left) return;
+    if (!active.startsAt) {
+      active.entries.delete(id);
+      return;
+    }
     if (player.shot) this.resolve(player, Math.min(now, active.endsAt));
     player.left = true;
     player.withdrew = player.results.length < attempts;
@@ -87,14 +97,14 @@ export class BasketballShootout {
   }
 
   end(id: string, now = Date.now()): boolean {
-    if (!this.active || this.active.id !== id) return false;
+    if (!this.active || this.active.id !== id || !this.active.startsAt) return false;
     this.complete("host-ended", now);
     return true;
   }
 
   tick(now: number): void {
     const active = this.active;
-    if (!active || now < active.startsAt) return;
+    if (!active?.startsAt || now < active.startsAt) return;
     if (now >= active.endsAt) {
       this.complete("time-limit", now);
       return;
@@ -180,7 +190,7 @@ export class BasketballShootout {
     const active = this.active;
     if (!active) return null;
     const entries = [...active.entries.values()].filter((entry) => !entry.left);
-    return { id: active.id, phase: Date.now() < active.startsAt ? "countdown" : "playing",
+    return { id: active.id, phase: !active.startsAt ? "prepared" : Date.now() < active.startsAt ? "countdown" : "playing",
       players: entries.length, finished: entries.filter((entry) => entry.results.length === attempts).length };
   }
 

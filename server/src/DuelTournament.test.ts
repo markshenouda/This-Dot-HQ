@@ -2,13 +2,19 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DUEL, duelTurn, maxDuelRounds, type DuelFighter, type DuelMove } from "../../shared/duel";
 import {
-  createTournament, duelStandings, lockDuel, pairRound, pauseDuel, tickDuel, tournamentView, withdraw, type Tournament,
+  prepareTournament, startTournament, duelStandings, lockDuel, pairRound, pauseDuel, tickDuel, tournamentView, withdraw, type Tournament,
 } from "./DuelTournament";
 
-function tournament(n = 2, rounds = 6) {
-  return createTournament("cup", Array.from({ length: n }, (_, i) => ({
+function prepared(n = 2, rounds = 6) {
+  return prepareTournament("cup", Array.from({ length: n }, (_, i) => ({
     id: String(i), name: "Player " + i, returnFloor: 1 as const,
-  })), { rounds, seconds: 50 }, true, 100);
+  })), { rounds, seconds: 50 }, true);
+}
+
+function tournament(n = 2, rounds = 6) {
+  const t = prepared(n, rounds);
+  assert.ok(startTournament(t, 100));
+  return t;
 }
 const submit = (t: Tournament, id: string, choice: string, now = t.deadline - 1) =>
   lockDuel(t, id, { eventId: t.id, round: t.round, turn: t.turn, choice }, now);
@@ -16,6 +22,23 @@ const ready = (t: Tournament, first: string, second: string) => {
   assert.ok(submit(t, "0", first));
   assert.ok(submit(t, "1", second));
 };
+
+test("prepared matches stay assigned without a pick clock until the host starts once", () => {
+  const t = prepared(5);
+  const opening = structuredClone(tournamentView(t));
+  assert.equal(opening.phase, "prepared");
+  assert.equal(opening.seats.length, 5);
+  assert.equal(opening.duel?.matches.length, 2);
+  assert.equal(opening.duel?.deadline, 0);
+  assert.equal(tickDuel(t, 1_000_000), null);
+  assert.equal(submit(t, "0", "fire", 1_000_000), false);
+  assert.equal(pauseDuel(t, true, 1_000_000), false);
+  assert.deepEqual(tournamentView(t), opening);
+  assert.ok(startTournament(t, 1_000_000));
+  assert.equal(startTournament(t, 1_000_500), false);
+  assert.equal(t.deadline, 1_000_000 + DUEL.pickMs);
+  assert.deepEqual(tournamentView(t).seats, opening.seats);
+});
 
 test("round robin never repeats a pair or gives someone a second bye", () => {
   for (let n = 2; n <= 100; n++) {

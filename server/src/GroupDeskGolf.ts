@@ -36,17 +36,23 @@ export class GroupDeskGolf {
     private recordGame: RecordGame,
   ) {}
 
-  start(players: ReadonlyMap<string, PlayerState>, scored: boolean, now = Date.now()): boolean {
-    if (this.active || ![...players.values()].some((player) => player.connected)) return false;
-    const startsAt = now + GOLF_COUNTDOWN_MS;
-    this.active = { id: crypto.randomUUID(), scored, startsAt, endsAt: startsAt + GOLF_ROUND_MS, entries: new Map() };
-    for (const [id, player] of players) if (player.connected) this.join(id, player, now);
+  prepare(id: string, scored: boolean): void {
+    this.active = {
+      id, scored, startsAt: 0, endsAt: 0, entries: new Map(),
+    };
+  }
+
+  start(now: number): boolean {
+    const tournament = this.active;
+    if (!tournament || tournament.startsAt || !tournament.entries.size) return false;
+    tournament.startsAt = now + GOLF_COUNTDOWN_MS;
+    tournament.endsAt = tournament.startsAt + GOLF_ROUND_MS;
     return true;
   }
 
   join(id: string, player: PlayerState, now = Date.now()): void {
     const tournament = this.active;
-    if (!tournament || now >= tournament.startsAt || tournament.entries.has(id)) return;
+    if (!tournament || (tournament.startsAt && now >= tournament.startsAt) || tournament.entries.has(id)) return;
     const profileId = this.profileForPlayer(id);
     if (profileId && [...tournament.entries.values()].some((entry) => entry.profileId === profileId)) return;
     tournament.entries.set(id, { id, name: player.name, profileId, returnFloor: player.floor, left: false,
@@ -96,6 +102,10 @@ export class GroupDeskGolf {
     const tournament = this.active;
     const entry = tournament?.entries.get(id);
     if (!tournament || !entry || entry.left) return;
+    if (!tournament.startsAt) {
+      tournament.entries.delete(id);
+      return;
+    }
     this.settle(entry, Math.min(now, tournament.endsAt));
     entry.left = true;
     entry.shot = null;
@@ -110,14 +120,14 @@ export class GroupDeskGolf {
   }
 
   end(id: string, now = Date.now()): boolean {
-    if (this.active?.id !== id) return false;
+    if (!this.active?.startsAt || this.active.id !== id) return false;
     this.complete("host-ended", now);
     return true;
   }
 
   tick(now: number): void {
     const tournament = this.active;
-    if (!tournament) return;
+    if (!tournament?.startsAt) return;
     if (now >= tournament.endsAt) { this.complete("time-limit", now); return; }
     for (const entry of tournament.entries.values()) this.settle(entry, now);
     this.finishIfReady(tournament, now);
@@ -180,7 +190,7 @@ export class GroupDeskGolf {
     const tournament = this.active;
     if (!tournament) return null;
     const players = [...tournament.entries.values()].filter((entry) => !entry.left);
-    return { id: tournament.id, phase: Date.now() < tournament.startsAt ? "countdown" : "putting",
+    return { id: tournament.id, phase: !tournament.startsAt ? "prepared" : Date.now() < tournament.startsAt ? "countdown" : "putting",
       players: players.length, finished: players.filter((entry) => entry.finishedAt !== null).length };
   }
 

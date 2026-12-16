@@ -7,6 +7,7 @@ import {
 import { net } from "../../game/net";
 import { useGame } from "../../store";
 import "./duel.css";
+import DuelTutorial from "./DuelTutorial";
 
 function DuelClock({ duel }: { duel: DuelView }) {
   const [now, setNow] = useState(net.serverNow());
@@ -114,6 +115,8 @@ export function DuelTournament() {
   const lock = useGame(s => s.cards?.duelLock);
   const [pending, setPending] = useState<DuelLock | null>(null);
   const duel = event?.duel;
+  const prepared = event?.phase === "prepared";
+  const [dismissedTutorialId, setDismissedTutorialId] = useState<string | null>(null);
   useEffect(() => setPending(null), [event?.id, duel?.round, event?.turn, duel?.phase, duel?.pausedAt]);
   if (!selfId || !event || !duel) return null;
   const match = duel.matches.find(m => m.ids.includes(selfId));
@@ -124,14 +127,17 @@ export function DuelTournament() {
   const locked = duel.phase !== "reveal" ? [lock, pending].find(entry =>
     entry?.eventId === event.id && entry.round === duel.round && entry.turn === event.turn)?.choice : undefined;
   const paused = duel.pausedAt !== null;
-  const disabled = paused || !!locked || duel.phase === "reveal" || !!match?.outcome;
+  const disabled = prepared || paused || !!locked || duel.phase === "reveal" || !!match?.outcome;
   function pick(choice: DuelLock["choice"]) {
     if (!event || !duel || disabled) return;
     const selection = { eventId: event.id, round: duel.round, turn: event.turn, choice };
     if (net.connected) setPending(selection);
     net.cards({ game: "dot-clash", action: "duel", ...selection });
   }
-  const title = paused ? "The host paused the tournament" :
+  if (prepared && dismissedTutorialId !== event.id) {
+    return <DuelTutorial key={event.id} onClose={() => setDismissedTutorialId(event.id)} />;
+  }
+  const title = prepared ? "Waiting for the host to start the game." : paused ? "The host paused the tournament" :
     !match ? "Rest round · +1 point" : match.outcome ? resultTitle(match, selfId) :
     locked ? "Locked in · Waiting for the other players" :
     duel.phase === "picking" ? "Choose your creature" : duel.phase === "reveal" ? "Moves revealed" : "Choose your move";
@@ -141,18 +147,20 @@ export function DuelTournament() {
         <div><small>THIS.CARDS · {duel.scored ? "COMPETITION" : "PRACTICE"}</small>
           <h1>{DUEL_TITLE}</h1></div>
         <div className="duel-status">
-          <strong>Round {duel.round} / {duel.rounds}</strong>
+          <strong>{duel.rounds ? `Round ${duel.round} / ${duel.rounds}` : "Waiting for players"}</strong>
           <span>#{self?.place} · {self?.score} pts</span>
         </div>
         <div className="duel-actions">
-          <DuelClock duel={duel} />
+          {prepared ? <button type="button" className="secondary-button" onClick={() => setDismissedTutorialId(null)}>
+            Try the tutorial
+          </button> : <DuelClock duel={duel} />}
         </div>
       </header>
       <div className="duel-layout">
         <main className="duel-stage">
           <div className="duel-matchup">{match ? <>
             <span>You vs {rival}</span><span>{event.turn ? `Turn ${event.turn} / ${DUEL.turns}` : "1v1"}</span>
-          </> : <span>Watching this round</span>}</div>
+          </> : <span>{prepared && !duel.rounds ? "Waiting for an opponent" : "Watching this round"}</span>}</div>
           {me && them && <div className="duel-pair">
             <Fighter player={me} name="You" />
             <span className="duel-vs">VS</span>
@@ -163,7 +171,7 @@ export function DuelTournament() {
             {match && me && <TurnResult match={match} index={index} rival={rival} />}
             {match && !me && !match.outcome && <span>{locked ? "Both creatures start with 12 health (HP)." :
               "Pick once to lock in. Fill 3 energy to evolve and unlock your special."}</span>}
-            {!match && <span>Follow the matches below. Your point is added when this round ends.</span>}
+            {!match && duel.rounds > 0 && <span>Follow the matches below. Your point is added when this round ends.</span>}
           </div>
           {match && !match.outcome && !me && <Starters locked={locked} disabled={disabled} onPick={pick} />}
           {me && them && !match?.outcome && <div className="duel-moves" role="group" aria-label="Battle moves">

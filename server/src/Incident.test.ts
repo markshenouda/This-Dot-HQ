@@ -166,6 +166,8 @@ test("Unanswered alerts leave recovery to the operators", () => {
 for (const scenario of Object.keys(cases) as Scenario[])
   test(scenario + " can be contained and verified without a race payout", () => {
     const { game, c, d, s, run, record } = round(scenario);
+    const objectives = game.admin(new Map()).objectives!;
+    assert.equal(objectives.completed, 0);
     assert.equal(run("verify-live").error, true);
     const panel = (device: DeviceLabel, control: Control) =>
       operate(c, s.machine, { action: "hardware", device, control });
@@ -199,6 +201,7 @@ for (const scenario of Object.keys(cases) as Scenario[])
     game.verify(s, 10000);
     game.finish(10000, record);
     assert.ok(game.view.report?.verified);
+    assert.equal(game.view.objectives?.completed, objectives.total);
     assert.equal(game.view.report?.metrics.length, 6);
     assert.equal(game.entries.size, 0);
   });

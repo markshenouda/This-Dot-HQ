@@ -197,10 +197,13 @@ Most other activities are individual simulations; their balls, cars and scores
 are local. Card games and server repair share their progress
 with the office.
 
-In **/admin → Group games**, **Prepare** opens the waiting room. **Start game**
-ends any mini-games in progress and brings every connected player into the
-hosted round. Players stay in the round until it ends or the host moves them.
-Canceling the waiting room restores access to the office.
+In **/admin → Group games**, **Prepare** ends other activities without scoring
+and puts everyone online into the selected game. Players see the starting
+grid, court, desk, table or matchup while they wait. Anyone who joins before
+the start also gets a place. Players with security join if released during
+preparation. Only **Start game** starts the countdown or the Duel pick clock.
+**Cancel game** returns players to the office without resuming interrupted
+activities or using a scored round.
 
 In **Desk Golf**, drag or use **← / →** to aim. Hold **Space** or the **Putt**
 button to build power, then release. In **Sticker Flick**, aim with a drag or
@@ -222,16 +225,17 @@ default to guard so the table keeps moving.
 
 **Dot Clash Duel** is the hosted 1v1 tournament. In **/admin → Group games**,
 choose the round count and a 30, 40 or 50 second battle. Select **Prepare Dot
-Clash Duel**, then **Start game**. Everyone online at start enters a shuffled
-round robin. With 20 players, 10 matches run at once for up to 19 rounds.
+Clash Duel** to assign the first matches in a shuffled round robin.
+Pairings can change as players arrive or leave before **Start game**.
+With 20 players, 10 matches run at once for up to 19 rounds.
 With 19, nine matches run and a different player rests each round. The server
 caps rounds at the number possible without a repeat. If someone leaves, they
 forfeit their current match and their future opponents get a rest.
 
-While the host prepares **Dot Clash Duel**, players can try three moves
-in the waiting room and preview the four starters. Players can skip or
-repeat the tutorial. Starting the tournament ends practice immediately
-and clears those choices.
+**Prepare** opens a three-move tutorial for each player. **Skip tutorial**
+takes them straight to their matchup, where they can preview the four
+starters or reopen the tutorial. **Start game** ends practice immediately
+and clears practice choices.
 
 Each match starts with an 8-second secret pick. Both creatures are revealed
 with 12 HP and 1 energy. Each turn both players secretly pick one of three
@@ -262,10 +266,11 @@ The true card and votes are revealed together. Each player gets two speaking
 turns; highest score wins, including ties. A missed claim defaults to the
 truth, and a missed vote abstains.
 
-**This.Cards · The Long Table** is the 20-player remote event format. Start it
-from the admin dashboard with **Prepare The Long Table**. Everyone online is
-seated in one shared room and speaks once; the other players vote Believe or
-Bluff on each claim. The 2D event table shows the private card only to the
+**This.Cards · The Long Table** is the 20-player remote event format.
+**Prepare The Long Table** seats everyone in one shared room. **Start game**
+begins a 15-second countdown to the first deal. Each player speaks once.
+The other players vote Believe or Bluff on each claim. The 2D event
+table shows the private card only to the
 speaker, the public claim, the live standings and the coin race. It runs for
 up to 15 minutes and uses the Dot Bluff coin placements. The Long Table uses its own
 2D event view and works alongside a video call.
@@ -347,8 +352,8 @@ the OpenCode Go key at the prompt.
 Keep the secret out of Vite variables, version control, game chat and logs.
 TannerCyber uses the local field guide if the key is missing, the simulated link
 goes down, or the provider fails to return a usable hint within 12 seconds.
-After each question, the chat footer shows **DeepSeek V4.1 Flash** for an
-accepted model response or **Field guide reply** for a scripted fallback.
+The chat footer shows **Online** when connected and **Field guide reply**
+when a question falls back to the scripted guide.
 The opening greeting is scripted. Both paths are read-only.
 
 The Worker checks the player session, desk proximity, root login and round before
@@ -518,10 +523,21 @@ journalctl -u booking-api -f
    retry and read-back automatically restore HQ and open the shared report.
    Use **Replay** or drag the timeline to review decisions. The score combines
    containment (25), integrity (25), availability (20), recovery (15), investigation
-   (10) and coordination (5). Team rounds leave race coins and attempts untouched.
+   (10) and coordination (5).
    To stop early, select **End round** in **Admin → Blackout**. This restores
    the office and publishes the team report with progress so far.
    **Cancel blackout** restores the office and discards the round without a report.
+
+**Team defense coins.** Each operator who runs a successful command or changes a
+cabinet control earns the same payout. The team earns one objective for each
+initially failing service check that passes at the end, one for containing the
+source and one for verifying live service. A verified recovery earns 120 coins
+per operator. Ending early or running out of time pays the completed fraction,
+rounded down. For example, 2 of 5 objectives earn 48 coins each.
+
+One team defense round can award coins per event across all scenarios. Practice,
+cancellation and rounds with no objectives completed pay nothing and leave that
+opportunity available. Private race prizes and attempts are separate.
 
 | Scenario | Additional investigation |
 |---|---|
@@ -752,6 +768,12 @@ To check the unicorn prize, run
 `BLACKOUT_SCORED=1 npx playwright test tests/mainframe.e2e.ts -g "Operation Blackout isolates operators"`
 with a fresh disposable database. This uses the event's one scored recovery
 race. The same test runs in practice mode by default.
+
+Use a fresh disposable database for each team defense payout check. Run
+`BLACKOUT_DEFENSE_SCORED=partial npx playwright test tests/mainframe.e2e.ts -g "Team defense awards partial"`
+for an early finish and
+`BLACKOUT_DEFENSE_SCORED=verified npx playwright test tests/mainframe.e2e.ts -g "Team defense keeps TannerCyber"`
+for a verified recovery. Both tests use practice mode by default.
 
 ```bash
 npm run test:e2e -- tests/crowd.e2e.ts

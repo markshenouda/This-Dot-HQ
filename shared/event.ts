@@ -29,6 +29,8 @@ export function isHostedGame(game: unknown): game is HostedGameId {
   return typeof game === "string" && Object.hasOwn(HOSTED_GAME_MIN_PLAYERS, game);
 }
 
+/** While present, the matching round already has a roster. Both clock
+ * timestamps stay at zero until the host starts that same round. */
 export interface HostedGameLobby {
   id: string;
   game: HostedGameId;
@@ -94,6 +96,7 @@ interface AdminViewData {
     blackout: BlackoutAdmin;
     online: number;
     scoredRoundUsed: boolean;
+    defenseRoundUsed: boolean;
     canPrepare: boolean;
   };
   "group-games": Pick<EventStats, "capacity" | "online" | "hostedLobby" |
@@ -105,6 +108,7 @@ interface AdminViewData {
     blackoutActive: boolean;
     announcementQueued: boolean;
     gatheringBlocked: boolean;
+    positioningPlayers: boolean;
   };
 }
 

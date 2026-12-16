@@ -56,7 +56,7 @@ export interface OfficeBuild {
   golfSign: THREE.Group | null;
   /** Idle deck and felt, replaced by the interactive board while seated. */
   cardTableDisplays: ReadonlyMap<CardTableDef, THREE.Group>;
-  rcPitMount: THREE.Group | null;
+  rcPit: ReturnType<typeof buildRcPit> | null;
   /** Hinged doors for the journal rack, keyed by rack id. */
   serverRoom: ServerRoomScene | null;
   disco: DiscoScene | null;
@@ -1940,7 +1940,7 @@ function buildActivityBench(group: THREE.Group, prop: PropDef, mats: OfficeMater
   }
 }
 
-function buildRcPit(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): THREE.Group {
+function buildRcPit(group: THREE.Group, prop: PropDef, mats: OfficeMaterials) {
   const w = prop.w ?? 1.72;
   const d = prop.d ?? 1.22;
   const pit = new THREE.Group();
@@ -1961,10 +1961,14 @@ function buildRcPit(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): T
     }
   }
 
+  // Clear the entire display for the hosted grid, including the sign and
+  // the equipment that would otherwise overlap the outer cars.
+  const display = new THREE.Group();
+  pit.add(display);
   // Parked RC car on a low stand, nose pointing down the pit lane.
   const stand = new THREE.Group();
   stand.position.set(0.50, 0.03, 0.32);
-  pit.add(stand);
+  display.add(stand);
   box(stand, 0.46, 0.032, 0.24, mats.darkMetal, 0, 0.018, 0, false);
   for (const side of [-1, 1]) {
     box(stand, 0.40, 0.012, 0.016, mats.frame, 0, 0.008, side * 0.10, false);
@@ -1976,27 +1980,27 @@ function buildRcPit(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): T
 
   // Spare tires, a toolbox and a battery sit on the pit side.
   for (let index = 0; index < 3; index++) {
-    cyl(pit, 0.092, 0.092, 0.032, mats.black, -0.66, 0.022 + index * 0.034, 0.38, false, 18);
-    cyl(pit, 0.047, 0.047, 0.033, mats.paper, -0.66, 0.023 + index * 0.034, 0.38, false, 14);
+    cyl(display, 0.092, 0.092, 0.032, mats.black, -0.66, 0.022 + index * 0.034, 0.38, false, 18);
+    cyl(display, 0.047, 0.047, 0.033, mats.paper, -0.66, 0.023 + index * 0.034, 0.38, false, 14);
   }
-  box(pit, 0.29, 0.12, 0.17, mats.orange, -0.20, 0.076, 0.43, false);
-  box(pit, 0.27, 0.012, 0.15, mats.black, -0.20, 0.142, 0.43, false);
-  box(pit, 0.10, 0.018, 0.026, mats.frame, -0.20, 0.157, 0.43, false);
-  box(pit, 0.08, 0.045, 0.12, mats.darkMetal, 0.02, 0.037, 0.48, false);
-  box(pit, 0.05, 0.008, 0.012, mats.serverLed, 0.02, 0.062, 0.48, false);
+  box(display, 0.29, 0.12, 0.17, mats.orange, -0.20, 0.076, 0.43, false);
+  box(display, 0.27, 0.012, 0.15, mats.black, -0.20, 0.142, 0.43, false);
+  box(display, 0.10, 0.018, 0.026, mats.frame, -0.20, 0.157, 0.43, false);
+  box(display, 0.08, 0.045, 0.12, mats.darkMetal, 0.02, 0.037, 0.48, false);
+  box(display, 0.05, 0.008, 0.012, mats.serverLed, 0.02, 0.062, 0.48, false);
 
   // Two pennants mark the pit box without putting anything on the racing line.
   for (const side of [-1, 1]) {
     const x = side * 0.80;
-    cyl(pit, 0.006, 0.008, 0.33, mats.frame, x, 0.18, -0.51, false, 8);
-    box(pit, 0.11, 0.065, 0.005, mats.orange, x + side * 0.05, 0.32, -0.51, false);
+    cyl(display, 0.006, 0.008, 0.33, mats.frame, x, 0.18, -0.51, false, 8);
+    box(display, 0.11, 0.065, 0.005, mats.orange, x + side * 0.05, 0.32, -0.51, false);
   }
 
   // A pit board stands behind the mat so the approach to the station sees the
   // cars first and the sign above them. Both faces fade like other placards.
   const sign = new THREE.Group();
   sign.position.set(0.45, 0, -0.63);
-  pit.add(sign);
+  display.add(sign);
   for (const side of [-1, 1]) {
     box(sign, 0.032, 0.92, 0.032, mats.frame, side * 0.44, 0.46, 0);
   }
@@ -2010,7 +2014,7 @@ function buildRcPit(group: THREE.Group, prop: PropDef, mats: OfficeMaterials): T
     face.userData.signFace = true;
     face.renderOrder = 2;
   }
-  return carMount;
+  return { carMount, display };
 }
 
 function buildPhotoBooth(parent: THREE.Group, prop: PropDef): THREE.Group {
@@ -2313,7 +2317,7 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
   let photoBooth: THREE.Group | null = null;
   let receptionist: ReceptionRobot | null = null;
   let golfSign: THREE.Group | null = null;
-  let rcPitMount: THREE.Group | null = null;
+  let rcPit: ReturnType<typeof buildRcPit> | null = null;
   const rugTextures = new Map<string, THREE.Texture>();
   const level = OFFICE_LEVELS[floor];
   const kitchen = floor === GROUND_FLOOR ? new KitchenScene(level.props, mats) : null;
@@ -2357,7 +2361,7 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
     } else if (prop.kind === "photo-booth") {
       photoBooth = buildPhotoBooth(group, prop);
     } else if (prop.kind === "rc-pit") {
-      rcPitMount = buildRcPit(furniture, prop, mats);
+      rcPit = buildRcPit(furniture, prop, mats);
     } else if (prop.kind === "rug") {
       buildRug(furniture, prop, rugTextures);
     } else if (prop.kind === "desk") {
@@ -2378,6 +2382,7 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
   for (const board of whiteboards) keepWhole.add(board.mesh);
   for (const monitor of officeMonitors) keepWhole.add(monitor);
   if (copierScreen) keepWhole.add(copierScreen.mesh);
+  rcPit?.display.traverse(child => { if (child instanceof THREE.Mesh) keepWhole.add(child); });
   batchFurniture(furniture, keepWhole);
   group.add(furniture);
   const cardTableDisplays = new Map<CardTableDef, THREE.Group>();
@@ -2395,7 +2400,7 @@ export function buildOffice(shared: OfficeMaterials, floor: FloorId): OfficeBuil
 
   return {
     group, shadowLight, occluders, computerScreens, whiteboards, officeMonitors, copierScreen, elevatorDoor, photoBooth, capsules, placards,
-    kitchen, receptionist, golfSign, cardTableDisplays, rcPitMount, serverRoom, disco,
+    kitchen, receptionist, golfSign, cardTableDisplays, rcPit, serverRoom, disco,
     openElevator(amount) {
       for (const panel of doors) panel.scale.x = 1 - amount * 0.97;
     },

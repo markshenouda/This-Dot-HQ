@@ -53,23 +53,22 @@ function PracticeCard({ fighter, delta, lastMove }: { fighter: DuelFighter; delt
 
 const initialRound = { step: 0, fighters: start, changes: [0, 0] };
 
-export default function DuelTutorial() {
+export default function DuelTutorial({ onClose }: { onClose: () => void }) {
   const [{ step, fighters, changes }, setRound] = useState(initialRound);
   const [showStarters, setShowStarters] = useState(false);
   const current = lesson[step];
-  const practicing = current && !showStarters;
   function practice() {
     const result = duelTurn(fighters, current.moves);
     setRound({ step: step + 1, fighters: result.fighters, changes: result.last.hpChange });
   }
 
-  return <div className="hosted-game-waiting duel-screen duel-training">
+  return <div className="duel-screen duel-training">
     <main className="lesson" aria-labelledby="hosted-game-title" aria-describedby="hosted-game-status">
       <header>
         <h1 id="hosted-game-title">{DUEL_TITLE}</h1>
-        {!showStarters && <button type="button" className="lesson-skip" onClick={() => setShowStarters(true)}>
-          {practicing ? "Skip tutorial" : "Meet the starters"}
-        </button>}
+        <button type="button" className="lesson-skip" onClick={onClose}>
+          {current ? "Skip tutorial" : "View matchup"}
+        </button>
       </header>
       <div className="lesson-arena">
         <p className="lesson-goal">Reduce your rival’s health (HP) to zero or lead on HP after {DUEL.turns} turns.</p>
@@ -88,7 +87,7 @@ export default function DuelTutorial() {
           <span className="duel-vs">VS</span>
         </div>}
         <div className="lesson-guide" aria-live="polite" aria-atomic="true">
-          {practicing ? <>
+          {current ? <>
             <small>Practice · {step + 1} / {lesson.length}</small>
             <h2>{current.title}</h2>
             <p>{current.tip}</p>
@@ -98,7 +97,7 @@ export default function DuelTutorial() {
             <p>You’ll have {DUEL.pickMs / 1000} seconds to pick a creature. Then each player locks in one secret move per turn.</p>
           </>}
         </div>
-        {practicing ? <div className="duel-moves" role="group" aria-label="Practice moves" key={step}>
+        {current ? <div className="duel-moves" role="group" aria-label="Practice moves" key={step}>
           {duelMoves(fighters[0]).map(move => {
             const active = current.moves[0] === move;
             return <button key={move} type="button" disabled={!active} autoFocus={active}
@@ -109,9 +108,12 @@ export default function DuelTutorial() {
           })}
         </div> : <button type="button" className="lesson-replay" autoFocus
           onClick={() => { setShowStarters(false); setRound(initialRound); }}>
-          {step === 0 ? "Try the tutorial" : "Practice again"}
+          Practice again
         </button>}
       </div>
+      {!current && !showStarters && <button type="button" className="lesson-skip" onClick={() => setShowStarters(true)}>
+        Meet the starters
+      </button>}
       <p id="hosted-game-status">Waiting for the host to start the game.</p>
     </main>
   </div>;

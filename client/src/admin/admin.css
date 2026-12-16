@@ -320,12 +320,15 @@
   height: 16px;
   accent-color: var(--admin-accent);
 }
-.admin-race > .admin-practice-toggle {
-  display: flex;
+.admin-game-setup {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
   padding: 16px var(--admin-inset);
   background: #122024;
   border-bottom: 1px solid var(--admin-line);
 }
+.admin-game-setup p { color: var(--admin-muted); font-size: 0.875rem; }
 .admin-group-game + .admin-group-game { border-top: 1px solid var(--admin-line); }
 .admin-race-controls,
 .admin-transfer {

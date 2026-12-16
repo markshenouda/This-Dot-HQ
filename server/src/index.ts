@@ -9,6 +9,7 @@ import { createNewcomer } from "./newcomers";
 import { OfficeUpdates } from "./OfficeUpdates";
 import { readAppearance } from "../../shared/avatar";
 import { BASEMENT_FLOOR, isFloorId } from "../../shared/constants";
+import { RC_FRAME_MS } from "../../shared/rcRace";
 import type { EmployeeActivationProfile, JoinOptions } from "../../shared/protocol";
 import { HOSTED_GAME_MIN_PLAYERS, isAdminView, isHostedGame, type AdminView, type EventStats } from "../../shared/event";
 import { EVENT_GAMES } from "../../shared/eventStandings";
@@ -144,6 +145,7 @@ export class EventServer implements DurableObject {
   private privateMode = false;
   private readonly pendingCards = new Set<string>();
   private motionPending = false;
+  private raceOnly = false;
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -344,12 +346,17 @@ export class EventServer implements DurableObject {
   private resultsChanged(previous: ReturnType<EventServer["results"]>) {
     return this.results().some((value, index) => value !== previous[index]);
   }
-  private scheduleFlush() {
-    if (this.flushTimer === undefined)
-      this.flushTimer = setTimeout(() => {
-        this.flushTimer = undefined;
-        this.flushOfficeUpdates();
-      }, 66);
+  private scheduleFlush(raceOnly = false) {
+    if (this.flushTimer !== undefined) {
+      // Any other pending work takes precedence over a motion-only race frame.
+      if (!raceOnly) this.raceOnly = false;
+      return;
+    }
+    this.raceOnly = raceOnly;
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = undefined;
+      this.flushOfficeUpdates(this.raceOnly);
+    }, raceOnly ? RC_FRAME_MS : 66);
   }
   /** Publish office interactions and final results without a batching delay. */
   private flushNow() {
@@ -359,18 +366,33 @@ export class EventServer implements DurableObject {
     }
     this.flushOfficeUpdates();
   }
-  private flushOfficeUpdates() {
+  private flushOfficeUpdates(raceOnly = false) {
     const sockets = this.sockets();
     if (this.motionPending || this.engine.rcRace.needsMotionUpdate) {
       this.motionPending = false;
       const previous = this.results();
-      this.engine.tick();
+      if (raceOnly) this.engine.rcRace.tick(Date.now());
+      else this.engine.tick();
       if (this.resultsChanged(previous)) this.scheduleCheckpoint(true);
-      if (sockets.length && this.engine.rcRace.needsMotionUpdate) this.scheduleFlush();
+      if (sockets.length && this.engine.rcRace.needsMotionUpdate) this.scheduleFlush(true);
     }
     if (!sockets.length) {
       this.pendingCards.clear();
       return;
+    }
+    // Drive packets share one frame for the whole grid. Roster changes, results
+    // and clients without compact frame support still take the full office path.
+    const race = raceOnly ? this.engine.rcRace.view : null;
+    if (race?.phase === "racing" && sockets.every(socket => {
+      const attachment = socket.deserializeAttachment() as Attachment;
+      return attachment.deltas && attachment.rcFrames;
+    })) {
+      const payload = this.officeUpdates.raceMotion(race, Date.now());
+      if (payload) {
+        const message = JSON.stringify({ type: "office:delta", payload });
+        for (const socket of sockets) this.send(socket, message);
+        return;
+      }
     }
     const snapshot = this.engine.view();
     const { delta, compact, motionByFloor } = this.officeUpdates.collect(snapshot);
@@ -740,6 +762,8 @@ export class EventServer implements DurableObject {
         break;
       }
       case "move": {
+        if (this.engine.positioningPlayers)
+          return json({ error: "Players are in position. Wait until play begins to move them." }, 409);
         if (!isFloorId(body.from) || !isFloorId(body.to) || body.from === body.to ||
           (body.playerId !== undefined && (typeof body.playerId !== "string" || !body.playerId))) {
           return json({ error: "Choose two different floors." }, 400);
@@ -751,6 +775,8 @@ export class EventServer implements DurableObject {
       }
       case "gather": {
         if (this.engine.blackout.active) return json({error:"Finish Blackout before gathering players."},409);
+        if (this.engine.hostedGameRunning)
+          return json({ error: "Finish or cancel the group game before gathering everyone." }, 409);
         const gathered = this.engine.gatherAtReception();
         if (!gathered) return json({ error: "No one is connected to gather." }, 409);
         message = `Gathered ${gathered} ${gathered === 1 ? "player" : "players"} at reception.`;
@@ -780,13 +806,13 @@ export class EventServer implements DurableObject {
         } else if (body.duel !== undefined) return json({ error: "Duel settings only apply to Dot Clash Duel." }, 400);
         const lobby = this.engine.prepareHostedGame(body.game, body.scored !== false, body.format, duel);
         if (!lobby) return json({ error: "A group game is already waiting or running." }, 409);
-        message = `The waiting room for ${lobby.title ?? EVENT_GAMES[lobby.game]} is open.`;
+        message = `${lobby.title ?? EVENT_GAMES[lobby.game]} is set up. Select Start game to begin.`;
         break;
       }
       case "start-game": {
         const lobby = this.engine.hostedLobby;
         if (!lobby || body.lobbyId !== lobby.id)
-          return json({ error: "That waiting room has already closed." }, 409);
+          return json({ error: "That game is no longer waiting to start." }, 409);
         if (!this.engine.startHostedGame(lobby.id)) {
           const minimum = HOSTED_GAME_MIN_PLAYERS[lobby.game];
           return json({ error: `${lobby.title ?? EVENT_GAMES[lobby.game]} needs at least ${minimum} online ${minimum === 1 ? "player" : "players"}.` }, 409);
@@ -796,8 +822,8 @@ export class EventServer implements DurableObject {
       }
       case "cancel-game":
         if (!this.engine.cancelHostedGame(body.lobbyId))
-          return json({ error: "That waiting room has already closed." }, 409);
-        message = "Waiting room canceled. Players can use the office again.";
+          return json({ error: "That game is no longer waiting to start." }, 409);
+        message = "Game canceled. Players have returned to the office.";
         break;
       case "end-race":
         if (!this.engine.rcRace.end(body.raceId))
@@ -845,7 +871,7 @@ export class EventServer implements DurableObject {
         return json({ error: "Unknown dashboard action." }, 400);
     }
     await this.checkpoint();
-    this.flushOfficeUpdates();
+    this.flushNow();
     return json({ message, stats: view ? this.engine.adminSnapshot(view) : this.engine.stats() });
   }
 
@@ -895,12 +921,14 @@ export class EventServer implements DurableObject {
       return;
     }
     const action = (packet.payload as { action?: unknown } | null)?.action;
-    if (packet.type === "move" || (packet.type === "rc-race" && action === "drive")) {
+    const drive = packet.type === "rc-race" && action === "drive";
+    if (packet.type === "move" || drive) {
       // Validate each move and timestamp each steering change on receipt.
-      // Advance the rest of the office once at the next shared frame.
+      // Batch simultaneous drivers into the next race frame.
       this.engine.handle(attachment.id, packet.type, packet.payload);
       this.motionPending = true;
-      this.changed();
+      this.scheduleFlush(drive);
+      this.scheduleCheckpoint();
       return;
     }
     const previous = this.results();

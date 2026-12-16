@@ -40,6 +40,11 @@ export function Postmortem({ round, onReturn }: { round: Blackout; onReturn: () 
       <p>
         <b>{cases[round.scenario!].title}</b> · {report.summary}
       </p>
+      {round.objectives && <p>
+        {round.objectives.completed}/{round.objectives.total} objectives · {round.scored
+          ? <><b>+{round.results[0].coins} coins each</b> ({round.results.map(r => r.name).join(", ")})</>
+          : "No coins awarded"}
+      </p>}
       <div className="defense-scores">
         {report.metrics.map((m) => (
           <div key={m.name}>

@@ -8,15 +8,21 @@ export class OfficeUpdates {
   private readonly sections = new Map<keyof OfficeWorld, string>();
   private eventStandings?: OfficeWorld["eventStandings"];
   private raceId?: string;
+  private raceStartsAt?: number;
   private readonly grid = new Map<number, string>();
 
-  private sameGrid(race: GroupRcView | null) {
-    if (race && race.id === this.raceId && this.grid.size === race.racers.length &&
-        race.racers.every(car => this.grid.get(car.number) === car.id)) return true;
-    this.raceId = race?.id;
-    this.grid.clear();
-    for (const car of race?.racers ?? []) this.grid.set(car.number, car.id);
-    return false;
+  private sameGrid(race: GroupRcView) {
+    return race.id === this.raceId && race.startsAt === this.raceStartsAt &&
+      this.grid.size === race.racers.length &&
+      race.racers.every(car => this.grid.get(car.number) === car.id);
+  }
+
+  /** Motion alone doesn't need a fresh player list or a diff of every office section. */
+  raceMotion(race: GroupRcView, serverTime: number): OfficeDelta | undefined {
+    if (!this.sameGrid(race)) return;
+    // The last full comparison now predates the cars we sent.
+    this.sections.delete("rcRace");
+    return { serverTime, rcFrame: rcFrame(race) };
   }
 
   collect(view: OfficeView) {
@@ -67,12 +73,17 @@ export class OfficeUpdates {
       }
       this.collectSection(delta, sections, key);
     }
-    // A join, withdrawal or new race needs a fresh roster, even if the number
-    // of cars didn't change. Older clients still receive the full race.
+    // A compact frame omits the roster and clock. Send the full race when
+    // either changes, including the transition from prepared to countdown.
     let compact: OfficeDelta | undefined;
-    if (this.sameGrid(view.rcRace) && delta.world?.rcRace) {
+    if (view.rcRace && this.sameGrid(view.rcRace) && delta.world?.rcRace) {
       const { rcRace, ...rest } = delta.world;
       compact = { ...delta, world: Object.keys(rest).length ? rest : undefined, rcFrame: rcFrame(rcRace) };
+    } else if (delta.world && "rcRace" in delta.world) {
+      this.raceId = view.rcRace?.id;
+      this.raceStartsAt = view.rcRace?.startsAt;
+      this.grid.clear();
+      for (const car of view.rcRace?.racers ?? []) this.grid.set(car.number, car.id);
     }
     return { delta, compact, motionByFloor };
   }

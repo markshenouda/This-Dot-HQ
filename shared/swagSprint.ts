@@ -72,7 +72,7 @@ export interface GroupSwagResults {
 
 export interface GroupSwagSummary {
   id: string;
-  phase: "countdown" | "packing";
+  phase: "prepared" | "countdown" | "packing";
   players: number;
   finished: number;
 }

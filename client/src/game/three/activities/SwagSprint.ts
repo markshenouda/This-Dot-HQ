@@ -136,6 +136,9 @@ function build(station: StationActivity, sprint?: GroupSwagView): ActivityContro
     const match = net.latest?.swagSprint;
     const player = match?.players.find((entry) => entry.id === net.selfId);
     if (!sprint || !match || sprint.id !== match.id || !player) return false;
+    // Start updates the clock in place without opening a new workshop.
+    sprint = match;
+    if (!match.startsAt) return false;
     const now = net.serverNow();
     let changed = false;
     if (player.shipped !== orderIndex) {

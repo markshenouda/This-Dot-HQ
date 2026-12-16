@@ -4,11 +4,14 @@ import {
   RC_FLOOR as FLOOR, RC_LAPS as LAPS, RC_GRID as PIT, RC_FINISH as FINISH,
   RC_TRACK_POINTS as TRACK_POINTS, RC_GATE_REACH as GATE_REACH, RC_FINISH_REACH as FINISH_REACH,
   RC_COUNTDOWN_MS, RC_ROUND_MS, driveRcCar, formatRcTime as formatTime, rcPlace as ordinal,
-  type GroupRcRacer, type RcCarMotion,
+  RC_TOP_SPEED, shouldSendRcInput,
+  type RcCarMotion,
 } from "@shared/rcRace";
 import { net } from "../../net";
 import { buildRcCar, RC_PLAYER_PAINT, type RcCar } from "../rcCar";
 import { RcDrivePrediction } from "./RcDrivePrediction";
+import { RcRivalMotion } from "./RcRivalMotion";
+import { buildRcTires } from "./RcTires";
 import { clamp, type ActivityControls, type BuildActivity, type StationActivity } from "./StationActivity";
 
 const GRID = { x: PIT.x, z: PIT.z };
@@ -25,8 +28,15 @@ const GUIDE_GAP = 0.2;
 const GUIDE_COLOR = "#6b7d77";
 const CHASE_DISTANCE = 2.15;
 const CAMERA_CLEARANCE = 0.11;
-const DRIVE_CHANGE_INTERVAL_MS = 50;
-const DRIVE_KEEPALIVE_MS = 100;
+
+function chaseClearance(x: number, z: number, yaw: number): number {
+  const dx = Math.sin(yaw), dz = Math.cos(yaw);
+  const step = CHASE_DISTANCE / 22;
+  for (let i = 1; i <= 22; i++) {
+    if (!isWalkable(x + dx * i * step, z + dz * i * step, CAMERA_CLEARANCE, FLOOR)) return (i - 1) * step;
+  }
+  return CHASE_DISTANCE;
+}
 
 interface GateDef {
   label: string;
@@ -133,7 +143,7 @@ function buildGuide(): THREE.BufferGeometry {
 }
 
 function driveAxis(value: number): number {
-  const magnitude = Math.max(0, Math.abs(value) - STICK_DEAD_ZONE);
+  const magnitude = clamp(Math.abs(value), STICK_DEAD_ZONE, 1) - STICK_DEAD_ZONE;
   return Math.sign(value) * magnitude / (1 - STICK_DEAD_ZONE);
 }
 
@@ -161,8 +171,9 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
   const group = Boolean(raceId);
   const session = net.latest?.rcRace;
   const self = group ? session?.racers.find((car) => car.id === net.selfId) : undefined;
-  const prediction = new RcDrivePrediction();
-  const rivals = new Map<string, RcCar>();
+  let prediction = new RcDrivePrediction();
+  let sessionVersion = net.sessionVersion;
+  const rivals = new Map<string, { model: RcCar; motion: RcRivalMotion }>();
   const paint = (number: number) => RACE_PAINTS[(number - 1) % RACE_PAINTS.length];
   const mount = station.mount;
   const dark = station.color("#1c2324");
@@ -257,6 +268,7 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
   const gateViews = GATES.map(buildGate);
 
   const player = buildCar(paint(self?.number ?? 1), self?.number ?? 1);
+  const tires = buildRcTires(station);
 
   // A Crazy Taxi-style guide arrow floats over the player car and aims along the
   // racing line rather than straight at the next gate, because two legs of the
@@ -264,7 +276,7 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
   // parented to the car but counter-rotates, so it reads in world space while
   // still bobbing along with the car.
   const pointer = new THREE.Group();
-  pointer.position.y = ARROW_HEIGHT;
+  pointer.position.set(0, ARROW_HEIGHT, -0.18);
   player.root.add(pointer);
   const arrowShape = (scale: number): THREE.Shape => {
     const shape = new THREE.Shape();
@@ -315,10 +327,10 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
   };
   aiCars.forEach(placeAi);
 
-  let phase: "countdown" | "racing" | "done" = "countdown";
+  let phase: "prepared" | "countdown" | "racing" | "done" = group ? "prepared" : "countdown";
   const countdownDuration = group ? RC_COUNTDOWN_MS / 1000 : COUNTDOWN;
   let countdown = countdownDuration;
-  let countdownText: string | undefined = String(countdownDuration);
+  let countdownText: string | undefined = group ? undefined : String(countdownDuration);
   let goTimer = 0;
   let raceTime = 0;
   let lap = 0;
@@ -334,12 +346,12 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
   let stickSteer = 0;
   let steering = 0;
   let speed = 0;
+  let slip = self?.slip ?? 0;
   let heading = self?.heading ?? Math.PI / 2;
   let worldX = self?.x ?? GRID.x;
   let worldZ = self?.z ?? GRID.z;
   let lastInputAt = -Infinity;
-  let lastThrottle = 0;
-  let lastSteer = 0;
+  let lastInput = { throttle: 0, steer: 0 };
   let groupPlace = 1;
   let gridSize = 0;
   let raceTimeLeft = RC_ROUND_MS / 1000;
@@ -410,7 +422,7 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
     pointer.rotation.y = pointerYaw;
     pointerTime += dt;
     pointer.position.y = ARROW_HEIGHT + Math.sin(pointerTime * 5) * 0.01;
-    pointer.scale.setScalar(1 + Math.sin(pointerTime * 5 + 0.7) * 0.03);
+    pointer.scale.setScalar(0.77 + Math.sin(pointerTime * 5 + 0.7) * 0.022);
   };
 
   const refreshGates = (): void => {
@@ -442,7 +454,7 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
       progress: `Lap ${currentLap} / ${LAPS} · ${ordinal(currentPlace)}${group ? ` of ${gridSize}` : ""}`,
       score: formatTime(raceTime),
       hint,
-      driving: phase !== "done",
+      driving: phase !== "done" && phase !== "prepared",
       feedback,
       countdown: countdownText,
       ...(group && { raceTimeLeft, bumps }),
@@ -483,7 +495,11 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
           continue;
         }
       }
+      const previousHeading = car.root.rotation.y;
       placeAi(car);
+      const turn = car.root.rotation.y - previousHeading;
+      const bend = Math.atan2(Math.sin(turn), Math.cos(turn)) / Math.max(dt, 0.001);
+      tires.trace(car, car.speed, bend * 0.07, dt, false);
       const spin = car.speed * dt / car.wheelRadius;
       for (const wheel of car.wheels) wheel.rotateX(-spin);
     }
@@ -499,10 +515,20 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
     return { throttle, steer };
   };
 
+  const animateRacer = (model: RcCar, car: RcCarMotion, wheelTravel: number, dt: number) => {
+    const lean = -car.steering * Math.min(1, Math.abs(car.speed) / RC_TOP_SPEED) * 0.085;
+    model.body.rotation.z = THREE.MathUtils.damp(model.body.rotation.z, lean, 10, dt);
+    for (const wheel of model.wheels) wheel.rotateX(-wheelTravel / model.wheelRadius);
+    for (const pivot of model.front) pivot.rotation.y = car.steering * 0.38;
+    if (model === player || Math.hypot(car.x - worldX, car.z - worldZ) < 4) {
+      tires.trace(model, car.speed, car.slip, dt, model === player);
+    }
+  };
+
   const updatePlayer = (dt: number): void => {
-    const motion = { x: worldX, z: worldZ, speed, heading, steering };
-    const { wheelTravel, speedRatio, bumped } = driveRcCar(motion, readInput(), dt);
-    ({ x: worldX, z: worldZ, speed, heading, steering } = motion);
+    const motion = { x: worldX, z: worldZ, speed, heading, steering, slip };
+    const { wheelTravel, bumped } = driveRcCar(motion, readInput(), dt);
+    ({ x: worldX, z: worldZ, speed, heading, steering, slip } = motion);
     if (bumped && bumpCooldown <= 0) {
       bumps += 1;
       feedback = "Bump";
@@ -512,9 +538,7 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
 
     player.root.position.set(worldX - mount.x, 0.012, worldZ - mount.z);
     player.root.rotation.y = heading;
-    player.body.rotation.z = THREE.MathUtils.damp(player.body.rotation.z, -steering * 0.085 * speedRatio, 10, dt);
-    for (const wheel of player.wheels) wheel.rotateX(-wheelTravel / player.wheelRadius);
-    for (const pivot of player.front) pivot.rotation.y = steering * 0.38;
+    animateRacer(player, motion, wheelTravel, dt);
 
     if (gateCursor < GATES.length) {
       const gate = GATES[gateCursor];
@@ -538,58 +562,57 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
     }
   };
 
-  const animateRacer = (model: RcCar, car: RcCarMotion, wheelTravel: number) => {
-    model.body.rotation.z = -car.steering * Math.min(1, Math.abs(car.speed) / 3.6) * 0.085;
-    for (const wheel of model.wheels) wheel.rotateX(-wheelTravel / model.wheelRadius);
-    for (const pivot of model.front) pivot.rotation.y = car.steering * 0.38;
-  };
-
-  const drawRacer = (model: RcCar, car: GroupRcRacer, dt: number) => {
-    const blend = 1 - Math.exp(-26 * dt);
-    const nextX = car.x - mount.x;
-    const nextZ = car.z - mount.z;
-    if (!model.root.visible || Math.hypot(model.root.position.x - nextX, model.root.position.z - nextZ) > 1.5) {
-      model.root.position.set(nextX, 0.012, nextZ);
-      model.root.rotation.y = car.heading;
-    } else {
-      model.root.position.x = THREE.MathUtils.lerp(model.root.position.x, nextX, blend);
-      model.root.position.z = THREE.MathUtils.lerp(model.root.position.z, nextZ, blend);
-      const turn = car.heading - model.root.rotation.y;
-      model.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * blend;
-    }
-    model.root.visible = true;
-    animateRacer(model, car, car.speed * dt);
-  };
-
   const updateGroup = (dt: number) => {
-    const race = net.latest?.rcRace;
-    if (!race || race.id !== raceId) return;
+    const view = net.latest;
+    const race = view?.rcRace;
+    if (!view || !race || race.id !== raceId) return;
     const index = race.racers.findIndex((car) => car.id === net.selfId && !car.retired);
     if (index < 0) return;
     const car = race.racers[index];
     groupPlace = index + 1;
     gridSize = race.racers.length;
+    const reconnected = sessionVersion !== net.sessionVersion;
+    if (reconnected) {
+      // A new socket has a new baseline, even if rendering paused through the disconnect.
+      sessionVersion = net.sessionVersion;
+      prediction = new RcDrivePrediction();
+      lastInputAt = -Infinity;
+    }
+    const now = net.serverNow();
     const visible = new Set<string>();
     for (const opponent of race.racers) {
       if (opponent.id === car.id || opponent.retired) continue;
-      let model = rivals.get(opponent.id);
-      if (!model) {
-        model = buildCar(paint(opponent.number), opponent.number);
-        model.root.visible = false;
-        rivals.set(opponent.id, model);
+      let rival = rivals.get(opponent.id);
+      const fresh = !rival?.model.root.visible || reconnected;
+      if (!rival) {
+        rival = {
+          model: buildCar(paint(opponent.number), opponent.number),
+          motion: new RcRivalMotion(opponent, view.serverTime),
+        };
+        rivals.set(opponent.id, rival);
+      } else if (fresh) {
+        rival.motion = new RcRivalMotion(opponent, view.serverTime);
       }
       visible.add(opponent.id);
-      drawRacer(model, opponent, dt);
+      const { model } = rival;
+      const pose = rival.motion.update(opponent, view.serverTime, now, dt);
+      const x = pose.x - mount.x, z = pose.z - mount.z;
+      const travel = fresh ? 0 : Math.hypot(x - model.root.position.x, z - model.root.position.z);
+      model.root.position.set(x, 0.012, z);
+      model.root.rotation.y = pose.heading;
+      model.root.visible = true;
+      animateRacer(model, pose, travel * Math.sign(pose.speed), dt);
     }
-    for (const [id, model] of rivals) if (!visible.has(id)) model.root.visible = false;
-    const now = net.serverNow();
-    const elapsed = now - race.startsAt;
-    countdown = Math.max(0, -elapsed / 1000);
-    raceTimeLeft = Math.max(0, Math.ceil((race.endsAt - Math.max(race.startsAt, now)) / 1000));
-    raceTime = (car.finishedAt ? car.finishedAt - race.startsAt : Math.min(elapsed, race.endsAt - race.startsAt)) / 1000;
+    for (const [id, { model }] of rivals) if (!visible.has(id)) model.root.visible = false;
+    // Hold the opening grid camera without ticking or accepting drive input.
+    const prepared = race.phase === "prepared";
+    const elapsed = prepared ? 0 : now - race.startsAt;
+    countdown = prepared ? countdownDuration : Math.max(0, -elapsed / 1000);
+    raceTimeLeft = prepared ? RC_ROUND_MS / 1000 : Math.max(0, Math.ceil((race.endsAt - Math.max(race.startsAt, now)) / 1000));
+    raceTime = Math.max(0, (car.finishedAt || Math.min(now, race.endsAt)) - race.startsAt) / 1000;
     bumps = car.bumps;
     finished = Boolean(car.finishedAt || raceTimeLeft === 0);
-    phase = finished ? "done" : countdown > 0 ? "countdown" : "racing";
+    phase = prepared ? "prepared" : finished ? "done" : countdown > 0 ? "countdown" : "racing";
     countdownText = phase === "countdown" ? String(Math.ceil(countdown)) :
       phase === "racing" && elapsed < GO_TIME * 1000 ? "GO!" : undefined;
     pointer.visible = !finished;
@@ -598,28 +621,24 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
       lap = car.lap;
       refreshGates();
     }
-    const driving = phase === "racing" && net.connected;
+    const driving = phase === "racing";
     const at = performance.now();
     const input = readInput();
-    if (driving) {
-      const changed = input.throttle !== lastThrottle || input.steer !== lastSteer;
-      const held = input.throttle !== 0 || input.steer !== 0;
-      const due = changed ? at - lastInputAt >= DRIVE_CHANGE_INTERVAL_MS : held && at - lastInputAt >= DRIVE_KEEPALIVE_MS;
-      if (due && net.rcRace({ action: "drive", raceId: race.id, ...input, inputAt: performance.timeOrigin + at })) {
+    if (driving && net.connected) {
+      // Re-anchor prediction if we reconnect while coasting with the keys up.
+      const coasting = lastInputAt === -Infinity && car.speed !== 0;
+      if ((coasting || shouldSendRcInput(input, lastInput, at - lastInputAt)) &&
+          net.rcRace({ action: "drive", raceId: race.id, ...input, inputAt: performance.timeOrigin + at })) {
         lastInputAt = at;
-        lastThrottle = input.throttle;
-        lastSteer = input.steer;
+        lastInput = input;
       }
-    } else {
-      lastInputAt = -Infinity;
-      lastThrottle = lastSteer = 0;
     }
     const motion = prediction.update(car, input, dt, at, driving);
     const wheelTravel = Math.hypot(motion.x - worldX, motion.z - worldZ) * Math.sign(motion.speed);
-    ({ x: worldX, z: worldZ, heading } = motion);
+    ({ x: worldX, z: worldZ, heading, slip, speed } = motion);
     player.root.position.set(worldX - mount.x, 0.012, worldZ - mount.z);
     player.root.rotation.y = heading;
-    animateRacer(player, motion, wheelTravel);
+    animateRacer(player, motion, wheelTravel, dt);
     feedback = phase === "countdown" ? "Get ready" : countdownText === "GO!" ? "Go!" : "";
     if (finished) {
       station.publish({ score: formatTime(raceTime), progress: "", hint: "", countdown: undefined,
@@ -635,14 +654,22 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
   readout();
 
   return {
-    joystick(x, y) {
-      stickSteer = driveAxis(-x);
-      stickThrottle = driveAxis(-y);
+    dispose: tires.dispose,
+    joystick(x, y, active) {
+      if (active && !stickSteer && !stickThrottle) tires.unlock();
+      // Map the circular pad to independent axes. A full diagonal gives
+      // the same powered corner as holding forward and a steering key.
+      const radius = active ? Math.min(1, Math.hypot(x, y)) : 0;
+      const scale = radius / (Math.max(Math.abs(x), Math.abs(y)) || 1);
+      stickSteer = driveAxis(-x * scale);
+      stickThrottle = driveAxis(-y * scale);
     },
     key(key, down) {
       if (!["w", "a", "s", "d", "arrowup", "arrowleft", "arrowdown", "arrowright"].includes(key)) return false;
-      if (down) heldKeys.add(key);
-      else heldKeys.delete(key);
+      if (down) {
+        if (!heldKeys.has(key)) tires.unlock();
+        heldKeys.add(key);
+      } else heldKeys.delete(key);
       return true;
     },
     frameCamera(camera) {
@@ -662,6 +689,7 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
         }
         camera.position.copy(cameraPosition);
         camera.lookAt(cameraLook);
+        tires.render(camera, lastDt);
         camera.updateMatrixWorld();
         const finishZoom = camera.aspect < 1 ? 0.78 : 0.9;
         if (camera.zoom !== finishZoom) {
@@ -670,25 +698,35 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
         }
         return;
       }
-      const headingDelta = heading - cameraHeading;
+      // Follow the path through a slide, letting the nose turn ahead of the camera.
+      const headingDelta = heading - slip * 0.55 - cameraHeading;
       const shortestTurn = Math.atan2(Math.sin(headingDelta), Math.cos(headingDelta));
-      cameraHeading += shortestTurn * (1 - Math.exp(-18 * lastDt));
+      const swing = shortestTurn * (1 - Math.exp(-10 * lastDt));
+      cameraHeading += swing;
       const sin = Math.sin(cameraHeading);
       const cos = Math.cos(cameraHeading);
-      // Sweep back from the car so furniture can't sit between it and the camera.
-      let clearDistance = 0;
-      const steps = 22;
-      for (let step = 1; step <= steps; step++) {
-        const distance = CHASE_DISTANCE * step / steps;
-        if (!isWalkable(carX + sin * distance, carZ + cos * distance, CAMERA_CLEARANCE, FLOOR)) break;
-        clearDistance = distance;
+      const travelX = Math.sin(heading - slip), travelZ = Math.cos(heading - slip);
+      const clearDistance = chaseClearance(carX, carZ, cameraHeading);
+      // Anticipate desk corners along the camera's swing before the current
+      // sight line is blocked. Keep the actual clearance as a hard limit.
+      let targetDistance = clearDistance;
+      if (Math.abs(speed) > 0.1) {
+        for (const ahead of [0.05, 0.1, 0.15]) {
+          const clearance = chaseClearance(carX - travelX * speed * ahead, carZ - travelZ * speed * ahead,
+            cameraHeading + swing * ahead / lastDt);
+          targetDistance = Math.min(targetDistance, clearance + ahead * 2.4);
+        }
       }
-      cameraDistance = Math.min(clearDistance, THREE.MathUtils.damp(cameraDistance, clearDistance, 10, lastDt));
-      const lookAhead = 0.06 + 0.69 * cameraDistance / CHASE_DISTANCE;
-      desiredPosition.set(carX + sin * cameraDistance, 1.55, carZ + cos * cameraDistance);
-      desiredLook.set(carX - sin * lookAhead, 0.14, carZ - cos * lookAhead);
+      // When furniture cuts the chase arm short, rise to retain the framing
+      // and ease back out instead of zooming in and out on each desk edge.
+      cameraDistance = Math.min(clearDistance, THREE.MathUtils.damp(cameraDistance, targetDistance,
+        targetDistance < cameraDistance ? 18 : 5, lastDt));
+      const height = Math.sqrt(1.55 ** 2 + 0.85 * (CHASE_DISTANCE ** 2 - cameraDistance ** 2));
+      const lookAhead = 0.42 + 0.36 * cameraDistance / CHASE_DISTANCE;
+      desiredPosition.set(carX + sin * cameraDistance, height, carZ + cos * cameraDistance);
+      desiredLook.set(carX - travelX * lookAhead, 0.14, carZ - travelZ * lookAhead);
 
-      if (phase === "countdown") {
+      if (phase === "prepared" || phase === "countdown") {
         const raw = clamp(1 - countdown / countdownDuration, 0, 1);
         const ease = raw * raw * (3 - 2 * raw);
         const intro = new THREE.Vector3(carX + 1.9, 2.55, carZ - 1.7);
@@ -699,6 +737,7 @@ function buildRace(station: StationActivity, raceId?: string): ActivityControls 
 
       camera.position.copy(desiredPosition);
       camera.lookAt(desiredLook);
+      tires.render(camera, lastDt);
       camera.updateMatrixWorld();
       const zoom = camera.aspect < 1 ? 0.78 : 0.9;
       if (camera.zoom !== zoom) {

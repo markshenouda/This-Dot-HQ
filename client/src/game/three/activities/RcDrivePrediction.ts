@@ -1,8 +1,10 @@
-import { driveRcCar, type GroupRcRacer, type RcCarMotion, type RcDriveAck, type RcInput } from "@shared/rcRace";
+import {
+  RC_INPUT_TIMEOUT_MS, RC_TOP_SPEED, driveRcCar, type GroupRcRacer, type RcCarMotion, type RcDriveAck, type RcInput,
+} from "@shared/rcRace";
 
-const MAX_PREDICTION_MS = 500;
-const MAX_POSITION_CORRECTION = 0.65;
-const MAX_HEADING_CORRECTION = 0.65;
+// Retain enough input history to cover a one-second stall plus the normal round trip.
+const MAX_REPLAY_MS = 1400;
+const NEUTRAL = { throttle: 0, steer: 0 };
 
 interface DriveFrame {
   from: number;
@@ -43,13 +45,15 @@ export class RcDrivePrediction {
     }
 
     const elapsedMs = dt * 1000;
-    const cutoff = now - MAX_PREDICTION_MS;
+    const cutoff = now - MAX_REPLAY_MS;
     while (this.frames.length && this.frames[0].to <= cutoff) this.frames.shift();
     this.frames.push({ from: now - elapsedMs, to: now, input });
 
+    // Once controls may have timed out, coast to a stop under normal drag.
+    // Keep recording real controls for replay if the server did receive them.
     const motion = this.motion;
-    advance(motion, input, Math.min(elapsedMs, MAX_PREDICTION_MS - this.aheadMs) / 1000);
-    this.aheadMs = input.throttle || input.steer || motion.speed ? Math.min(MAX_PREDICTION_MS, this.aheadMs + elapsedMs) : 0;
+    advance(motion, this.aheadMs < RC_INPUT_TIMEOUT_MS ? input : NEUTRAL, dt);
+    this.aheadMs = input.throttle || input.steer || motion.speed ? this.aheadMs + elapsedMs : 0;
 
     const ack = car.driveAck;
     if (ack && ack.inputAt >= this.startedAt && ack.inputAt <= performance.timeOrigin + now &&
@@ -66,18 +70,18 @@ export class RcDrivePrediction {
       this.motion = corrected;
       this.offsetX += motion.x - corrected.x;
       this.offsetZ += motion.z - corrected.z;
-      const turn = motion.heading - corrected.heading;
-      this.offsetHeading += Math.atan2(Math.sin(turn), Math.cos(turn));
-      if (Math.hypot(this.offsetX, this.offsetZ) > MAX_POSITION_CORRECTION ||
-        Math.abs(this.offsetHeading) > MAX_HEADING_CORRECTION) {
-        this.offsetX = this.offsetZ = this.offsetHeading = 0;
-      }
+      const turn = this.offsetHeading + motion.heading - corrected.heading;
+      this.offsetHeading = Math.atan2(Math.sin(turn), Math.cos(turn));
     }
 
-    const decay = Math.exp(-18 * dt);
-    this.offsetX *= decay;
-    this.offsetZ *= decay;
-    this.offsetHeading *= decay;
+    // Reconcile the simulation immediately, but limit how much the car and
+    // chase camera can move in one frame when a batch of replies arrives.
+    const blend = 1 - Math.exp(-18 * dt);
+    const distance = Math.hypot(this.offsetX, this.offsetZ);
+    const correction = distance ? Math.min(blend, RC_TOP_SPEED * 0.65 * dt / distance) : 0;
+    this.offsetX *= 1 - correction;
+    this.offsetZ *= 1 - correction;
+    this.offsetHeading -= Math.max(-3 * dt, Math.min(3 * dt, this.offsetHeading * blend));
     return { ...this.motion, x: this.motion.x + this.offsetX, z: this.motion.z + this.offsetZ,
       heading: this.motion.heading + this.offsetHeading };
   }

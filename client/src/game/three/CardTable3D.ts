@@ -521,13 +521,13 @@ export class CardTable3D {
     const solo = this.view?.mode === "solo";
     if (solo) this.robots(table.players);
     if (table.phase === "lobby") {
-      this.label({ title: "A straight face. A secret card.", subtitle: solo ? "PRIVATE TABLE · TWO COMPUTER OPPONENTS" : "OFFICE TABLE · 3–8 PLAYERS" }, 0, -0.63, 3.9, 0.3);
+      this.label({ title: "A straight face. A secret card.", subtitle: this.view?.mode === "event" ? "ONE TURN EACH" : solo ? "PRIVATE TABLE · TWO COMPUTER OPPONENTS" : "OFFICE TABLE · 3–8 PLAYERS" }, 0, -0.63, 3.9, 0.3);
       this.card("back", -1.36, 0.04, 0.47, undefined, undefined, -0.08);
       this.deck(-1.84, 0.25, 0.21);
       this.label({ title: '“I have Dotwrath.”', subtitle: "Maybe. Maybe not.", size: 58 }, 0.53, -0.22, 2.35, 0.43);
       this.label({ title: "BELIEVE — OR CALL BLUFF", subtitle: "+1 per correct vote · +1 per player fooled" }, 0.53, 0.21, 2.35, 0.25);
-      this.label({ title: this.lobbyRoster(table.players), subtitle: "Everyone gets two turns as speaker." }, 0, 0.62, 3.8, 0.21);
-      this.status = self ? "Ready when you are. Start the match to receive a private card." : "Join coworkers, or play a private game against two computers.";
+      this.label({ title: this.lobbyRoster(table.players), subtitle: this.view?.mode === "event" ? "Everyone speaks once." : "Everyone gets two turns as speaker." }, 0, 0.62, 3.8, 0.21);
+      this.status = this.view?.mode === "event" ? "Ready to play." : self ? "Ready when you are. Start the match to receive a private card." : "Join coworkers, or play a private game against two computers.";
       this.lobbyFooter("dot-bluff", table); return;
     }
     const speaker = table.speakerId === this.selfId;

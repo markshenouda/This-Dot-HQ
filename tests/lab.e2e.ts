@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { PerspectiveCamera } from "three";
+import type { InstancedMesh, PerspectiveCamera } from "three";
 import type { StationActivity, StationRound } from "../client/src/game/three/activities/StationActivity";
 
 type LabWindow = Window & {
@@ -7,12 +7,128 @@ type LabWindow = Window & {
     state: () => StationRound;
     pause: () => void;
     run: (seconds: number) => void;
+    key: (key: string, down: boolean) => boolean;
     primary: () => void;
     press: (key: string) => boolean;
     camera: PerspectiveCamera;
-    activity: Pick<StationActivity, "hold" | "tap" | "group">;
+    activity: Pick<StationActivity, "hold" | "tap" | "group" | "joystick">;
   };
 };
+
+test("RC Grand Prix slides through the first bends, keeps the chase view and fades its tire trails", async ({ page }) => {
+  await page.goto("/lab.html?game=rc-race&seed=7&paused");
+  await page.waitForFunction(() => Boolean((window as LabWindow).__lab));
+  const result = await page.evaluate(() => {
+    const lab = (window as LabWindow).__lab!;
+    const { group } = lab.activity;
+    const car = group.getObjectByName("shell")!.parent!;
+    const dust = group.getObjectByName("rc-dust") as InstancedMesh;
+    const marks = group.getObjectByName("rc-tracks") as InstancedMesh;
+    const view = () => ({
+      ...lab.state(), dust: dust.count, marks: marks.count,
+      angle: (car.rotation.y - Math.PI / 2) * 180 / Math.PI,
+      distance: lab.camera.position.distanceTo(car.position.clone().add(group.position)),
+    });
+    const opening = view();
+    lab.run(181 / 60);
+    lab.key("w", true);
+    lab.run(188 / 60);
+    const straight = view();
+    lab.key("a", true);
+    lab.run(35 / 60);
+    const corner = view();
+    lab.key("a", false);
+    lab.run(78 / 60);
+    // Take the second left with the touch pad pushed to its diagonal limit.
+    lab.key("w", false);
+    lab.activity.joystick(-Math.SQRT1_2, -Math.SQRT1_2, true);
+    lab.run(34 / 60);
+    lab.activity.joystick(0, -1, true);
+    lab.run(38 / 60);
+    const exit = view();
+    lab.activity.joystick(0, 0, false);
+    lab.run(2);
+    return { opening, straight, corner, exit, stopped: view() };
+  });
+  expect(result.opening).toMatchObject({ countdown: "3", marks: 0, dust: 0 });
+  expect(result.straight).toMatchObject({ feedback: "Gate 1 / 9", marks: 0 });
+  expect(result.straight.dust).toBeGreaterThan(0);
+  expect(result.corner.angle).toBeGreaterThan(75);
+  expect(result.corner.angle).toBeLessThan(95);
+  expect(result.corner.distance).toBeGreaterThan(result.straight.distance * 0.9);
+  expect(result.corner.marks).toBeGreaterThan(0);
+  expect(result.corner.dust).toBeGreaterThan(result.straight.dust);
+  expect(result.exit.feedback).toBe("Gate 3 / 9");
+  expect(result.exit.angle).toBeCloseTo(180, 0);
+  expect(result.stopped).toMatchObject({ marks: 0, dust: 0 });
+});
+
+test("group RC keeps both cars moving through jitter and eases back after a one-second stall", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  await page.goto("/lab.html?game=rc-race&seed=7&paused");
+  await page.waitForFunction(() => Boolean((window as LabWindow).__lab));
+  await page.clock.pauseAt(new Date("2026-01-01T00:00:30Z"));
+  await page.evaluate(async () => {
+    const { groupRcRace } = await import("/src/game/three/activities/RcRace.ts");
+    const { StationActivity } = await import("/src/game/three/activities/StationActivity.ts");
+    const lab = (window as LabWindow).__lab!;
+    const net = (window as any).__officeNet;
+    const start = net.serverNow();
+    net.selfId = "local";
+    const race = { id: "grid", phase: "racing", startsAt: start, endsAt: start + 300_000 };
+    const sample = (ms: number) => {
+      const car = {
+        id: "local", number: 1, x: 2.1 - 3.6 * ms / 1000, z: -2.32, speed: 3.6, heading: Math.PI / 2,
+        steering: 0, slip: 0, gate: 0, lap: 0, bumps: 0, retired: false, finishedAt: 0,
+      };
+      const rival = { ...car, id: "peer", number: 2, z: -2.04 };
+      if (ms === 1600) rival.heading += 0.9;
+      // The replay has drifted a metre beyond the server when replies return.
+      const local = { ...car, x: car.x + (ms >= 1600 ? 1 : 0), driveAck: { inputAt: start, simulatedMs: ms } };
+      const racers = ms >= 1600 ? [rival, local] : [local, rival];
+      net.latest = { serverTime: start + ms, rcRace: { ...race, racers } };
+    };
+    sample(0);
+    const scene = lab.activity.group.parent!;
+    lab.activity.group.visible = false;
+    const activity: StationActivity = new StationActivity(scene, "rc-race", groupRcRace(race.id), () => {});
+    activity.key("w", true);
+    activity.update(0);
+    const [local, rival] = activity.group.children.filter(child => child.getObjectByName("shell"));
+    const frames: number[][] = [];
+    (window as any).poses = frames;
+    let ms = 0;
+    const timer = setInterval(() => {
+      ms += 20;
+      // Alternate 60 and 140 ms delivery intervals for regular 100 ms server ticks.
+      if (ms <= 600 || ms >= 1600) {
+        if (ms % 200 === 0) sample(ms);
+        if (ms % 200 === 140) sample(ms - 40);
+      }
+      activity.update(0.02);
+      frames.push([local.position.x, rival.position.x, rival.rotation.y]);
+      if (ms === 2600) {
+        clearInterval(timer);
+        activity.dispose();
+      }
+    }, 20);
+  });
+  await page.clock.runFor(2600);
+  const poses: number[][] = await page.evaluate(() => (window as any).poses);
+  expect(poses).toHaveLength(130);
+  for (const index of [0, 1]) {
+    const steps = poses.slice(1).map((p, i) => poses[i][index] - p[index]);
+    expect(Math.min(...steps.slice(10, 29))).toBeGreaterThan(0.055);
+    expect(Math.min(...steps.slice(40, 75))).toBeGreaterThan(0.02);
+    expect(Math.max(...steps.map(Math.abs))).toBeLessThan(0.125);
+  }
+  const turns = poses.slice(1).map((p, i) => Math.abs(p[2] - poses[i][2]));
+  expect(Math.max(...turns)).toBeGreaterThan(0.04);
+  expect(Math.max(...turns)).toBeLessThan(0.11);
+  expect(poses.at(-1)![0]).toBeCloseTo(-3.6 * 2.6 + 1, 1);
+  // Opponents follow roughly one broadcast behind the server, even across a ranking change.
+  expect(poses.at(-1)![1]).toBeCloseTo(-3.6 * 2.47, 1);
+});
 
 test("retired stations cannot be launched from a Game Lab link", async ({ page }) => {
   for (const game of ["pizza-shuffle", "find-bug", "production-is-haunted"]) {

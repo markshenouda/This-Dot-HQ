@@ -35,7 +35,7 @@ export interface CardEventView {
   id: string;
   format: CardEventFormat | "duel";
   duel?: DuelView;
-  phase: "countdown" | "playing";
+  phase: "prepared" | "countdown" | "playing";
   startsAt: number;
   endsAt: number;
   seats: { id: string; table: number; index: number }[];

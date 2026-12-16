@@ -69,7 +69,9 @@ export function EventScoringTable({ scoring, onScoreNext, busy }: {
           const armed = local ? scoring?.armed.includes(local) : false;
           return <tr key={game}>
             <th scope="row">{EVENT_GAMES[game]}</th><td>{used} / {limit}</td><td>{eventGameCoinBudget(game)}</td>
-            {[1, 2, 3, 4].map((place) => <td key={place}>{eventRoundCoinRange(game, place)}</td>)}
+            {game === "blackout-defense"
+              ? <td colSpan={4}>Team progress · equal payout per operator</td>
+              : [1, 2, 3, 4].map((place) => <td key={place}>{eventRoundCoinRange(game, place)}</td>)}
             {onScoreNext && <td>{local && (used >= limit ? "Complete" :
               <button type="button" className="secondary-button" disabled={busy} onClick={() => onScoreNext(local, !armed)}>
                 {armed ? `Make next ${EVENT_GAMES[game]} practice` : `Score next ${EVENT_GAMES[game]}`}

@@ -74,7 +74,7 @@ export function consistent(c: Cluster) {
   );
 }
 
-export function progress(c: Cluster, os: DotOS) {
+export function recoveryChecks(c: Cluster, os: DotOS) {
   return [
     compatible(c, "mobile") && compatible(c, "web"),
     c.source === "origin",
@@ -82,7 +82,11 @@ export function progress(c: Cluster, os: DotOS) {
     worker(c, os),
     consistent(c),
     !c.paused && !c.queue,
-  ].filter(Boolean).length;
+  ];
+}
+
+export function progress(c: Cluster, os: DotOS) {
+  return recoveryChecks(c, os).filter(Boolean).length;
 }
 
 // Integrate elapsed time in one pass even when a player reconnects after a long absence.

@@ -683,24 +683,30 @@ kbd {
   inset: 0;
   z-index: 5;
   display: grid;
-  place-items: center;
-  padding: 24px;
-  background: rgb(9 14 11 / 76%);
+  place-items: end center;
+  padding: 12px 12px max(5vh, env(safe-area-inset-bottom));
+  background: linear-gradient(transparent 68%, rgb(9 14 11 / 40%));
+}
+
+.hosted-game-waiting[data-top="true"] {
+  align-items: start;
+  padding-top: max(12px, env(safe-area-inset-top));
+  background: linear-gradient(rgb(9 14 11 / 40%), transparent 32%);
 }
 
 .hosted-game-waiting-panel {
-  width: min(100%, 450px);
-  padding: clamp(28px, 6vw, 44px);
+  max-width: 100%;
+  padding: 12px clamp(16px, 4vw, 32px);
   border: 1px solid var(--gold-line);
-  border-radius: 22px;
+  border-radius: 14px;
   background: var(--panel-solid);
   box-shadow: var(--shadow);
   text-align: center;
 }
 
 .hosted-game-waiting-panel:focus { outline: none; }
-.hosted-game-waiting-panel h1 { margin: 0; font-size: clamp(1.5rem, 5vw, 2rem); line-height: 1.15; }
-.hosted-game-waiting-panel p { margin: 14px 0 0; color: var(--ink-dim); line-height: 1.5; }
+.hosted-game-waiting-panel h1 { margin: 0; font-size: clamp(1rem, 4vw, 1.25rem); line-height: 1.15; }
+.hosted-game-waiting-panel p { margin: 4px 0 0; font-size: 14px; color: var(--ink-dim); line-height: 1.5; }
 
 .scene-layer {
   position: absolute;

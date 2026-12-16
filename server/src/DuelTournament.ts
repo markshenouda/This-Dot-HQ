@@ -37,23 +37,33 @@ export function pairRound(ids: string[], round: number): Pair<string | null>[] {
   return pairs;
 }
 
-export function createTournament(id: string, entrants: Entrant[], options: DuelSettings, scored: boolean, now: number): Tournament {
+export function prepareTournament(id: string, entrants: Entrant[], options: DuelSettings, scored: boolean): Tournament {
   const t: Tournament = {
-    id, scored, startsAt: now, deadline: 0, pausedAt: null, phase: "picking", round: 0, turn: 0, completed: 0,
+    id, scored, startsAt: 0, deadline: 0, pausedAt: null, phase: "prepared", round: 0, turn: 0, completed: 0,
     seconds: options.seconds, rounds: Math.min(options.rounds, maxDuelRounds(entrants.length)),
     players: new Map(entrants.map(p => [p.id, { ...p, left: false, moved: false, played: false,
       score: 0, wins: 0, draws: 0, losses: 0, rests: 0, margin: 0 }])),
     matches: [], locks: new Map(),
   };
-  beginRound(t, now);
+  beginRound(t);
   return t;
 }
 
-function beginRound(t: Tournament, now: number) {
-  t.round++;
-  t.turn = 0;
+export function startTournament(t: Tournament, now: number): boolean {
+  if (t.phase !== "prepared" || !t.matches.length) return false;
+  t.startsAt = now;
   t.phase = "picking";
   t.deadline = now + DUEL.pickMs;
+  return true;
+}
+
+function beginRound(t: Tournament, now?: number) {
+  t.round++;
+  t.turn = 0;
+  if (now !== undefined) {
+    t.phase = "picking";
+    t.deadline = now + DUEL.pickMs;
+  }
   t.locks.clear();
   t.matches = [];
   for (const p of t.players.values()) p.moved = false;
@@ -61,7 +71,7 @@ function beginRound(t: Tournament, now: number) {
     if (!a || !b || t.players.get(a)!.left || t.players.get(b)!.left) continue;
     t.matches.push({ ids: [a,b], fighters: null, last: null, outcome: null, winner: null });
   }
-  if (!t.matches.length) reveal(t, now);
+  if (now !== undefined && !t.matches.length) reveal(t, now);
 }
 
 function beginTurn(t: Tournament, now: number) {
@@ -147,7 +157,7 @@ function advanceIfReady(t: Tournament, now: number) {
 }
 
 export function lockDuel(t: Tournament, id: string, data: Record<string, unknown>, now: number): boolean {
-  if (t.pausedAt !== null || now >= t.deadline || data.eventId !== t.id || data.round !== t.round ||
+  if (t.phase === "prepared" || t.pausedAt !== null || now >= t.deadline || data.eventId !== t.id || data.round !== t.round ||
       data.turn !== t.turn || t.phase === "reveal" || t.locks.has(id)) return false;
   const match = t.matches.find(m => !m.outcome && m.ids.includes(id));
   if (!match) return false;
@@ -175,7 +185,7 @@ export function withdraw(t: Tournament, id: string, now: number) {
 }
 
 export function pauseDuel(t: Tournament, pause: boolean, now: number): boolean {
-  if (pause === (t.pausedAt !== null)) return false;
+  if (t.phase === "prepared" || pause === (t.pausedAt !== null)) return false;
   if (pause) t.pausedAt = now;
   else {
     t.deadline += now - t.pausedAt!;
@@ -186,6 +196,7 @@ export function pauseDuel(t: Tournament, pause: boolean, now: number): boolean {
 }
 
 export function tickDuel(t: Tournament, now: number) {
+  if (t.phase === "prepared") return null;
   if ([...t.players.values()].filter(p => !p.left).length < 2) return "not-enough-players";
   while (t.pausedAt === null && now >= t.deadline) {
     if (advance(t, t.deadline)) return "complete";
@@ -221,8 +232,8 @@ export function tournamentView(t: Tournament): CardEventView {
   const laterRoundsMs = (t.rounds - t.round) * (DUEL.pickMs + battleMs);
   const laterTurnsMs = t.completed === t.round ? 0 : (DUEL.turns - t.turn) * battleMs / DUEL.turns;
   return {
-    id:t.id, format:"duel", phase:"playing", startsAt:t.startsAt,
-    endsAt:t.deadline + laterRoundsMs + laterTurnsMs + (t.phase === "choosing" ? DUEL.revealMs : 0),
+    id:t.id, format:"duel", phase:t.deadline ? "playing" : "prepared", startsAt:t.startsAt,
+    endsAt:t.deadline ? t.deadline + laterRoundsMs + laterTurnsMs + (t.phase === "choosing" ? DUEL.revealMs : 0) : 0,
     seats, tableCount:t.matches.length, finishedTables:t.matches.filter(m => m.outcome).length,
     turn:t.turn, turns:DUEL.turns,
     duel:{ scored:t.scored, rounds:t.rounds, seconds:t.seconds, round:t.round, phase:t.phase,

@@ -18,10 +18,11 @@ export interface Blackout {
   /** True only when the winner received a new personal unicorn. */
   unicornAwarded?: boolean;
   scenario?: Scenario;
+  objectives?: { completed: number; total: number };
   report?: IncidentReport;
 }
 export interface BlackoutAdmin extends Blackout {
-  operators: { name: string; ready: boolean; online: boolean; progress: number; time: number | null }[];
+  operators: { name: string; ready: boolean; online: boolean; progress: number; time: number | null; participating?: boolean }[];
 }
 export type HostBlackout =
   | { action: "trigger-blackout"; scored: boolean; scenario?: Scenario | "random" }

@@ -72,7 +72,7 @@ export interface ShootoutResults {
 
 export interface ShootoutSummary {
   id: string;
-  phase: "countdown" | "playing";
+  phase: "prepared" | "countdown" | "playing";
   players: number;
   finished: number;
 }

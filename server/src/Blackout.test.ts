@@ -5,8 +5,9 @@ import { EventStandings, type RecordGame } from "./EventStandings";
 import { operate, progress } from "./Operations";
 import { BLACKOUT_MS, elapsed, type Control, type DeviceLabel } from "../../shared/blackout";
 import { eventRoundCoins, formatEventScore } from "../../shared/eventStandings";
+import type { Scenario } from "../../shared/defense";
 
-function round(scored = true) {
+function round(scored = true, scenario?: Scenario) {
   const winners: string[] = [];
   const race = new BlackoutRace((profileId) => {
     winners.push(profileId);
@@ -23,7 +24,7 @@ function round(scored = true) {
     );
   const host = (action: "start-blackout" | "end-blackout" | "cancel-blackout" | "extend-blackout", now = 5000) =>
     race.host({ action, runId: "test" }, now, record, () => "test");
-  race.host({ action: "trigger-blackout", scored }, 1000, record, () => "test");
+  race.host({ action: "trigger-blackout", scored, scenario }, 1000, record, () => "test");
   assert.equal(race.enter({ id: "a", name: "A" }), undefined);
   assert.equal(host("start-blackout"), true);
   const enter = (id: string) => race.enter({ id, name: id })!;
@@ -176,4 +177,44 @@ test("the deadline awards a unicorn only for a scored, verified recovery", () =>
   complete.race.verify(complete.enter("first"), 9000);
   complete.race.finish(complete.race.deadline, complete.record);
   assert.deepEqual(complete.winners, ["first"]);
+});
+
+test("team progress survives a checkpoint and pays active profiles once at timeout", () => {
+  const { race, enter, record, board, winners } = round(true, "release");
+  const team = enter("spectator");
+  assert.deepEqual(race.admin(new Map()).objectives, { completed: 0, total: 5 });
+  for (const id of ["one", "two", "one"]) race.recordOperator({ id, name: "Alex" });
+  command(team, "monitor origin");
+  command(team, "contain " + team.cluster.incident!.suspect);
+  const resumed = new BlackoutRace();
+  resumed.entries = structuredClone(race.entries);
+  resumed.view = structuredClone(race.view);
+  resumed.finish(resumed.deadline, record);
+  assert.deepEqual(resumed.view.objectives, { completed: 2, total: 5 });
+  assert.deepEqual(resumed.view.results.map(row => row.coins), [48, 48]);
+  // A repeated settlement from the old checkpoint cannot pay a second time.
+  race.finish(race.deadline, record);
+  for (const id of ["one", "two"]) {
+    const profile = board.profile(id)!;
+    assert.equal(profile.prizeCoins, 48);
+    assert.equal(profile.games["blackout-defense"]?.wins, 0);
+    assert.equal(profile.games["blackout-defense"]?.recent[0].place, null);
+  }
+  assert.equal(board.profile("spectator"), undefined);
+  assert.equal(board.canScore("blackout-defense"), false);
+  assert.equal(board.canScore("blackout"), true);
+  assert.deepEqual(winners, []);
+});
+
+test("practice, cancellation and zero progress leave the defense prize available", () => {
+  for (const mode of ["practice", "cancel", "untouched"]) {
+    const { race, enter, board, host } = round(mode !== "practice", "release");
+    const team = enter("operator");
+    race.recordOperator({ id: "operator", name: "Operator" });
+    if (mode !== "untouched") command(team, "monitor origin");
+    assert.ok(host(mode === "cancel" ? "cancel-blackout" : "end-blackout", 9000));
+    assert.equal(board.canScore("blackout-defense"), true);
+    assert.equal(board.profile("operator")?.prizeCoins ?? 0, 0);
+    assert.equal(race.view.results[0]?.coins ?? 0, 0);
+  }
 });

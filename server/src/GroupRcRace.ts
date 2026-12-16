@@ -2,7 +2,7 @@ import type { FloorId } from "../../shared/constants";
 import { isWalkable } from "../../shared/world";
 import {
   RC_CHECKPOINTS, RC_COUNTDOWN_MS, RC_FINISH, RC_FINISH_REACH, RC_FLOOR,
-  RC_GATE_REACH, RC_GRID, RC_LAPS, RC_ROUND_MS, driveRcCar, rcCleanPerformance,
+  RC_GATE_REACH, RC_GRID, RC_INPUT_TIMEOUT_MS, RC_LAPS, RC_ROUND_MS, driveRcCar, rcCleanPerformance,
   type GroupRcAction, type GroupRcRacer, type GroupRcSummary, type GroupRcView, type RcInput,
   type RcRaceResults,
 } from "../../shared/rcRace";
@@ -36,7 +36,7 @@ interface SavedRcRace {
 }
 
 const NEUTRAL: RcInput = { throttle: 0, steer: 0 };
-const INPUT_TIMEOUT = 300;
+const MAX_CATCH_UP_MS = 300;
 const BUMP_COOLDOWN = 650;
 const GRID_OFFSETS = [0, -0.28, 0.28, -0.56, 0.56];
 
@@ -51,11 +51,17 @@ export class GroupRcRace {
     private recordGame: RecordGame,
   ) {}
 
-  start(players: ReadonlyMap<string, PlayerState>, scored: boolean, now = Date.now()): boolean {
-    if (this.race || ![...players.values()].some((player) => player.connected)) return false;
-    const startsAt = now + RC_COUNTDOWN_MS;
-    this.race = { id: crypto.randomUUID(), scored, startsAt, endsAt: startsAt + RC_ROUND_MS, entries: new Map() };
-    for (const [id, player] of players) if (player.connected) this.join(id, player);
+  prepare(id: string, scored: boolean): void {
+    this.race = {
+      id, scored, startsAt: 0, endsAt: 0, entries: new Map(),
+    };
+  }
+
+  start(now: number): boolean {
+    const race = this.race;
+    if (!race || race.startsAt || !race.entries.size) return false;
+    race.startsAt = now + RC_COUNTDOWN_MS;
+    race.endsAt = race.startsAt + RC_ROUND_MS;
     return true;
   }
 
@@ -64,13 +70,16 @@ export class GroupRcRace {
     if (!race || race.entries.has(id)) return;
     const profileId = this.profileForPlayer(id);
     if (profileId && [...race.entries.values()].some((entry) => entry.profileId === profileId)) return;
-    const index = race.entries.size;
+    // Someone may have left the grid while the host was preparing.
+    const occupied = new Set([...race.entries.values()].map(({ car }) => car.number));
+    let index = 0;
+    while (occupied.has(index + 1)) index++;
     const x = RC_GRID.x + Math.floor(index / GRID_OFFSETS.length) % 5 * 0.46;
     const z = RC_GRID.z + GRID_OFFSETS[index % GRID_OFFSETS.length];
     const grid = isWalkable(x, z, 0.15, RC_FLOOR) ? { x, z } : { x: RC_GRID.x, z: RC_GRID.z };
     race.entries.set(id, { returnFloor: player.floor, profileId, car: {
       id, name: player.name, number: index + 1, ...grid, heading: Math.PI / 2,
-      speed: 0, steering: 0, lap: 0, gate: 0, bumps: 0, finishedAt: 0, retired: false,
+      speed: 0, steering: 0, slip: 0, lap: 0, gate: 0, bumps: 0, finishedAt: 0, retired: false,
     } });
     this.place(id, RC_FLOOR);
   }
@@ -93,8 +102,12 @@ export class GroupRcRace {
     const race = this.race;
     const entry = race?.entries.get(id);
     if (!race || !entry || entry.car.retired) return;
+    if (!race.startsAt) {
+      race.entries.delete(id);
+      return;
+    }
     entry.car.retired = true;
-    entry.car.speed = 0;
+    entry.car.speed = entry.car.slip = 0;
     this.inputs.delete(id);
     const entries = [...race.entries.values()];
     if (entries.every(({ car }) => car.retired || car.finishedAt)) {
@@ -103,7 +116,7 @@ export class GroupRcRace {
   }
 
   end(raceId: string): boolean {
-    if (!this.race || this.race.id !== raceId) return false;
+    if (!this.race || this.race.id !== raceId || !this.race.startsAt) return false;
     this.complete("host-ended", Date.now());
     return true;
   }
@@ -161,7 +174,7 @@ export class GroupRcRace {
 
   tick(now: number): void {
     const race = this.race;
-    if (!race || now < race.startsAt) return;
+    if (!race?.startsAt || now < race.startsAt) return;
     if (race.resultsUntil) {
       this.complete(now >= race.endsAt ? "time-limit" : "completed", now);
       return;
@@ -181,11 +194,11 @@ export class GroupRcRace {
     if ((!input && !car.speed) || end <= previous) return;
 
     // Subdivide for wall collisions, discarding idle time after an interruption.
-    let at = Math.max(previous, end - INPUT_TIMEOUT);
+    let at = Math.max(previous, end - MAX_CATCH_UP_MS);
     if (car.driveAck) car.driveAck.simulatedMs += end - at;
     while (at < end) {
       const dt = Math.min(1000 / 60, end - at);
-      const control = input && at - input.at <= INPUT_TIMEOUT ? input : NEUTRAL;
+      const control = input && at - input.at < RC_INPUT_TIMEOUT_MS ? input : NEUTRAL;
       const { bumped, wheelTravel } = driveRcCar(car, control, dt / 1000);
       if (control.throttle && wheelTravel) entry.drove = true;
       if (bumped && at - (entry.lastBumpAt ?? 0) >= BUMP_COOLDOWN) {
@@ -202,12 +215,15 @@ export class GroupRcRace {
       car.gate = 0;
       if (++car.lap === RC_LAPS) {
         car.finishedAt = at;
-        car.speed = 0;
+        car.speed = car.slip = 0;
         this.inputs.delete(car.id);
         break;
       }
     }
-    if (input && end - input.at > INPUT_TIMEOUT) this.inputs.delete(car.id);
+    if (input && (end - input.at >= RC_INPUT_TIMEOUT_MS ||
+        (!input.throttle && !input.steer && !car.speed && Math.abs(car.steering) < 0.001))) {
+      this.inputs.delete(car.id);
+    }
   }
 
   get needsMotionUpdate(): boolean {
@@ -229,7 +245,7 @@ export class GroupRcRace {
   }
 
   private phase(race: Race): GroupRcView["phase"] {
-    return Date.now() < race.startsAt ? "countdown" : "racing";
+    return !race.startsAt ? "prepared" : Date.now() < race.startsAt ? "countdown" : "racing";
   }
 
   get summary(): GroupRcSummary | null {
@@ -280,7 +296,7 @@ export class GroupRcRace {
       const { car } = entry;
       delete entry.steppedAt;
       entry.drove ??= Boolean(car.lap || car.gate || car.speed);
-      car.speed = 0;
+      car.speed = car.slip = 0;
       car.bumps ??= 0;
       delete car.driveAck;
     }

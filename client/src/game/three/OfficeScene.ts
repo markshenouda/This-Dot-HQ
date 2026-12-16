@@ -446,7 +446,6 @@ export class OfficeScene {
     const dt = Math.min(preview ? 0.1 : 0.05, this.clock.getDelta());
     const security = !preview && net.latest?.players.find(p => p.id === net.selfId)?.security;
     if (this.securityRoom && (!security || security.escort)) this.clearSecurityRoom();
-    if (!preview && waitingForHost(net.latest)) return;
     this.previewTime += dt;
 
     this.syncPlayers();
@@ -1159,6 +1158,10 @@ export class OfficeScene {
   }
 
   private updateRemotes(dt: number, time: number): void {
+    // Computer opponents use the same chairs as coworkers, but only in the local solo view.
+    const { worldPanel, cards } = useGame.getState();
+    const soloTable = worldPanel === "card-table" && cards?.mode === "solo"
+      ? cardTableForSeat(this.localSeatId) : undefined;
     for (const [id, entry] of this.remotes) {
       if (this.escorts.has(id)) continue;
       const avatar = entry.avatar;
@@ -1176,7 +1179,7 @@ export class OfficeScene {
       const onCourt = this.basketball && avatar.x >= BASKETBALL.x - 0.3 && Math.abs(avatar.z - BASKETBALL.z) <= 2;
       const onGreen = this.golf && Math.abs(avatar.x - DESK_GOLF.x) < 1.25 &&
         avatar.z >= DESK_GOLF.farZ - 0.5 && avatar.z <= DESK_GOLF.entranceZ + 0.5;
-      avatar.root.visible = !onCourt && !onGreen && !this.nearActivity(avatar);
+      avatar.root.visible = !onCourt && !onGreen && !this.nearActivity(avatar) && !soloTable?.seatIds.includes(entry.seatId);
       avatar.setMoving(entry.moving || dist > 0.04);
       avatar.tick(dt, time);
     }
@@ -1211,13 +1214,13 @@ export class OfficeScene {
   }
 
   private loadNearbyRcPit(): void {
-    const mount = this.currentOffice?.rcPitMount;
+    const mount = this.currentOffice?.rcPit?.carMount;
     const station = SOLO_GAMES["rc-race"];
     if (!mount || this.requestedRcPits.has(mount) ||
       distance(this.localX, this.localZ, station.x, station.z) > RC_PIT_LOAD_DISTANCE) return;
     this.requestedRcPits.add(mount);
     void loadRcCar().then(() => {
-      if (this.offices.get(station.floor)?.rcPitMount === mount) this.showRcPitCar(mount);
+      if (this.offices.get(station.floor)?.rcPit?.carMount === mount) this.showRcPitCar(mount);
     }).catch((error: unknown) => console.warn("[office3d] RC pit model unavailable", error));
   }
 
@@ -1597,13 +1600,13 @@ export class OfficeScene {
     try {
       const [{ rcRace, groupRcRace }] = await Promise.all([import("./activities/RcRace"), loadRcCar()]);
       if (this.rcRaceLoad !== request) return;
-      const mount = this.currentOffice?.rcPitMount;
-      if (mount) {
+      const pit = this.currentOffice?.rcPit;
+      if (pit) {
         if (raceId) {
-          mount.visible = false;
+          pit.display.visible = false;
           this.renderer.shadowMap.needsUpdate = true;
         } else {
-          this.showRcPitCar(mount);
+          this.showRcPitCar(pit.carMount);
         }
       }
       this.beginStationActivity("rc-race", raceId ? groupRcRace(raceId) : rcRace);
@@ -1630,9 +1633,9 @@ export class OfficeScene {
 
   private closeFirstPersonGame(): void {
     this.holdSource = null;
-    const mount = this.currentOffice?.rcPitMount;
-    if (this.rcRaceSession && mount) {
-      mount.visible = true;
+    const pit = this.currentOffice?.rcPit;
+    if (this.rcRaceSession && pit) {
+      pit.display.visible = true;
       this.renderer.shadowMap.needsUpdate = true;
     }
     this.rcRaceSession = null;

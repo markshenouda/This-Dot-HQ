@@ -106,7 +106,7 @@ export function TannerCyber({ visible }: { visible: boolean }) {
       <button type="submit" disabled={!draft.trim() || !!pending}>Send</button>
     </form>
     <small>{!connected ? "Link down · Local guide" : !thread ? "Connecting…" : !thread.available ? "Local field guide" :
-      last?.source === "guide" ? "Field guide reply" : "DeepSeek V4.1 Flash"} · Private · Read only</small>
+      last?.source === "guide" ? "Field guide reply" : "Online"} · Private · Read only</small>
   </div>;
 }
 

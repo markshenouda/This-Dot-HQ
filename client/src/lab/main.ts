@@ -4,7 +4,7 @@ import { STATION_ACTIVITIES } from "../game/three/activities";
 import { StationActivity, type StationRound } from "../game/three/activities/StationActivity";
 import "./lab.css";
 
-type LabGameId = keyof typeof STATION_ACTIVITIES;
+type LabGameId = keyof typeof STATION_ACTIVITIES | "rc-race";
 type Gesture = "down" | "move" | "up" | "cancel";
 
 interface LabApi {
@@ -31,7 +31,7 @@ declare global {
 
 const params = new URLSearchParams(location.search);
 const requested = params.get("game") ?? "cup-catch";
-if (!Object.hasOwn(STATION_ACTIVITIES, requested)) {
+if (requested !== "rc-race" && !Object.hasOwn(STATION_ACTIVITIES, requested)) {
   const main = document.createElement("main");
   main.className = "lab-error";
   main.textContent = `Unknown lab game: ${requested}. Try ?game=cup-catch.`;
@@ -144,7 +144,17 @@ function updateHud(): void {
   noteEl.textContent = serverGames.has(game) ? "Needs a live server; state may be limited." : "";
 }
 
-const activity = new StationActivity(scene, game, STATION_ACTIVITIES[game], (next) => {
+async function loadRace() {
+  const [{ rcRace }, { loadRcCar }] = await Promise.all([
+    import("../game/three/activities/RcRace"), import("../game/three/rcCar"),
+  ]);
+  await loadRcCar();
+  pedestal.visible = false;
+  return rcRace;
+}
+
+const build = game === "rc-race" ? await loadRace() : STATION_ACTIVITIES[game];
+const activity = new StationActivity(scene, game, build, (next) => {
   round = next;
   updateHud();
 });
@@ -155,13 +165,18 @@ function render(): void {
   renderer.render(scene, camera);
 }
 
-let running = true;
+function step(dt: number): void {
+  activity.update(dt);
+  if (game === "rc-race") activity.frameCamera(camera);
+}
+
+let running = !params.has("paused");
 let last = performance.now();
 function frame(now: number): void {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
   last = now;
   if (running) {
-    activity.update(dt);
+    step(dt);
     render();
   }
   requestAnimationFrame(frame);
@@ -177,14 +192,14 @@ function resume(): void {
 }
 
 function tick(ms: number): void {
-  activity.update(Math.max(0, ms) / 1000);
+  step(Math.max(0, ms) / 1000);
   render();
 }
 
 function run(seconds: number): void {
   running = false;
   const steps = Math.max(1, Math.round(Math.max(0, seconds) * 60));
-  for (let step = 0; step < steps; step += 1) activity.update(1 / 60);
+  for (let i = 0; i < steps; i++) step(1 / 60);
   render();
 }
 

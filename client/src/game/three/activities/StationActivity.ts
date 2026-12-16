@@ -25,6 +25,7 @@ type Gesture = "down" | "move" | "up" | "cancel";
 type Selectable = { object: THREE.Object3D; select: () => void };
 
 export interface ActivityControls {
+  dispose?: () => void;
   update?: (dt: number) => void;
   primary?: () => void;
   pointer?: (phase: Gesture, ray: THREE.Ray) => void;
@@ -243,6 +244,7 @@ export class StationActivity {
   }
 
   clear(): void {
+    this.controls.dispose?.();
     const geometries = new Set<THREE.BufferGeometry>();
     this.group.traverse((object) => {
       if (object instanceof THREE.Mesh) geometries.add(object.geometry);

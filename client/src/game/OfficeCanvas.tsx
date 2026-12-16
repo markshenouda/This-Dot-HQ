@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { OfficeScene } from "./three/OfficeScene";
-import { selectSelf, useGame } from "../store";
+import { useGame, waitingForHost } from "../store";
 
 /**
  * Powers up the persistent office after the user starts the workstation.
@@ -10,7 +10,7 @@ export function OfficeCanvas() {
   const sceneRef = useRef<OfficeScene | null>(null);
   const hideVignette = useGame(state => state.worldPanel === "whiteboard" || state.worldPanel === "conduct");
   const inHall = useGame(state => Boolean(state.view?.serverRoom));
-  const waiting = useGame((state) => Boolean(state.view?.hostedLobby && !selectSelf(state)?.security));
+  const waiting = useGame((state) => waitingForHost(state.view));
 
   useEffect(() => {
     const container = containerRef.current;

@@ -29,12 +29,12 @@ interface Layout {
   tasks: App[];
   stack: App[];
   position: Partial<Record<App,Position>>;
-  maximized?: App;
+  maximized: Partial<Record<App, boolean>>;
   tile?: Destination;
   rack: string;
 }
 interface Workspace {
-  layout: Pick<Layout, "tasks" | "position" | "rack">;
+  layout: Omit<Layout, "stack">;
   shell: TerminalSession;
 }
 // Per-tab memory, never persisted on disk. A different player or round starts fresh.
@@ -45,7 +45,7 @@ function workspace(owner: string, address: string) {
   const existing = desks.get(address);
   if (existing) return existing;
   const initial: Workspace = {
-    layout: { tasks: [], position: {}, rack: "A01" },
+    layout: { tasks: [], position: {}, maximized: {}, rack: "A01" },
     shell: { cwd: "/work", lines: [], history: [], lastSeq: 0, draft: "" },
   };
   desks.set(address, initial);
@@ -65,9 +65,15 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
   const area = useRef<HTMLDivElement>(null);
   const { stack, tasks, tile, maximized } = layout;
   const front = recovery ? "DOT/OS" : stack.at(-1);
+  // Minimize hides a tiled pair until both windows are back on the desktop.
+  const pairedTool = tile ?? "Building";
+  const paired = !recovery && !maximized[pairedTool] && !maximized.TannerCyber &&
+    (front === "TannerCyber" || front === pairedTool) && stack.includes(pairedTool) && stack.includes("TannerCyber");
+  const tiled = paired && !!tile;
   useEffect(() => {
-    local.layout = { tasks, position: layout.position, rack: layout.rack };
-  }, [layout, local, tasks]);
+    const { stack: _, ...saved } = layout;
+    local.layout = saved;
+  }, [layout, local]);
   useEffect(() => { if (recovery) setMenu(false); }, [recovery]);
 
   function open(app: App, rack?: string) {
@@ -76,8 +82,7 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
       ...old,
       tasks: old.tasks.includes(app) ? old.tasks : [...old.tasks, app],
       stack: [...old.stack.filter(item => item !== app), app],
-      maximized: old.maximized === app ? app : undefined,
-      tile: old.tile && app !== "TannerCyber" ? app : old.tile,
+      tile: tiled && app !== "TannerCyber" && !old.maximized[app] ? app : old.tile,
       rack: rack ?? old.rack,
     }));
   }
@@ -86,7 +91,8 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
       ...old,
       tasks: remove ? old.tasks.filter(x => x !== app) : old.tasks,
       stack: old.stack.filter(x => x !== app),
-      maximized: undefined, tile: undefined,
+      maximized: remove ? { ...old.maximized, [app]: false } : old.maximized,
+      tile: remove && (app === old.tile || app === "TannerCyber") ? undefined : old.tile,
     }));
   }
   function arrange() {
@@ -94,10 +100,16 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
       ?? (c.incident ? "DOT/OS" : "Building");
     open(tool);
     open("TannerCyber");
-    setLayout(old => ({...old, tile: tile ? undefined : tool, position: {}, maximized: undefined}));
+    setLayout(old => ({
+      ...old, tile: tiled ? undefined : tool,
+      maximized: { ...old.maximized, [tool]: false, TannerCyber: false },
+    }));
   }
   function toggleFull(app: App) {
-    setLayout(old => ({...old, maximized: old.maximized === app ? undefined : app, tile: undefined}));
+    setLayout(old => ({
+      ...old, maximized: { ...old.maximized, [app]: !old.maximized[app] },
+      tile: app === old.tile || app === "TannerCyber" ? undefined : old.tile,
+    }));
   }
   function select(number: number) {
     const key = keys[number - 1];
@@ -118,8 +130,8 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
     return () => window.removeEventListener("keydown",key);
   }, []);
 
-  function startDrag(e: PointerEvent<HTMLElement>) {
-    if (e.button || tile || maximized || (e.target as HTMLElement).closest("button")) return;
+  function startDrag(e: PointerEvent<HTMLElement>, app: App) {
+    if (e.button || tiled || maximized[app] || (e.target as HTMLElement).closest("button")) return;
     const bounds = e.currentTarget.parentElement!.getBoundingClientRect();
     drag.current = {id:e.pointerId, x:e.clientX - bounds.left, y:e.clientY - bounds.top};
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -164,20 +176,17 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
 
   function renderWindow(app: App) {
     const active = app === front;
-    const tool = tile ?? "Building";
-    const paired = !recovery && !maximized && (front === "TannerCyber" || front === tool) &&
-      stack.includes(tool) && stack.includes("TannerCyber");
-    const visible = active || paired && (app === "TannerCyber" || app === tool);
+    const visible = active || paired && (app === "TannerCyber" || app === pairedTool);
     const [icon,title] = programs[app];
     const pos = layout.position[app];
-    const full = maximized === app;
+    const full = maximized[app];
     const kind = app === "TannerCyber" ? "assistant" : app === "Building" ? "monitor" : app === "DOT/OS" ? "terminal" : "tool";
     return <section key={app} hidden={!visible} aria-label={title + " window"}
       className={"os-window os-raised " + kind + (active ? " active" : "") + (full ? " full" : "")}
-      style={pos && !tile && !full ? {left:pos.x+"%",top:pos.y+"%"} : undefined}
+      style={pos && !tiled && !full ? {left:pos.x+"%",top:pos.y+"%"} : undefined}
       onPointerDown={() => { if (!active) open(app); }}
       onFocus={() => { if (!active) open(app); }}>
-      <div className="os-title" onPointerDown={startDrag} onPointerMove={e => move(e,app)}
+      <div className="os-title" onPointerDown={e => startDrag(e,app)} onPointerMove={e => move(e,app)}
         onLostPointerCapture={() => { drag.current = null; }}
         onDoubleClick={e => { if (!(e.target as HTMLElement).closest("button")) toggleFull(app); }}>
         <Icon name={icon}/><b>{app === "Building" ? "DOT-9 System Monitor" : app === "DOT/OS" ? "DOT/OS Terminal" : title}</b>
@@ -201,7 +210,7 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
     if (!(e.target as HTMLElement).closest(".os-start,.os-menu")) setMenu(false);
   }}>
     <h2 id="world-panel-title" hidden>DOT-9 console</h2>
-    <div className={"os-desk" + (!front ? " desktop" : tile ? " tiled" : "")} ref={area}>
+    <div className={"os-desk" + (!front ? " desktop" : tiled ? " tiled" : "")} ref={area}>
       <div className="os-shortcuts" role="group" aria-label="Console mode">
         {apps.map(app => <button key={app} onClick={() => open(app)} aria-label={app}
           aria-pressed={front === app} title={programs[app][1] + (shortcut(app) ? " · F" + shortcut(app) : "")}>
@@ -220,7 +229,7 @@ export function Desktop95({ address, close }: { address: string; close: () => vo
     </div>
     <footer className="os-taskbar">
       <button className="os-start" onClick={() => setMenu(!menu)} aria-expanded={menu}><Icon name="logo"/>Start</button>
-      <button className="os-tile" onClick={arrange} title="Arrange the current tool beside TannerCyber">{tile ? "Stack" : "Tile"}</button>
+      <button className="os-tile" onClick={arrange} title="Arrange the current tool beside TannerCyber">{tiled ? "Stack" : "Tile"}</button>
       <div className="os-tasks">{tasks.map(app =>
         <button key={app} aria-label={"Switch to " + app} aria-pressed={front === app} title={programs[app][1]}
           onClick={() => front === app ? dismiss(app,false) : open(app)}>

@@ -79,7 +79,8 @@ export class EventStandings {
     const coinsById = new Map<string, number>();
     if (!results.length || this.lastRound[game] === roundId || this.scoredRoundIds[game]?.includes(roundId))
       return { scored: false, coins: coinsById };
-    const scored = requested && this.canScore(game) && results.some(({ place }) => place !== null);
+    const scored = requested && this.canScore(game) && results.some(({ place, performance }) =>
+      place !== null || (game === "blackout-defense" && (performance ?? 0) > 0));
     if (scored) (this.scoredRoundIds[game] ??= []).push(roundId);
     this.lastRound[game] = roundId;
     const seen = new Set<string>();
@@ -88,7 +89,7 @@ export class EventStandings {
       seen.add(profileId);
       const profile = this.profile(profileId) ?? this.register(profileId, name);
       const previous = profile.games[game] ?? emptyGame();
-      const coins = scored && result.place !== null ? eventRoundCoins(game, result.place, performance ?? 0) : 0;
+      const coins = scored ? eventRoundCoins(game, result.place, performance ?? 0) : 0;
       coinsById.set(id, coins);
       const best = result.score === null ? previous.best : previous.best === null ? result.score :
         game === "blackout" || game === "rc-race" || game === GOLF_ID ? Math.min(previous.best, result.score) : Math.max(previous.best, result.score);

@@ -3,7 +3,7 @@ import {
   ADMIN_VIEWS, HOSTED_GAME_MIN_PLAYERS, isAdminView,
   type AdminAction, type AdminPlayer, type AdminSnapshot, type AdminView, type HostedGameId,
 } from "@shared/event";
-import { EVENT_GAMES } from "@shared/eventStandings";
+import { EVENT_GAMES, eventRoundCoinCap, eventRoundCoins } from "@shared/eventStandings";
 import { OFFICE_FLOOR_IDS, floorLabel, type FloorId } from "@shared/constants";
 import { RC_ROUND_MS } from "@shared/rcRace";
 import { BASKETBALL, SHOOTOUT_ID, SHOOTOUT_ROUND_MS } from "@shared/basketball";
@@ -36,7 +36,8 @@ function FloorSelect({ value, label, onChange, exclude }: {
   );
 }
 
-function PlayerActions({ player, busy, onAction, now }: {
+function PlayerActions({ player, busy, onAction, now, positioningPlayers }: {
+  positioningPlayers: boolean;
   now: number;
   player: AdminPlayer;
   busy: boolean;
@@ -66,10 +67,10 @@ function PlayerActions({ player, busy, onAction, now }: {
   return (
     <form className="admin-transfer admin-security" onSubmit={(event) => {
       event.preventDefault();
-      if (floor !== "") onAction({ action: "move", playerId: player.id, from: player.floor, to: floor });
+      if (!positioningPlayers && floor !== "") onAction({ action: "move", playerId: player.id, from: player.floor, to: floor });
     }}>
       <FloorSelect label={`Destination for ${player.name}`} value={floor} onChange={setFloor} exclude={player.floor} />
-      <button type="submit" aria-label={`Move ${player.name}`} disabled={busy || floor === ""}>Move</button>
+      <button type="submit" aria-label={`Move ${player.name}`} disabled={busy || positioningPlayers || floor === ""}>Move</button>
       <button type="button" className="admin-secondary" disabled={busy || player.status === "away"}
         onClick={() => setConfirming(true)}>Call security</button>
     </form>
@@ -327,7 +328,11 @@ export default function AdminDashboard() {
     const round = stats.blackout;
     const minutes = BLACKOUT_MS / 60_000;
     const outage = blackoutActive(round);
-    const used = stats.scoredRoundUsed;
+    const used = scenario === "race" ? stats.scoredRoundUsed : stats.defenseRoundUsed;
+    const scored = !used && !blackoutPractice;
+    const objectives = round.objectives;
+    const teamCoins = round.scored && objectives
+      ? eventRoundCoins("blackout-defense", null, objectives.completed / objectives.total) : 0;
     const ready = round.operators.filter(o => o.ready).length;
     return (
       <section className="admin-panel admin-blackout" id="blackout" aria-label="Operation Blackout">
@@ -337,19 +342,21 @@ export default function AdminDashboard() {
             <p>{!outage ? <>
               Triggering ends unfinished games without scoring and closes game lobbies.{" "}
               {scenario === "race" && "Players take the lift to private B1 rooms. "}
-              {scenario === "race" && !used && !blackoutPractice && "The first verified recovery wins a personal unicorn. "}
+              {scenario === "race" && scored && "The first verified recovery wins a personal unicorn. "}
+              {scenario !== "race" && scored && <>Each operator earns up to {eventRoundCoinCap("blackout-defense")} coins for team progress. A successful command or cabinet action qualifies. The private race has its own prize round. </>}
               Brief everyone before starting the {minutes}-minute clock.
             </> : round.phase === "briefing" ?
               "Emergency power is on. Brief the team and share the B1 password verbally. Start the clock when you’re ready to unlock the consoles."
               : <>
                 {round.scenario ? cases[round.scenario].title : "Private recovery race"} ·{" "}
                 <strong>End round</strong> restores the office now and publishes {round.scenario ? "the team report" : "race results"}.
+                {objectives && <> {objectives.completed}/{objectives.total} objectives complete.</>}
                 {" "}<strong>Cancel blackout</strong> discards the round.
               </>}</p>
           </div>
           <div className="bo-controls">
             {outage ? <>
-              <strong>{round.scenario ? "Team defense" : round.scored ? "Scored" : "Practice"} · {ready}/{stats.online} in B1</strong>
+              <strong>{round.scenario && "Team defense · "}{round.scored ? "Scored" : "Practice"} · {ready}/{stats.online} in B1</strong>
               {round.phase === "briefing" ?
                 <button disabled={busy} onClick={() => void runAction({ action:"start-blackout",runId:round.runId })}>Start clock · {minutes} min</button>
                 : <>
@@ -367,17 +374,25 @@ export default function AdminDashboard() {
                 <option value="random">Random incident</option></optgroup>
                 <option value="race">Private recovery race</option>
               </select>
-              {scenario==="race" && <label className="admin-practice-toggle"><input type="checkbox" disabled={used || busy}
-                checked={blackoutPractice || used} onChange={e => setBlackoutPractice(e.target.checked)} />Practice {used && "· scored round used"}</label>}
-              <button disabled={busy || !stats.canPrepare} onClick={() => void runAction({action:"trigger-blackout",scenario:scenario==="race"?undefined:scenario,scored:scenario==="race" && !used && !blackoutPractice})}>Trigger blackout</button>
+              <label className="admin-practice-toggle"><input type="checkbox" disabled={used || busy}
+                checked={!scored} onChange={e => setBlackoutPractice(e.target.checked)} />Practice {used && "· scored round used"}</label>
+              <button disabled={busy || !stats.canPrepare} onClick={() => void runAction({action:"trigger-blackout",scenario:scenario==="race"?undefined:scenario,scored})}>Trigger blackout</button>
             </>}
           </div>
         </div>
         {outage && <div className="bo-tracker">{round.operators.map((o,i) =>
           <div key={i}><strong>{o.name}</strong><span>{!o.online ? "Away" : o.ready ? "In B1" : "Upstairs"}</span>
-            <progress max={6} value={o.progress} aria-label={o.name + " recovery"} />
-            <span>{o.time !== null ? elapsed(o.time) : o.progress + "/6"}</span></div>)}</div>}
-        {round.report && <p>Team score <strong>{round.report.total}/100</strong> · {round.report.summary}</p>}
+            {round.scenario && objectives ? <>
+              <span>{o.participating ? "Participating" : "No action yet"}</span>
+              <span>{round.scored ? (o.participating ? teamCoins : 0) + " coins so far" : "Practice"}</span>
+            </> : <>
+              <progress max={6} value={o.progress} aria-label={o.name + " recovery"} />
+              <span>{o.time !== null ? elapsed(o.time) : o.progress + "/6"}</span>
+            </>}</div>)}</div>}
+        {round.report && <p>Team score <strong>{round.report.total}/100</strong>
+          {round.objectives && <> · {round.objectives.completed}/{round.objectives.total} objectives</>}
+          {round.scored ? <> · <strong>+{round.results[0].coins} coins each</strong> ({round.results.map(r => r.name).join(", ")})</> : " · No coins awarded"}
+          {" · "}{round.report.summary}</p>}
         {round.phase === "results" && !round.report && <div className="bo-tracker">{round.results.map((r,i) =>
           <div key={i}><strong>{r.place ?? "—"} · {r.name}{r.place === 1 && round.unicornAwarded && " 🦄"}</strong><span>{r.time ? elapsed(r.time) : "Unfinished"}</span>
             <span>{r.progress}/6</span><span>+{r.coins} coins</span></div>)}</div>}
@@ -387,21 +402,21 @@ export default function AdminDashboard() {
   }
 
   function renderGroupGames(stats: AdminSnapshot<"group-games">) {
-    const race = stats.rcRace;
+    const lobby = stats.hostedLobby;
+    const race = lobby ? null : stats.rcRace;
     const lastWinner = stats.rcResults?.standings.find((row) => row.place === 1);
-    const shootout = stats.shootout;
+    const shootout = lobby ? null : stats.shootout;
     const topShooters = stats.shootoutResults?.standings.filter((row) => row.place === 1) ?? [];
-    const swagSprint = stats.swagSprint;
+    const swagSprint = lobby ? null : stats.swagSprint;
     const topPackers = stats.swagResults?.standings.filter((row) => row.place === 1) ?? [];
-    const cardEvent = stats.cardEvent;
+    const cardEvent = lobby ? null : stats.cardEvent;
     const cardWinners = stats.cardEventResults?.tables.flatMap(({ standings }) => standings.filter((row) => row.place === 1));
     const cardWinnerNames = cardWinners?.map(({ name }) => name) ?? [];
     const cardWinnerLabel = cardWinnerNames.length > 4
       ? `${cardWinnerNames.slice(0, 3).join(", ")} + ${cardWinnerNames.length - 3} more`
       : cardWinnerNames.join(", ");
-    const golf = stats.groupGolf;
+    const golf = lobby ? null : stats.groupGolf;
     const golfWinners = stats.golfResults?.standings.filter(({ place }) => place === 1) ?? [];
-    const lobby = stats.hostedLobby;
     const duel = cardEvent?.duel;
     const duelResults = stats.cardEventResults?.format === "duel" ? stats.cardEventResults : null;
     const roundLimit = maxDuelRounds(stats.online >= 2 ? stats.online : stats.capacity);
@@ -419,12 +434,12 @@ export default function AdminDashboard() {
       return (
         <div className="admin-race-controls">
           <span className="admin-player-status" role="status">
-            {lobby.title ?? EVENT_GAMES[game]} · {stats.online} online{enoughPlayers ? " · Start moves everyone into the game" : ` · ${minimum} required`} · {lobby.scored ? "Scored" : "Practice"}
+            {lobby.title ?? EVENT_GAMES[game]} · {stats.online} in position{enoughPlayers ? "" : ` · ${minimum} required`} · {lobby.scored ? "Scored" : "Practice"}
           </span>
           <button type="button" disabled={busy || !enoughPlayers}
             onClick={() => void runAction({ action: "start-game", lobbyId: lobby.id })}>Start game</button>
           <button type="button" className="admin-secondary" disabled={busy}
-            onClick={() => void runAction({ action: "cancel-game", lobbyId: lobby.id })}>Cancel waiting room</button>
+            onClick={() => void runAction({ action: "cancel-game", lobbyId: lobby.id })}>Cancel game</button>
         </div>
       );
     };
@@ -445,11 +460,14 @@ export default function AdminDashboard() {
     };
     return (
       <section className="admin-panel admin-race" id="group-games" aria-label="Group games">
-        <label className="admin-practice-toggle">
-          <input type="checkbox" checked={lobby ? !lobby.scored : practice} disabled={busy || Boolean(lobby)}
-            onChange={(event) => setPractice(event.target.checked)} />
-          Start hosted games as practice
-        </label>
+        <div className="admin-game-setup">
+          <label className="admin-practice-toggle">
+            <input type="checkbox" checked={lobby ? !lobby.scored : practice} disabled={busy || Boolean(lobby)}
+              onChange={(event) => setPractice(event.target.checked)} />
+            Start hosted games as practice
+          </label>
+          <p>Prepare ends other activities and puts everyone in position. Start game begins the countdown.</p>
+        </div>
         <div className="admin-panel-head admin-group-game">
           <div>
             <h2 id="group-race-title">Group RC race</h2>
@@ -544,7 +562,7 @@ export default function AdminDashboard() {
             </> : <>
               <p>Random 1v1 matches with no repeats. A different player rests each round for odd groups. Shares the Dot Clash prize slot.</p>
               <p>{rounds} rounds · {duelSeconds}s battles + 8s picks · up to {Math.floor(duration/60)}m {duration%60}s</p>
-              {lobby?.duel && <p>Players can try three practice moves while they wait. Starting the game ends the tutorial.</p>}
+              {lobby?.duel && <p>The tutorial opens automatically. Players can skip it or practice until you start the game.</p>}
               {duelResults && <details><summary>Last tournament · {duelResults.duelRounds} rounds</summary>
                 <ol>{duelResults.tables[0]?.standings.map(p => <li key={p.id}>{p.place ? `#${p.place}` : "—"} {p.name} · {p.score} pts · {p.coins} coins</li>)}</ol>
               </details>}
@@ -618,7 +636,7 @@ export default function AdminDashboard() {
               : player.status === filter)),
       )
       .sort((a, b) => a.name.localeCompare(b.name));
-    const { blackoutActive: outage, gatheringBlocked, announcementQueued } = stats;
+    const { blackoutActive: outage, gatheringBlocked, positioningPlayers, announcementQueued } = stats;
     const online = stats.players.some(player => !player.security && player.status !== "away");
     const onSourceFloor = stats.players.filter((player) => !player.security && player.floor === from).length;
     return (
@@ -666,15 +684,15 @@ export default function AdminDashboard() {
         <div className="admin-floor-controls" id="office-actions">
           <form className="admin-transfer admin-bulk-transfer" onSubmit={(event) => {
             event.preventDefault();
-            if (from !== "" && to !== "") void runAction({ action: "move", from, to });
+            if (!positioningPlayers && from !== "" && to !== "") void runAction({ action: "move", from, to });
           }}>
-            <strong>Move everyone on a floor</strong>
+            <strong>{positioningPlayers ? "Moves paused until play begins" : "Move everyone on a floor"}</strong>
             <label>From <FloorSelect label="Source floor" value={from} onChange={(floor) => {
               setFrom(floor);
               if (to === floor) setTo("");
             }} /></label>
             <label>To <FloorSelect label="Destination floor" value={to} onChange={setTo} exclude={from} /></label>
-            <button type="submit" disabled={busy || to === "" || onSourceFloor === 0}>
+            <button type="submit" disabled={busy || positioningPlayers || to === "" || onSourceFloor === 0}>
               Move {from === "" ? "players" : `${onSourceFloor} ${onSourceFloor === 1 ? "player" : "players"}`}
             </button>
           </form>
@@ -746,7 +764,7 @@ export default function AdminDashboard() {
                     })}
                   </td>
                   <td>
-                    <PlayerActions now={stats.updatedAt} key={player.floor} player={player} busy={busy} onAction={(action) => void runAction(action)} />
+                    <PlayerActions positioningPlayers={positioningPlayers} now={stats.updatedAt} key={player.floor} player={player} busy={busy} onAction={(action) => void runAction(action)} />
                   </td>
                 </tr>
               ))}

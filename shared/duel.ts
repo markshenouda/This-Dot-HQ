@@ -18,7 +18,7 @@ export function maxDuelRounds(players: number): number {
 }
 
 export type DuelMove = "strike" | "guard" | "charge" | "special" | "feint";
-export type DuelPhase = "picking" | "choosing" | "reveal";
+export type DuelPhase = "prepared" | "picking" | "choosing" | "reveal";
 export interface DuelFighter { id: string; family: CardFamily; hp: number; energy: number; }
 export type Pair<T> = [T, T];
 export interface DuelTurn {

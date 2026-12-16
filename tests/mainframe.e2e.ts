@@ -398,6 +398,62 @@ test("B1 equipment follows the live machine without an open console", async ({ p
   }
 });
 
+test("B1 desktop restores each window's size after minimizing", async ({ page, request }) => {
+  try {
+    expect((await request.post("/api/admin/login", { data: { password: "DotHQ-Event-2026!" } })).ok()).toBe(true);
+    const playerId = await join(page, "Operator");
+    expect((await request.post("/api/admin/action", { data: { action: "move", playerId, from: 1, to: BASEMENT_FLOOR } })).ok()).toBe(true);
+    await approachConsole(page);
+
+    const monitor = page.getByRole("dialog", { name: "DOT-9 console" });
+    const button = (name: string) => monitor.getByRole("button", { name, exact: true });
+    const files = monitor.getByRole("region", { name: "Files window" });
+    await button("Files").click();
+    const normal = (await files.boundingBox())!;
+    await button("Maximize Files").click();
+    const full = (await files.boundingBox())!;
+    expect(full.width).toBeGreaterThan(normal.width);
+    await button("Minimize Files").click();
+    await expect(files).toBeHidden();
+    await button("Switch to Files").click();
+    await expect(button("Restore Files")).toBeVisible();
+    expect(await files.boundingBox()).toEqual(full);
+
+    // Switching to another maximized app must not change either window's size.
+    await page.keyboard.press("F1");
+    await button("Maximize Manual").click();
+    await button("Switch to Manual").click();
+    await expect(button("Restore Files")).toBeVisible();
+    await button("Restore Files").click();
+    expect(await files.boundingBox()).toEqual(normal);
+
+    await button("Tile").click();
+    const tiled = (await files.boundingBox())!;
+    expect(tiled.width).toBeLessThan(normal.width);
+    await button("Minimize Files").click();
+    await expect(files).toBeHidden();
+    await button("Switch to Files").click();
+    expect(await files.boundingBox()).toEqual(tiled);
+    await button("Stack").click();
+    await button("Switch to Manual").click();
+    await expect(button("Restore Manual")).toBeVisible();
+
+    // Returning to the same desk minimizes all running apps.
+    await button("Close panel").click();
+    await expect(monitor).toHaveCount(0);
+    await page.getByRole("button", { name: /Use the DOT-9 console · T06/ }).click();
+    await expect(button("Switch to Manual")).toHaveAttribute("aria-pressed", "false");
+    await button("Switch to Manual").click();
+    await expect(button("Restore Manual")).toBeVisible();
+    await button("Close Manual").click();
+    await button("Manual").click();
+    await expect(button("Maximize Manual")).toBeVisible();
+  } finally {
+    await page.request.post("/api/leave");
+    await request.post("/api/admin/logout");
+  }
+});
+
 test("all six B1 desktops have the same tools and share DOT/OS and private TannerCyber history", async ({ page, request }, info) => {
   try {
     expect((await request.post("/api/admin/login", { data: { password: "DotHQ-Event-2026!" } })).ok()).toBe(true);
@@ -471,9 +527,9 @@ test("all six B1 desktops have the same tools and share DOT/OS and private Tanne
         expect(turn.rack).toBe("B06");
         expect(turn.source).toMatch(/^(deepseek|guide)$/);
         if (process.env.TANNER_EXPECT_LIVE === "1") expect(turn.source).toBe("deepseek");
-        const provider = turn.source === "deepseek" ? "DeepSeek V4.1 Flash" :
+        const status = turn.source === "deepseek" ? "Online" :
           conversation.available ? "Field guide reply" : "Local field guide";
-        await expect(monitor.locator(".ta-chat > small")).toContainText(provider);
+        await expect(monitor.locator(".ta-chat > small")).toHaveText(status + " · Private · Read only");
         await expect(chat).toContainText(turn.answer);
         await expect(portrait).toHaveCount(2);
         await expect(chat.locator(".ta-line").filter({hasText:"Where is B06?"}).first().locator("img")).toHaveCount(0);
@@ -842,7 +898,10 @@ test("Operation Blackout isolates operators and verifies a complete hardware and
     await lift.locator(".elevator-wall-panel").getByLabel("B1 password").fill("admin1234");
     await page.screenshot({path:info.outputPath("elevator.png")});
     await lift.getByRole("button",{name:"Unlock B1"}).click();
-    await expect.poll(async () => (await state(page)).players.filter(p=>p.floor===0).length).toBe(1);
+    await expect.poll(async () => (await state(page)).players.filter(p => p.floor === BASEMENT_FLOOR).map(p => p.id)).toEqual([first]);
+    // The scene clears held keys while applying the elevator relocation.
+    await expect.poll(() => page.evaluate(async () =>
+      (await import("/src/store.ts")).useGame.getState().prompt?.id)).toBe("elevator");
     await walk(page,"a",7.32);
     await page.getByRole("button",{name:/Use the DOT-9 console · T06/}).click();
     await expect(page.getByText("Operator station ready")).toBeVisible();
@@ -946,6 +1005,8 @@ test("Operation Blackout isolates operators and verifies a complete hardware and
       const final = await state(tab);
       expect(final.building.mode).toBe("normal");
       expect(final.blackout.results[0].coins).toBe(scored ? 121 : 0);
+      expect(final.players.find(p => p.id === first)?.eventCoins).toBe(winner.eventCoins + (scored ? 121 : 0));
+      expect(final.eventScoring.used["blackout-defense"]).toBe(start.eventScoring.used["blackout-defense"]);
       if (scored) {
         await expect(result).toContainText("Riley restored the office first and won a personal unicorn");
         expect(final.personalMounts.filter(m => m.source === "blackout")).toEqual([
@@ -962,8 +1023,10 @@ test("Operation Blackout isolates operators and verifies a complete hardware and
     if (scored) {
       await close();
       await expect(page.getByTitle("Riley’s unicorn · won in Operation Blackout")).toBeVisible();
+      // Call from the center aisle so the desk cannot take the interaction prompt.
+      await walk(page, "a", 0.2);
       await page.getByRole("button", { name: "Call your unicorn" }).click();
-      await page.getByRole("button", { name: /Hop on Riley’s unicorn/ }).click();
+      await page.getByRole("button", { name: /Hop on Riley’s unicorn/ }).click({ timeout: 10_000 });
       await expect.poll(async () => (await state(page)).personalMounts.find(m => m.ownerId === winner.profileId)?.riderId).toBe(first);
     }
   } finally {
@@ -976,8 +1039,74 @@ test("Operation Blackout isolates operators and verifies a complete hardware and
   }
 });
 
+test("Team defense awards partial credit only to participating operators when the host ends the round", async ({ page, browser }) => {
+  // Use a fresh, disposable database for each scored outcome.
+  const scored = process.env.BLACKOUT_DEFENSE_SCORED === "partial";
+  const host = await browser.newPage();
+  const spectator = await browser.newPage();
+  const controls = host.getByRole("region", { name: "Operation Blackout" });
+  const state = () => page.evaluate(async () => (await import("/src/game/net.ts")).net.latest!);
+  const action = (data: object) => host.request.post("/api/admin/action", { data });
+  let runId = "";
+  try {
+    expect((await host.request.post("/api/admin/login", { data: { password: "DotHQ-Event-2026!" } })).ok()).toBe(true);
+    await host.goto("/admin#blackout");
+    const id = await join(page, "Taylor");
+    const observer = await join(spectator, "Sky");
+    for (const playerId of [id, observer])
+      expect((await action({ action: "move", playerId, from: 1, to: BASEMENT_FLOOR })).ok()).toBe(true);
+    await controls.getByLabel("Blackout mode").selectOption("release");
+    const practice = controls.getByRole("checkbox", { name: /Practice/ });
+    await practice.setChecked(!scored);
+    await controls.getByRole("button", { name: "Trigger blackout" }).click();
+    await expect.poll(async () => (await state()).blackout.phase).toBe("briefing");
+    const before = await state();
+    runId = before.blackout.runId;
+    const player = before.players.find(p => p.id === id)!;
+    await controls.getByRole("button", { name: /Start clock/ }).click();
+    await expect.poll(async () => (await state()).blackout.phase).toBe("running");
+    await page.bringToFront();
+    await approachConsole(page);
+    await page.keyboard.press("F2");
+    await run(page, "monitor origin", "origin");
+    await run(page, "monitor origin", "origin");
+    await expect(controls).toContainText("1/5 objectives");
+    if (scored) {
+      await expect(controls).toContainText("24 coins so far");
+      await expect(controls).toContainText("No action yet");
+    }
+    await controls.getByRole("button", { name: "End round" }).click();
+    const report = page.getByRole("region", { name: "Operation Blackout results" });
+    await expect(report).toContainText("Recovery incomplete");
+    await expect(report).toContainText("1/5 objectives");
+    await expect(report).toContainText(scored ? "+24 coins each" : "No coins awarded");
+    const final = await state();
+    expect(final.players.find(p => p.id === id)?.eventCoins).toBe(player.eventCoins + (scored ? 24 : 0));
+    expect(final.players.find(p => p.id === observer)?.eventCoins).toBe(before.players.find(p => p.id === observer)!.eventCoins);
+    expect(final.eventScoring.used.blackout).toBe(before.eventScoring.used.blackout);
+    if (scored) {
+      expect(final.blackout.results.map(r => r.name)).toEqual(["Taylor"]);
+      const record = final.eventStandings.find(p => p.id === player.eventStandingId)?.games["blackout-defense"];
+      expect(record).toMatchObject({ prizeCoins: 24, wins: 0, rounds: 1 });
+      await expect(controls).toContainText("+24 coins each");
+      await expect(practice).toBeDisabled();
+      await controls.getByLabel("Blackout mode").selectOption("race");
+      await expect(practice).toBeEnabled();
+    }
+    runId = "";
+  } finally {
+    if (runId) await action({ action: "cancel-blackout", runId });
+    await page.request.post("/api/leave");
+    await spectator.request.post("/api/leave");
+    await spectator.close();
+    await host.request.post("/api/admin/logout");
+    await host.close();
+  }
+});
+
 test("Team defense keeps TannerCyber read-only and shares player actions, live shell evidence and a verified report",async ({page,browser,request},info)=>{
   test.setTimeout(90000);
+  const scored = process.env.BLACKOUT_DEFENSE_SCORED === "verified";
   const peer=await browser.newPage();
   const state=(p:Page)=>p.evaluate(async()=>(await import("/src/game/net.ts")).net.latest!);
   const action=async(data:object)=>{
@@ -991,7 +1120,8 @@ test("Team defense keeps TannerCyber read-only and shares player actions, live s
     const first=await join(page,"Ellis");
     const second=await join(peer,"Rory");
     for (const playerId of [first,second]) await action({action:"move",playerId,from:1,to:BASEMENT_FLOOR});
-    await action({action:"trigger-blackout",scenario:"release",scored:false});
+    const before = await state(page);
+    await action({action:"trigger-blackout",scenario:"release",scored});
     await expect.poll(async()=>(await state(page)).blackout.phase).toBe("briefing");
     runId=(await state(page)).blackout.runId;
     await action({action:"start-blackout",runId});
@@ -1066,7 +1196,16 @@ test("Team defense keeps TannerCyber read-only and shares player actions, live s
       const final=await state(tab);
       expect(final.building.mode).toBe("normal");
       expect(final.blackout.report?.metrics).toHaveLength(6);
-      expect(final.blackout.results[0].coins).toBe(0);
+      await expect(report).toContainText("5/5 objectives");
+      await expect(report).toContainText(scored ? "+120 coins each" : "No coins awarded");
+      expect(final.blackout.results[0].coins).toBe(scored ? 120 : 0);
+      for (const id of [first, second]) {
+        const initial = before.players.find(p => p.id === id)!;
+        expect(final.players.find(p => p.id === id)?.eventCoins).toBe(initial.eventCoins + (scored ? 120 : 0));
+        if (scored) expect(final.eventStandings.find(p => p.id === initial.eventStandingId)?.games["blackout-defense"])
+          .toMatchObject({ prizeCoins: 120, rounds: 1, wins: 1 });
+      }
+      expect(final.eventScoring.used.blackout).toBe(before.eventScoring.used.blackout);
     }
     runId="";
     await page.screenshot({path:info.outputPath("incident-report.png")});

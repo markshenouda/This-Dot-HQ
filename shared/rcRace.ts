@@ -11,6 +11,10 @@ export const RC_FINISH_REACH = 0.5;
 export const RC_COUNTDOWN_MS = 6000;
 export const RC_ROUND_MS = 5 * 60_000;
 export const RC_BONUS_BUMP_LIMIT = 5;
+export const RC_FRAME_MS = 100;
+const RC_REFRESH_MS = 400;
+// Leave room for a delayed refresh. A lost connection must still stop driving.
+export const RC_INPUT_TIMEOUT_MS = RC_REFRESH_MS * 2;
 
 export const RC_TRACK_POINTS: ReadonlyArray<readonly [x: number, z: number, checkpoint?: string]> = [
   [RC_FINISH.x, RC_FINISH.z],
@@ -54,11 +58,27 @@ export interface RcCarMotion {
   heading: number;
   speed: number;
   steering: number;
+  /** Signed angle in radians between the nose and the direction of travel. */
+  slip: number;
 }
 
 export interface RcInput {
   throttle: number;
   steer: number;
+}
+
+/** Compare against the last successfully sent controls, so a busy socket can
+ * discard intermediate samples without losing the eventual release. */
+export function shouldSendRcInput(input: RcInput, sent: RcInput, elapsedMs: number): boolean {
+  if ((sent.throttle && !input.throttle) || (sent.steer && !input.steer)) return true;
+  if (!input.throttle && !input.steer) return false;
+  if (elapsedMs >= RC_REFRESH_MS) return true;
+  // Ignore stick noise, including small oscillations across the dead zone.
+  const change = Math.max(Math.abs(input.steer - sent.steer), Math.abs(input.throttle - sent.throttle));
+  if (change < 0.04) return false;
+  const directionChanged = Math.sign(input.steer) !== Math.sign(sent.steer) ||
+    Math.sign(input.throttle) !== Math.sign(sent.throttle);
+  return elapsedMs >= (directionChanged ? 50 : RC_FRAME_MS);
 }
 
 export interface RcDriveAck {
@@ -80,7 +100,7 @@ export interface GroupRcRacer extends RcCarMotion {
 
 export interface GroupRcView {
   id: string;
-  phase: "countdown" | "racing";
+  phase: "prepared" | "countdown" | "racing";
   startsAt: number;
   endsAt: number;
   racers: GroupRcRacer[];
@@ -94,7 +114,7 @@ export interface RcFrame {
   cars: Array<[
     number: number, x: number, z: number, heading: number, speed: number, steering: number,
     lap: number, gate: number, bumps: number, finishedAt: number, retired: boolean,
-    inputAt?: number, simulatedMs?: number,
+    inputAt?: number | null, simulatedMs?: number | null, slip?: number,
   ]>;
 }
 
@@ -108,6 +128,12 @@ export function rcFrame(race: GroupRcView): RcFrame {
         car.lap, car.gate, car.bumps, car.finishedAt, car.retired,
       ];
       if (car.driveAck) row.push(car.driveAck.inputAt, car.driveAck.simulatedMs);
+      // Append only while sliding, keeping the existing replay fields in place.
+      const slip = round(car.slip);
+      if (slip) {
+        if (!car.driveAck) row.push(null, null);
+        row.push(slip);
+      }
       return row;
     }),
   };
@@ -117,11 +143,11 @@ export function applyRcFrame(race: GroupRcView, frame: RcFrame): GroupRcView {
   if (race.id !== frame.id) return race;
   const grid = new Map(race.racers.map(car => [car.number, car]));
   const racers: GroupRcRacer[] = [];
-  for (const [number, x, z, heading, speed, steering, lap, gate, bumps, finishedAt, retired, inputAt, simulatedMs] of frame.cars) {
+  for (const [number, x, z, heading, speed, steering, lap, gate, bumps, finishedAt, retired, inputAt, simulatedMs, slip = 0] of frame.cars) {
     const car = grid.get(number);
     if (!car) return race;
-    racers.push({ ...car, x, z, heading, speed, steering, lap, gate, bumps, finishedAt, retired,
-      driveAck: inputAt !== undefined && simulatedMs !== undefined ? { inputAt, simulatedMs } : undefined });
+    racers.push({ ...car, x, z, heading, speed, steering, slip, lap, gate, bumps, finishedAt, retired,
+      driveAck: inputAt != null && simulatedMs != null ? { inputAt, simulatedMs } : undefined });
   }
   return { ...race, phase: frame.phase, racers };
 }
@@ -159,24 +185,37 @@ export function rcCleanPerformance(bumps: number): number {
 
 export type GroupRcAction = { action: "drive"; raceId: string; inputAt?: number } & RcInput;
 
-const TOP_SPEED = 3.6;
+export const RC_TOP_SPEED = 3.6;
 const RADIUS = 0.15;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
 /** Advance either race mode using the same steering, acceleration and wall collisions. */
 export function driveRcCar(car: RcCarMotion, { throttle, steer }: RcInput, dt: number) {
-  car.steering += (steer - car.steering) * (1 - Math.exp(-(steer === 0 ? 28 : 19) * dt));
+  // Build up lock progressively. Letting go or countersteering unwinds it faster.
+  const response = !steer ? 22 : car.steering * steer < 0 ? 17 : 9;
+  const previousSteering = car.steering;
+  car.steering += (steer - car.steering) * (1 - Math.exp(-response * dt));
+  const wheel = (previousSteering + car.steering) / 2;
+  const lock = wheel * (0.4 + 0.6 * Math.abs(wheel));
   const braking = car.speed * throttle < 0;
-  const speedLimit = throttle < 0 ? 1.25 : TOP_SPEED * (1 - Math.abs(car.steering) * 0.18);
+  const speedLimit = throttle < 0 ? 1.25 : RC_TOP_SPEED - 0.95 * lock * lock;
   const target = braking ? 0 : throttle * speedLimit;
   const rate = braking ? 9 : Math.abs(target) < Math.abs(car.speed) ? 2.9 : 4.8;
   car.speed += clamp(target - car.speed, -rate * dt, rate * dt);
 
-  const speedRatio = Math.abs(car.speed) / TOP_SPEED;
-  const curvature = 2.6 + (0.85 - 2.6) * speedRatio;
-  const turn = car.steering * car.speed * curvature * dt;
-  const travelHeading = car.heading + turn / 2;
+  const speedRatio = Math.abs(car.speed) / RC_TOP_SPEED;
+  const yawRate = lock * car.speed * (2.24 - 1.32 * speedRatio);
+  // The tires pull the velocity back towards the nose. At speed the rear
+  // steps out through a bend, with grip returning as the driver lifts off.
+  const fast = clamp((car.speed - 1.2) / 1.85, 0, 1);
+  const lag = 0.085 * fast * fast * (3 - 2 * fast);
+  const previousSlip = car.slip;
+  const slipTarget = clamp(yawRate * lag, -0.27, 0.27);
+  car.slip += (slipTarget - car.slip) * (1 - Math.exp(-dt / (0.025 + lag)));
+  if (car.speed <= 0 || Math.abs(car.slip) < 0.0001) car.slip = 0;
+  const turn = yawRate * dt;
+  const travelHeading = car.heading + turn / 2 - (previousSlip + car.slip) / 2;
   car.heading += turn;
 
   const travel = car.speed * dt;
@@ -187,7 +226,7 @@ export function driveRcCar(car: RcCarMotion, { throttle, steer }: RcInput, dt: n
   car.x = next.x;
   car.z = next.z;
   const bumped = Math.abs(car.speed) > 0.5 && moved < Math.abs(travel) * 0.25;
-  if (Math.abs(travel) > 0.001 && moved < Math.abs(travel) * 0.25) car.speed = 0;
+  if (Math.abs(travel) > 0.001 && moved < Math.abs(travel) * 0.25) car.speed = car.slip = 0;
   else if (Math.abs(travel) > 0.001 && moved < Math.abs(travel) * 0.82) car.speed *= Math.exp(-7 * dt);
   return { wheelTravel: moved * Math.sign(travel), speedRatio, bumped };
 }

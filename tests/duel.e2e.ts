@@ -36,18 +36,28 @@ test("Dot Clash Duel keeps picks secret, resumes, evolves and ranks a live match
     await admin.getByLabel("Battle time").selectOption("50");
     await click(admin,/^Prepare Dot Clash Duel$/);
     await expect(first.getByText("Waiting for the host to start the game.")).toBeVisible();
-    await expect(admin.getByText(/Players can try three practice moves/)).toBeVisible();
+    await expect(admin.getByText(/The tutorial opens automatically/)).toBeVisible();
+    const prepared = (await stats(admin)).cardEvent!;
+    expect(prepared).toMatchObject({ phase: "prepared", startsAt: 0, endsAt: 0, duel: { deadline: 0 } });
+    expect(prepared.seats).toHaveLength(2);
     const practice = (p: Page) => p.getByRole("group", { name: "Practice moves" });
+    const skip = (p: Page) => p.getByRole("button", { name: "Skip tutorial", exact: true });
+    for (const p of players) {
+      await expect(practice(p)).toBeVisible();
+      await expect(skip(p)).toBeInViewport({ ratio: 1 });
+      await expect(p.getByRole("timer")).toHaveCount(0);
+    }
     const charge = second.getByRole("button", { name: /^Charge/ });
-    await expect(practice(first)).toBeVisible();
     await expect(charge).toBeInViewport({ ratio: 1 });
     if (process.env.DUEL_PREVIEW) {
       await first.screenshot({...preview, path:process.env.DUEL_PREVIEW+"/tutorial.png"});
       await second.screenshot({...preview, path:process.env.DUEL_PREVIEW+"/tutorial-mobile.png"});
     }
-    await click(first, /^Skip tutorial$/);
+    await skip(first).click();
     await expect(practice(first)).toBeHidden();
-    await expect(first.getByText("Ready for the duel")).toBeVisible();
+    await expect(first.getByText("You vs DuelBob")).toBeVisible();
+    await expect(first.getByRole("button", { name: /Dotember/ })).toBeDisabled();
+    await expect(charge).toBeEnabled();
     await click(first, /^Try the tutorial$/);
     await expect(first.getByRole("button", { name: /^Charge/ })).toBeFocused();
     await first.keyboard.press("Enter");
@@ -78,7 +88,9 @@ test("Dot Clash Duel keeps picks secret, resumes, evolves and ranks a live match
     await click(second, /^Practice again$/);
     await expect(charge).toBeEnabled();
     await expect(practice(first).getByRole("button", { name: /^Feint/ })).toBeEnabled();
-    expect((await stats(admin)).cardEvent).toBeNull();
+    await skip(first).click();
+    await expect(first.getByText("You vs DuelBob")).toBeVisible();
+    expect((await stats(admin)).cardEvent).toEqual(prepared);
     await second.setViewportSize({ width: 390, height: 844 });
     await click(admin,/^Start game$/);
     for (const p of players) {
@@ -91,7 +103,8 @@ test("Dot Clash Duel keeps picks secret, resumes, evolves and ranks a live match
     await second.keyboard.press("Escape");
     await expect(second.getByRole("button", { name: /^(Leave|Forfeit tournament)$/ })).toHaveCount(0);
     const paused = (await stats(admin)).cardEvent!;
-    expect(paused.seats).toHaveLength(2);
+    expect(paused.seats).toEqual(prepared.seats);
+    expect(paused.id).toBe(prepared.id);
     expect(paused.duel?.pausedAt).toBeTruthy();
     expect(paused.duel?.rounds).toBe(1);
     if (process.env.DUEL_PREVIEW) {
@@ -135,7 +148,11 @@ test("Dot Clash Duel keeps picks secret, resumes, evolves and ranks a live match
     ]);
     if (process.env.DUEL_PREVIEW) await second.screenshot({path:process.env.DUEL_PREVIEW+"/results.png"});
     await click(admin,/^Prepare Dot Clash Duel$/);
+    await expect(practice(first)).toBeVisible();
     await expect(charge).toBeEnabled();
+    await skip(second).tap();
+    await expect(second.getByText("You vs DuelAlice")).toBeVisible();
+    await expect(practice(first)).toBeVisible();
     await click(admin,/^Start game$/);
     await click(admin,/^End Dot Clash Duel$/);
     await expect.poll(async ()=>(await stats(admin)).cardEventResults?.reason).toBe("host-ended");

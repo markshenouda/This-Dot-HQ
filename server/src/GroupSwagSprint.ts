@@ -33,20 +33,24 @@ export class GroupSwagSprint {
     private recordGame: RecordGame,
   ) {}
 
-  start(players: ReadonlyMap<string, PlayerState>, scored: boolean, now = Date.now()): boolean {
-    if (this.active || ![...players.values()].some((player) => player.connected)) return false;
-    const startsAt = now + SWAG_COUNTDOWN_MS;
+  prepare(id: string, scored: boolean): void {
     this.active = {
-      id: crypto.randomUUID(), scored, startsAt, endsAt: startsAt + SWAG_ROUND_MS,
-      orders: createSwagOrders(), entries: new Map(),
+      id, scored, startsAt: 0, endsAt: 0, entries: new Map(),
+      orders: createSwagOrders(),
     };
-    for (const [id, player] of players) if (player.connected) this.join(id, player, now);
+  }
+
+  start(now: number): boolean {
+    const sprint = this.active;
+    if (!sprint || sprint.startsAt || !sprint.entries.size) return false;
+    sprint.startsAt = now + SWAG_COUNTDOWN_MS;
+    sprint.endsAt = sprint.startsAt + SWAG_ROUND_MS;
     return true;
   }
 
   join(id: string, player: PlayerState, now = Date.now()): void {
     const sprint = this.active;
-    if (!sprint || now >= sprint.startsAt || sprint.entries.has(id)) return;
+    if (!sprint || (sprint.startsAt && now >= sprint.startsAt) || sprint.entries.has(id)) return;
     const profileId = this.profileForPlayer(id);
     if (profileId && [...sprint.entries.values()].some((entry) => entry.profileId === profileId)) return;
     sprint.entries.set(id, {
@@ -84,6 +88,10 @@ export class GroupSwagSprint {
     const sprint = this.active;
     const entry = sprint?.entries.get(id);
     if (!sprint || !entry || entry.left) return;
+    if (!sprint.startsAt) {
+      sprint.entries.delete(id);
+      return;
+    }
     entry.left = true;
     this.finishIfReady(sprint, now);
   }
@@ -96,13 +104,13 @@ export class GroupSwagSprint {
   }
 
   end(id: string, now = Date.now()): boolean {
-    if (!this.active || this.active.id !== id) return false;
+    if (!this.active || this.active.id !== id || !this.active.startsAt) return false;
     this.complete("host-ended", now);
     return true;
   }
 
   tick(now: number): void {
-    if (this.active && now >= this.active.endsAt) this.complete("time-limit", now);
+    if (this.active?.startsAt && now >= this.active.endsAt) this.complete("time-limit", now);
   }
 
   private complete(reason: GroupSwagResults["reason"], now: number): void {
@@ -164,7 +172,7 @@ export class GroupSwagSprint {
     const sprint = this.active;
     if (!sprint) return null;
     const players = [...sprint.entries.values()].filter((entry) => !entry.left);
-    return { id: sprint.id, phase: Date.now() < sprint.startsAt ? "countdown" : "packing", players: players.length,
+    return { id: sprint.id, phase: !sprint.startsAt ? "prepared" : Date.now() < sprint.startsAt ? "countdown" : "packing", players: players.length,
       finished: players.filter((entry) => entry.finishedAt !== null).length };
   }
 

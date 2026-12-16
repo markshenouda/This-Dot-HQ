@@ -281,6 +281,10 @@ export class EventEngine {
       this.swagSprint.running || this.cards.eventRunning || this.golf.running;
   }
 
+  get positioningPlayers(): boolean {
+    return !!this.waitingGame || this.cards.seating;
+  }
+
   get hostedLobby(): HostedGameLobby | null {
     return this.waitingGame;
   }
@@ -288,7 +292,8 @@ export class EventEngine {
   prepareHostedGame(game: HostedGameId, scored: boolean, format?: CardEventFormat, duel?: DuelSettings): HostedGameLobby | null {
     if (this.waitingGame || this.hostedGameRunning) return null;
     const resolvedFormat = game === "dot-bluff" ? format ?? "tables" : undefined;
-    this.waitingGame = {
+    if (game === "dot-clash" && !duel) return null;
+    const lobby: HostedGameLobby = {
       id: crypto.randomUUID(),
       game,
       scored: scored && this.eventStandings.canScore(game),
@@ -296,32 +301,45 @@ export class EventEngine {
       ...(duel ? { duel } : {}),
       title: game === "dot-clash" ? DUEL_TITLE : game === "dot-bluff" ? cardEventTitle(resolvedFormat) : EVENT_GAMES[game],
     };
-    for (const player of this.state.players.values()) player.moving = false;
-    return this.waitingGame;
+    this.positionPlayers(lobby);
+    return lobby;
+  }
+
+  private readonly hostedGames = {
+    "rc-race": this.rcRace,
+    [SHOOTOUT_ID]: this.shootout,
+    "swag-sprint": this.swagSprint,
+    "dot-bluff": this.cards,
+    "dot-clash": this.cards,
+    [GOLF_ID]: this.golf,
+  } satisfies Record<HostedGameId, { start(now: number): boolean }>;
+
+  private positionPlayers(lobby: HostedGameLobby) {
+    // Release any previous activities before taking the players' return positions.
+    this.interruptGames();
+    this.waitingGame = lobby;
+    const game = this.hostedGames[lobby.game];
+    if (game instanceof CardGames) {
+      this.cards.prepare(lobby);
+    } else {
+      game.prepare(lobby.id, lobby.scored);
+      for (const [id, player] of this.state.players)
+        if (player.connected && !player.security) game.join(id, player);
+    }
   }
 
   startHostedGame(lobbyId: string): boolean {
     const lobby = this.waitingGame;
-    if (!lobby || lobby.id !== lobbyId || this.hostedGameRunning) return false;
-    const { game, scored } = lobby;
-    const players = new Map([...this.state.players].filter(([, p]) => !p.security));
-    const start = {
-      "rc-race": () => this.rcRace.start(players, scored),
-      [SHOOTOUT_ID]: () => this.shootout.start(players, scored),
-      "swag-sprint": () => this.swagSprint.start(players, scored),
-      "dot-bluff": () => this.cards.startEvent(scored, lobby.format ?? "tables"),
-      "dot-clash": () => !!lobby.duel && this.cards.startDuel(scored, lobby.duel),
-      [GOLF_ID]: () => this.golf.start(players, scored),
-    } satisfies Record<HostedGameId, () => boolean>;
-    // A failed Start or canceled waiting room must leave the current games intact.
-    if ([...players.values()].filter(p => p.connected).length < HOSTED_GAME_MIN_PLAYERS[game] || (game === "dot-clash" && !lobby.duel)) return false;
-    this.interruptGames();
-    return start[game]();
+    if (!lobby || lobby.id !== lobbyId || this.blackout.active ||
+        this.onlineCount(true) < HOSTED_GAME_MIN_PLAYERS[lobby.game]) return false;
+    if (!this.hostedGames[lobby.game].start(Date.now())) return false;
+    this.waitingGame = null;
+    return true;
   }
 
   cancelHostedGame(lobbyId: string): boolean {
     if (!this.waitingGame || this.waitingGame.id !== lobbyId) return false;
-    this.waitingGame = null;
+    this.interruptGames();
     return true;
   }
 
@@ -365,7 +383,8 @@ export class EventEngine {
   }
 
   controlBlackout(action: HostBlackout) {
-    if (action.action === "trigger-blackout" && action.scored && !this.eventStandings.canScore("blackout")) return false;
+    if (action.action === "trigger-blackout" && action.scored &&
+        !this.eventStandings.canScore(action.scenario ? "blackout-defense" : "blackout")) return false;
     const now = Date.now();
     if (!this.blackout.host(action, now, this.recordGame, () => crypto.randomUUID())) return false;
     if (action.action === "trigger-blackout") this.interruptGames();
@@ -448,7 +467,7 @@ export class EventEngine {
     const presence = this.presence.get(id);
     const b = this.blackout.view;
     if (!player?.connected || player.floor !== BASEMENT_FLOOR || !presence?.root || !presence.atConsole ||
-        !nearOperations(player.x, player.y, 0.4) || this.waitingGame || this.cards.seating || this.hostedActivity(id) ||
+        !nearOperations(player.x, player.y, 0.4) || this.positioningPlayers || this.hostedActivity(id) ||
         player.seatId || player.drinking || player.eatingUntil || mountForRider(this.state, id) || b.runId !== runId || b.phase === "briefing") return;
     const entry = this.blackout.session(this.profileIds.get(id) ?? id);
     if (b.phase === "running" && (!entry || entry.time !== null || Date.now() >= b.endsAt)) return;
@@ -495,12 +514,16 @@ export class EventEngine {
       if (!device || distance(device.approachX,device.approachZ,player.x,player.y) > 1.1)
         return deny("Walk to the cabinet to operate it.");
       presence.b1Reply = operate(c,machine,payload);
-      if (presence.b1Reply.endsWith("changed")) incidentRecord(c,player.name,presence.b1Reply);
+      if (presence.b1Reply.endsWith("changed")) {
+        this.blackout.recordOperator(actor);
+        incidentRecord(c,player.name,presence.b1Reply);
+      }
       return;
     }
     if (type === "b1" && payload?.action !== "execute") return;
     const command = type === "dot-os" ? payload : {cwd:"/work",line:payload.command};
     const reply = execute(c,os,machine,reading,actor,command,now,session?.hints ?? [],this.dotOS.system);
+    if (!reply.error) this.blackout.recordOperator(actor);
     if (reply.verified && session) this.blackout.verify(session,now);
     if (type === "dot-os") client.send("dot-os:reply",{...reply,tab:payload?.tab===1?1:0});
     else presence.b1Reply = reply.text;
@@ -570,6 +593,15 @@ export class EventEngine {
     return checkAccess(this.dotOS.system, this.mainframe,
       this.state.players.has(id) && this.profileIds.get(id) === authenticatedProfile);
   }
+  private joinHostedGame(id: string, player: PlayerState) {
+    if (!player.connected || player.security) return;
+    this.rcRace.join(id, player);
+    this.shootout.join(id, player);
+    this.swagSprint.join(id, player);
+    this.golf.join(id, player);
+    this.cards.syncSeats(this.waitingGame);
+  }
+
   connect(id: string) {
     const player = this.state.players.get(id);
     const presence = this.presence.get(id);
@@ -579,12 +611,7 @@ export class EventEngine {
     presence.lastSeenAt = Date.now();
     presence.awayAt = 0;
     presence.exitAt = 0;
-    if (!player.security) {
-      this.rcRace.join(id, player);
-      this.shootout.join(id, player);
-      this.swagSprint.join(id, player);
-      this.golf.join(id, player);
-    }
+    this.joinHostedGame(id, player);
     this.lastMove.set(id, { x: player.x, y: player.y, at: Date.now() });
     this.peak = Math.max(this.peak, this.onlineCount());
     if (!player.security && player.floor === BASEMENT_FLOOR) this.blackout.enter({id:this.profileIds.get(id) ?? id, name:player.name});
@@ -603,6 +630,10 @@ export class EventEngine {
     player.moving = false;
     player.drinking = false;
     this.rcRace.disconnect(id);
+    if (this.positioningPlayers && presence.beforeGame) {
+      this.withdraw(id);
+      this.relocate(id, presence.beforeGame.floor);
+    }
     this.danceOff.release(id);
     this.photoBooth.release(id);
     this.paperPlanes.release(id);
@@ -678,10 +709,11 @@ export class EventEngine {
       this.handleElevator(client, payload);
       return;
     }
-    // Dot Bluff assigns seats at the end of the countdown. No side games in the interim.
-    if (this.cards.seating) return;
+    // Everyone can still ping and reconnect, but no game or office input
+    // is accepted before the host starts or while the tables await the deal.
+    if (this.positioningPlayers) return;
     if (type === "personal-mount" || type === "camel") {
-      if (this.waitingGame || this.hostedActivity(id) || (this.blackout.active && payload?.action === "claim")) return;
+      if (this.hostedActivity(id) || (this.blackout.active && payload?.action === "claim")) return;
       this.handlePersonalMount(client, player, payload);
       return;
     }
@@ -693,7 +725,6 @@ export class EventEngine {
       // Input updates repeat the active station. Only a new visit clears the display.
       if (!payload?.input && (presence.atConsole || activity === "rack-inspection")) presence.b1Reply = "";
       if (presence.atConsole) this.advanceMachine(presence.lastSeenAt);
-      if (this.waitingGame) return;
       const personal = mountForRider(this.state, id);
       presence.activity = this.hostedActivity(id) ?? (
         this.danceOff.isDancing(id) ? "Dance-off" :
@@ -709,7 +740,6 @@ export class EventEngine {
     if (type === "dot-os" || type === "b1") {
       return this.handleB1(id,player,presence,type,payload);
     }
-    if (this.waitingGame) return;
     if (this.blackout.active && GAME_INPUTS.has(type)) return;
     if (type !== "move" || payload?.moving === true)
       presence.lastActiveAt = Date.now();
@@ -1002,13 +1032,15 @@ export class EventEngine {
           view, updatedAt, players: this.adminPlayers(updatedAt),
           blackoutActive: this.blackout.active,
           announcementQueued: !!this.dotOS.system.incident?.announcement,
-          gatheringBlocked: !!this.waitingGame || this.hostedGameRunning,
+          gatheringBlocked: this.hostedGameRunning,
+          positioningPlayers: this.positioningPlayers,
         };
       case "blackout":
         return {
           view, updatedAt, online: this.onlineCount(),
           blackout: this.blackout.active ? this.adminBlackout() : { ...this.blackout.view, operators: [] },
           scoredRoundUsed: !this.eventStandings.canScore("blackout"),
+          defenseRoundUsed: !this.eventStandings.canScore("blackout-defense"),
           canPrepare: !this.blackout.active,
         };
       case "group-games":
@@ -1257,6 +1289,8 @@ export class EventEngine {
     this.danceOff.restore(saved.danceOff);
     this.photoBooth.restore(saved.photoBooth);
     if (this.blackout.active) this.interruptGames();
+    // Older saves held a waiting room without the game itself.
+    else if (this.waitingGame && !this.hostedGameRunning) this.positionPlayers(this.waitingGame);
   }
   private handleMove(client: Client, payload: MovePayload) {
     const player = this.state.players.get(client.sessionId);
@@ -1893,7 +1927,7 @@ export class EventEngine {
     const player = this.state.players.get(client.sessionId);
     const reject = (error = "The elevator is unavailable. Try again.") =>
       client.send("elevator:rejected", { error });
-    if (this.cards.seating || this.waitingGame || this.hostedActivity(client.sessionId)) return reject();
+    if (this.positioningPlayers || this.hostedActivity(client.sessionId)) return reject();
     if (
       !player?.connected ||
       player.seatId ||
@@ -1972,6 +2006,7 @@ export class EventEngine {
     player.dir = "left";
     player.releasedAt = now;
     this.lastMove.set(id, { x: player.x, y: player.y, at: now });
+    if (this.positioningPlayers) this.joinHostedGame(id, player);
     this.toast(this.client(id), "Security cleared you. Welcome back to reception!", "success");
     return true;
   }
@@ -1981,7 +2016,8 @@ export class EventEngine {
     this.shootout.leave(id);
     this.swagSprint.leave(id);
     this.golf.leave(id);
-    this.cards.leaveEvent(id);
+    if (this.positioningPlayers) this.cards.syncSeats(this.waitingGame, id);
+    else this.cards.leaveEvent(id);
   }
 
   movePlayers(from: FloorId, to: FloorId, playerId?: string): number {

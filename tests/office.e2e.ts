@@ -282,6 +282,46 @@ test("the card table requires walking up to it on Floor 3 and practice stays in 
   await expect(board).toBeVisible();
 });
 
+test("solo card play hides only tablemates and only for the player facing the computers", async ({ page, browser }) => {
+  const peer = await browser.newPage({ viewport: { width: 960, height: 600 } });
+  const neighbor = await browser.newPage({ viewport: { width: 960, height: 600 } });
+  const sit = async (tab: Page, name: string, clash: boolean) => {
+    await observeOffice(tab);
+    await enterOffice(tab, name);
+    await visitConferenceFloor(tab);
+    await (await approachTable(tab, clash)).click();
+    await expect.poll(async () => (await officePlayer(tab)).seatId).toMatch(clash ? /^conf-chair-/ : /^bluff-chair-/);
+  };
+  const visible = (tab: Page, name: string) => tab.evaluate(name => {
+    const { office } = window as typeof window & { office: THREE.Scene };
+    return office.getObjectByName(`avatar-${name}`)?.visible;
+  }, name);
+
+  try {
+    await Promise.all([sit(page, "Ada", false), sit(peer, "Ben", false), sit(neighbor, "Cara", true)]);
+    await expect.poll(() => visible(page, "Ben")).toBe(true);
+    await page.getByRole("button", { name: /PLAY COMPUTER/ }).press("Enter");
+    await expect.poll(() => visible(page, "Ben")).toBe(false);
+    await expect.poll(() => visible(page, "Cara")).toBe(true);
+    await expect.poll(() => visible(peer, "Ada")).toBe(true);
+
+    await peer.getByRole("button", { name: /PLAY COMPUTER/ }).press("Enter");
+    await expect.poll(() => visible(peer, "Ada")).toBe(false);
+    await page.getByRole("button", { name: /OFFICE MODE/ }).press("Enter");
+    await expect.poll(() => visible(page, "Ben")).toBe(true);
+    await expect.poll(() => visible(peer, "Ada")).toBe(false);
+
+    await peer.keyboard.press("Escape");
+    await expect.poll(async () => (await officePlayer(peer)).seatId).toBe("");
+    await expect.poll(() => visible(peer, "Ada")).toBe(true);
+  } finally {
+    await Promise.all([peer, neighbor].map(async tab => {
+      await tab.request.post("/api/leave");
+      await tab.close();
+    }));
+  }
+});
+
 test("Floor 3 conference rooms run Dot Clash and Dot Bluff at the same time", async ({ page, browser }, info) => {
   test.setTimeout(120_000);
   const peers: Page[] = [];
@@ -1000,5 +1040,54 @@ test("a chair seats one coworker at a time and becomes free when they stand", as
   } finally {
     await guest.request.post("/api/leave");
     await guest.close();
+  }
+});
+
+test("Prepare interrupts a private card match and cancellation returns the player without scoring", async ({ page, request }) => {
+  const admin = async (data: object) => {
+    const response = await request.post("/api/admin/action", { data });
+    expect(response.ok()).toBe(true);
+    return (await response.json()).stats;
+  };
+  const game = () => page.evaluate(async () => {
+    const store = performance.getEntriesByType("resource").find(r => new URL(r.name).pathname === "/src/store.ts")!;
+    const s = (await import(store.name)).useGame.getState();
+    return { panel: s.worldPanel, mode: s.cards?.mode, clash: s.cards?.clash.phase,
+      countdown: s.stationRound?.countdown ?? null, driving: s.stationRound?.driving, scoreboard: s.scoreboard };
+  });
+  let lobbyId: string | undefined;
+  try {
+    expect((await request.post("/api/admin/login", { data: { password: "DotHQ-Event-2026!" } })).ok()).toBeTruthy();
+    await enterOffice(page, "CardRacer");
+    await visitConferenceFloor(page);
+    await (await approachTable(page, true)).click();
+    await page.getByRole("button", { name: /PLAY COMPUTER.*one computer/ }).press("Enter");
+    await page.getByRole("button", { name: /START VS COMPUTER/ }).press("Enter");
+    await expect.poll(game).toMatchObject({ panel: "card-table", mode: "solo", clash: "choosing" });
+    const before = await (await request.get("/api/admin/state")).json();
+    const prepared = await admin({ action: "prepare-game", game: "rc-race", scored: true });
+    lobbyId = prepared.hostedLobby.id;
+    expect(prepared.rcRace).toMatchObject({ phase: "prepared", id: lobbyId });
+    await expect.poll(() => officePlayer(page)).toMatchObject({ floor: 1, seatId: "", usingComputer: false });
+    await expect.poll(game).toMatchObject({ panel: "group-rc-race", mode: "office", clash: "lobby", countdown: null, driving: false });
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("w");
+    await page.evaluate(() => {
+      const net = (window as OfficeWindow).__officeNet;
+      net.rcRace({ action: "drive", raceId: net.latest!.rcRace!.id, throttle: 1, steer: 0, inputAt: 1 });
+    });
+    expect((await request.post("/api/admin/action", { data: { action: "end-race", raceId: lobbyId } })).status()).toBe(409);
+    expect((await game()).panel).toBe("group-rc-race");
+    const canceled = await admin({ action: "cancel-game", lobbyId });
+    lobbyId = undefined;
+    expect(canceled.rcRace).toBeNull();
+    expect(canceled.rcResults).toEqual(before.rcResults);
+    expect(canceled.eventScoring).toEqual(before.eventScoring);
+    expect(canceled.eventStandings).toEqual(before.eventStandings);
+    await expect.poll(game).toMatchObject({ panel: null, mode: "office", clash: "lobby", scoreboard: null });
+    await expect.poll(() => officePlayer(page)).toMatchObject({ floor: 3, seatId: "" });
+  } finally {
+    if (lobbyId) await admin({ action: "cancel-game", lobbyId });
+    await request.post("/api/admin/logout");
   }
 });

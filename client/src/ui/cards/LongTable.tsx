@@ -7,6 +7,7 @@ import { LONG_TABLE_TITLE, type BluffReveal, type BluffView } from "@shared/card
 import { net } from "../../game/net";
 import { useGame } from "../../store";
 import { EventCoinBadge } from "../EventLeaderboard";
+import { CardCountdown } from "./CardEventNotice";
 import { Toasts } from "../Toasts";
 import "./longTable.css";
 
@@ -81,9 +82,11 @@ export function LongTable() {
   const roundKey = bluff?.roundKey;
 
   useEffect(() => {
+    if (!bluff?.deadline) return;
+    setNow(net.serverNow());
     const timer = window.setInterval(() => setNow(net.serverNow()), 250);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [bluff?.deadline]);
   useEffect(() => {
     setClaimId(bluff?.privateCardId ?? null);
   }, [roundKey, bluff?.privateCardId]);
@@ -113,7 +116,7 @@ export function LongTable() {
   const winnerLabel = winnerNames.length > 4
     ? `${winnerNames.slice(0, 3).join(", ")} + ${winnerNames.length - 3} more`
     : winnerNames.join(" & ");
-  const turnLabel = phase === "finished" ? "Table complete" : `Turn ${bluff.round} of ${bluff.totalRounds}`;
+  const turnLabel = phase === "lobby" ? "Seated" : phase === "finished" ? "Table complete" : `Turn ${bluff.round} of ${bluff.totalRounds}`;
   const deadlineLabel = phase === "claiming" ? "CLAIM IN" : phase === "voting" ? "VOTE IN" : phase === "reveal" ? "NEXT TURN" : "FINAL";
 
   const claim = (cardId: CardId) => {
@@ -135,20 +138,21 @@ export function LongTable() {
           <p>{turnLabel} · {players.length} players · {cardEvent?.format === "long-table" ? "One shared room" : "Live"}</p>
         </div>
         <div className="long-table-header-actions">
-          <div className="long-table-clock" role="timer" aria-label={`${deadlineLabel.toLowerCase()} ${seconds} seconds`}>
+          {phase !== "lobby" && <div className="long-table-clock" role="timer" aria-label={`${deadlineLabel.toLowerCase()} ${seconds} seconds`}>
             <small>{deadlineLabel}</small>
             <strong>{phase === "finished" ? "—" : `${seconds}s`}</strong>
-          </div>
-          <EventCoinBadge />
+          </div>}
+          {phase !== "lobby" && <EventCoinBadge />}
         </div>
       </header>
 
       <div className="long-table-layout">
         <main className="long-table-stage">
           {phase === "lobby" && <section className="long-table-turn long-table-centered">
-            <span className="long-table-eyebrow">THE LONG TABLE</span>
-            <h2>Waiting for the table to begin.</h2>
-            <p>The host is seating everyone. The first speaker will get a private card.</p>
+            <span className="long-table-eyebrow">ONE TURN EACH</span>
+            <h2>{cardEvent?.startsAt ? <CardCountdown startsAt={cardEvent.startsAt} /> : "Waiting for the host to start the game."}</h2>
+            <p>The first speaker will get a private card. Everyone else votes Believe or Bluff.</p>
+            <figure className="long-table-facedown"><img src={CARD_BACK_URL} alt="Face-down card" /></figure>
           </section>}
 
           {phase === "claiming" && speaker && actual && <>

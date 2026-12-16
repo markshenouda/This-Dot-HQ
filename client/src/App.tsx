@@ -1,15 +1,17 @@
 import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { GOLF_ID } from "@shared/deskGolf";
 import { EVENT_GAMES } from "@shared/eventStandings";
+import { CARD_LONG_TABLE_PANEL } from "@shared/cardGames";
+import { DUEL_PANEL } from "@shared/duel";
 import { selectSelf, useGame } from "./store";
 import { Hud } from "./ui/Hud";
 import { Lobby } from "./ui/Lobby";
 import { SystemLogin } from "./ui/SystemLogin";
 import { CardEventResultsDialog, GolfResultsDialog, RcResultsDialog, ShootoutResultsDialog, SwagResultsDialog } from "./ui/RcResultsDialog";
-import { CardEventNotice } from "./ui/cards/CardEventNotice";
+import { CardCountdown, CardEventNotice } from "./ui/cards/CardEventNotice";
 import { EventLeaderboardDialog } from "./ui/EventLeaderboard";
 
 const AdminDashboard = lazy(() => import("./admin/AdminDashboard"));
-const DuelTutorial = lazy(() => import("./ui/cards/DuelTutorial"));
 
 class SceneBoundary extends Component<
   { children: ReactNode },
@@ -32,16 +34,17 @@ class SceneBoundary extends Component<
   }
 }
 
-function HostedGameWaiting({ title }: { title: string }) {
+function HostedGameWaiting({ title, startsAt, top }: { title: string; startsAt?: number; top: boolean }) {
   const panel = useRef<HTMLElement>(null);
   useEffect(() => { panel.current?.focus(); }, []);
 
   return (
-    <div className="hosted-game-waiting">
+    <div className="hosted-game-waiting" data-top={top}>
       <section ref={panel} className="hosted-game-waiting-panel" tabIndex={-1}
         aria-labelledby="hosted-game-title" aria-describedby="hosted-game-status">
         <h1 id="hosted-game-title">{title}</h1>
-        <p id="hosted-game-status">Waiting for the host to start the game.</p>
+        <p id="hosted-game-status" role="status">{startsAt
+          ? <CardCountdown startsAt={startsAt} /> : "Waiting for the host to start the game."}</p>
       </section>
     </div>
   );
@@ -56,7 +59,9 @@ export function App() {
   const powerOn = useGame((state) => state.powerOn);
   const security = useGame(state => !!selectSelf(state)?.security);
   const hostedLobby = useGame((state) => !security && state.screen === "game" ? state.view?.hostedLobby : null);
-  const seating = useGame((state) => !security && state.screen === "game" && state.view?.cardEvent?.phase === "countdown");
+  const cardCountdown = useGame(state => !security && state.screen === "game" && state.view?.cardEvent?.phase === "countdown"
+    ? state.view.cardEvent.startsAt : undefined);
+  const tableScreen = useGame(state => state.worldPanel === DUEL_PANEL || state.worldPanel === CARD_LONG_TABLE_PANEL);
   const OfficeCanvas = useMemo(() => lazy(() =>
     import("./game/OfficeCanvas").then((module) => ({ default: module.OfficeCanvas })),
   ), [bootAttempt]);
@@ -80,7 +85,9 @@ export function App() {
     );
   }
 
-  const waiting = hostedLobby && <HostedGameWaiting title={hostedLobby.title ?? EVENT_GAMES[hostedLobby.game]} />;
+  // The Long Table and Duel draw their own waiting state. The other games
+  // keep their Three.js scene visible with a small status panel in place of controls.
+  const waiting = !tableScreen && (hostedLobby || cardCountdown);
   return (
     <div className={`app-root ${screen === "lobby" ? "is-lobby" : "is-game"}`}>
       {(bootPhase === "loading" || bootPhase === "ready") && (
@@ -90,15 +97,12 @@ export function App() {
           </Suspense>
         </SceneBoundary>
       )}
-      {hostedLobby?.duel ? (
-        <Suspense fallback={waiting}>
-          <DuelTutorial key={hostedLobby.id} />
-        </Suspense>
-      ) : hostedLobby ? waiting : seating ? <CardEventNotice /> :
+      {waiting ? <HostedGameWaiting title={hostedLobby?.title ?? EVENT_GAMES[hostedLobby?.game ?? "dot-bluff"]}
+        top={hostedLobby?.game === GOLF_ID} startsAt={cardCountdown} /> :
         screen === "lobby" ? <Lobby restoringSession={restoringSession} /> : bootPhase === "ready" ? <Hud /> : (
         <div className="lobby is-office-entry"><SystemLogin onPower={powerOn} requireActivation={false} /></div>
       )}
-      {!security && !hostedLobby && !seating && screen === "game" && bootPhase === "ready" && (
+      {!security && !hostedLobby && !cardCountdown && screen === "game" && bootPhase === "ready" && (
         <><CardEventNotice /><RcResultsDialog /><ShootoutResultsDialog /><SwagResultsDialog />
           <CardEventResultsDialog /><GolfResultsDialog /><EventLeaderboardDialog /></>
       )}
