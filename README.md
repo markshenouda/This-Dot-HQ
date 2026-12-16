@@ -842,16 +842,11 @@ production build; `npm run check:prod` enforces that.
 ## Art
 
 Environment geometry and avatars are procedural low-poly meshes. The external
-RC car model is public domain from Poly Pizza. Generated role portraits and
-material textures, prompts and licensing notes are documented in
-[art/prompts.md](art/prompts.md). Role portraits remain available for player
-avatars; no computer-controlled characters are spawned.
-
-```bash
-python3 scripts/build_3d_assets.py
-```
-
-Rebuilding generated art requires Python 3.9+ and Pillow.
+RC car model is public domain from Poly Pizza. Role portraits, material
+textures and card artwork are committed as optimized runtime assets under
+`client/public/assets` and `client/public/cards/game`, with prompts and
+licensing notes in [art/prompts.md](art/prompts.md). Role portraits remain
+available for player avatars; no computer-controlled characters are spawned.
 
 Built with Three.js, React, TypeScript, Vite, Zustand, Cloudflare Workers,
 Durable Objects and Playwright.

@@ -17,7 +17,7 @@ Dunder Mifflin lettering is rendered in code, not baked into the images.
 The previous painted HD-2D pass is preserved on the `2d-diorama` git branch,
 including its prompt notes and source assets.
 
-## Source images
+## Source images (archived outside version control)
 
 | Source | Used for |
 | --- | --- |
@@ -114,13 +114,17 @@ office's own window frames and mullions modeled in front of it.
 
 ## Processing pipeline
 
-1. **Portraits** — `scripts/build_3d_assets.py` crops each generation to a
-   512×512 bust with `ImageOps.fit`, centering on the face, and exports WebP at
-   quality 91.
+The source generations were processed into the committed runtime WebP assets
+under `client/public/assets` and `client/public/cards/game`:
+
+1. **Portraits** — cropped to 512×512 busts with `ImageOps.fit`, centered on
+   the face, and exported as WebP at quality 91.
 2. **Textures** — each swatch is resized to 512×512, mirrored into a 2×2 block,
    and scaled back down so opposite edges match. Exported as WebP at quality 92
    and repeated with `RepeatWrapping` in Three.js.
 3. **Sky** — cropped to 1024×512 and exported as a WebP window plate.
+4. **Cards** — resized to 512×768 (plus 256×384 thumbnails for the back and
+   starter cards) and exported as WebP at quality 86.
 
 Everything else is code:
 
@@ -136,12 +140,8 @@ Everything else is code:
 - `client/src/game/three/rcCar.ts` — loads the imported RC car model and rigs it
   for the race and the pit display.
 
-## Rebuilding
+## Source files
 
-```bash
-python3 scripts/build_3d_assets.py
-```
-
-The script prints each output and its size. It only needs Python 3.9+ and
-Pillow; the 3D geometry itself is rebuilt by Vite/TypeScript, not by the art
-script.
+The full-resolution source generations and asset build script are archived
+outside version control; only the optimized runtime assets are committed. The
+3D geometry itself is procedural TypeScript in `client/src/game/three`.
